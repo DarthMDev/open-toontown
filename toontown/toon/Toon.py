@@ -1,6 +1,6 @@
 from otp.avatar import Avatar
 from otp.avatar.Avatar import teleportNotify
-from . import ToonDNA
+from . import ToonClothing, ToonDNA
 from direct.task.Task import Task
 from toontown.suit import SuitDNA
 from direct.actor import Actor
@@ -924,95 +924,50 @@ class Toon(Avatar.Avatar, ToonHead):
         pass
 
     def generateToonClothes(self, fromNet = 0):
+        if not self.hasLOD():
+            return 0
+
         swappedTorso = 0
-        if self.hasLOD():
-            if fromNet == 0:
-                try:
-                    bottomPair = ToonDNA.Bottoms[self.style.botTex]
-                except:
-                    bottomPair = ToonDNA.Bottoms[0]
+        if fromNet == 0:
+            torsoStyle = self.style.torso
+            if len(torsoStyle) < 2:
+                self.sendLogSuspiciousEvent('nakedToonDNA %s was requested' % torsoStyle)
+                return 0
+            clothingTorso = ToonClothing.getClothingTorso(torsoStyle, self.style.botTex)
+            if clothingTorso != torsoStyle:
+                self.swapToonTorso(clothingTorso, genClothes=0)
+                swappedTorso = 1
 
-                if len(self.style.torso) < 2:
-                    self.sendLogSuspiciousEvent('nakedToonDNA %s was requested' % self.style.torso)
-                    return 0
-                elif self.style.torso[1] == 's' and bottomPair[1] == ToonDNA.SKIRT:
-                    self.swapToonTorso(self.style.torso[0] + 'd', genClothes=0)
-                    swappedTorso = 1
-                elif self.style.torso[1] == 'd' and bottomPair[1] == ToonDNA.SHORTS:
-                    self.swapToonTorso(self.style.torso[0] + 's', genClothes=0)
-                    swappedTorso = 1
-            try:
-                texName = ToonDNA.Shirts[self.style.topTex]
-            except:
-                texName = ToonDNA.Shirts[0]
+        shirt, sleeves, bottom = ToonClothing.getOutfit(self.style)
+        shirtTex = self.__loadClothingTexture(shirt)
+        sleeveTex = self.__loadClothingTexture(sleeves)
+        bottomTex = self.__loadClothingTexture(bottom)
 
-            shirtTex = loader.loadTexture(texName, okMissing=True)
-            if shirtTex is None:
-                self.sendLogSuspiciousEvent('failed to load texture %s' % texName)
-                shirtTex = loader.loadTexture(ToonDNA.Shirts[0])
-            shirtTex.setMinfilter(Texture.FTLinearMipmapLinear)
-            shirtTex.setMagfilter(Texture.FTLinear)
-            try:
-                shirtColor = ToonDNA.ClothesColors[self.style.topTexColor]
-            except:
-                shirtColor = ToonDNA.ClothesColors[0]
-
-            try:
-                texName = ToonDNA.Sleeves[self.style.sleeveTex]
-            except:
-                texName = ToonDNA.Sleeves[0]
-
-            sleeveTex = loader.loadTexture(texName, okMissing=True)
-            if sleeveTex is None:
-                self.sendLogSuspiciousEvent('failed to load texture %s' % texName)
-                sleeveTex = loader.loadTexture(ToonDNA.Sleeves[0])
-            sleeveTex.setMinfilter(Texture.FTLinearMipmapLinear)
-            sleeveTex.setMagfilter(Texture.FTLinear)
-            try:
-                sleeveColor = ToonDNA.ClothesColors[self.style.sleeveTexColor]
-            except:
-                sleeveColor = ToonDNA.ClothesColors[0]
-
-        
-
-
-            try:
-                texName = ToonDNA.Bottoms[self.style.botTex][0]
-            except:
-                texName = ToonDNA.Bottoms[0][0]
-
-            bottomTex = loader.loadTexture(texName, okMissing=True)
-            if bottomTex is None:
-                self.sendLogSuspiciousEvent('failed to load texture %s' % texName)
-               
-                bottomTex = loader.loadTexture(ToonDNA.Bottoms[0][0])
-            bottomTex.setMinfilter(Texture.FTLinearMipmapLinear)
-            bottomTex.setMagfilter(Texture.FTLinear)
-            try:
-                bottomColor = ToonDNA.ClothesColors[self.style.botTexColor]
-            except:
-                bottomColor = ToonDNA.ClothesColors[0]
-
-            darkBottomColor = bottomColor * 0.5
-            darkBottomColor.setW(1.0)
-            for lodName in self.getLODNames():
-                thisPart = self.getPart('torso', lodName)
-                top = thisPart.find('**/torso-top')
-                top.setTexture(shirtTex, 1)
-                top.setColor(shirtColor)
-                sleeves = thisPart.find('**/sleeves')
-                sleeves.setTexture(sleeveTex, 1)
-                sleeves.setColor(sleeveColor)
-                bottoms = thisPart.findAllMatches('**/torso-bot')
-                for bottomNum in range(0, bottoms.getNumPaths()):
-                    bottom = bottoms.getPath(bottomNum)
-                    bottom.setTexture(bottomTex, 1)
-                    bottom.setColor(bottomColor)
-
-                caps = thisPart.findAllMatches('**/torso-bot-cap')
-                caps.setColor(darkBottomColor)
+        darkBottomColor = bottom.color * 0.5
+        darkBottomColor.setW(1.0)
+        for lodName in self.getLODNames():
+            torso = self.getPart('torso', lodName)
+            topNode = torso.find('**/torso-top')
+            topNode.setTexture(shirtTex, 1)
+            topNode.setColor(shirt.color)
+            sleeveNode = torso.find('**/sleeves')
+            sleeveNode.setTexture(sleeveTex, 1)
+            sleeveNode.setColor(sleeves.color)
+            for bottomNode in torso.findAllMatches('**/torso-bot'):
+                bottomNode.setTexture(bottomTex, 1)
+                bottomNode.setColor(bottom.color)
+            torso.findAllMatches('**/torso-bot-cap').setColor(darkBottomColor)
 
         return swappedTorso
+
+    def __loadClothingTexture(self, piece):
+        texture = loader.loadTexture(piece.texture, okMissing=True)
+        if texture is None:
+            self.sendLogSuspiciousEvent('failed to load texture %s' % piece.texture)
+            texture = loader.loadTexture(piece.fallbackTexture)
+        texture.setMinfilter(Texture.FTLinearMipmapLinear)
+        texture.setMagfilter(Texture.FTLinear)
+        return texture
 
     def generateHat(self, fromRTM = False):
         hat = self.getHat()
