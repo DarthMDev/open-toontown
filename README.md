@@ -55,3 +55,9 @@ for development; see the [upstream README](https://github.com/open-toontown/open
 
 Open Toontown is the work of its contributors; this fork adds Toontown: Anywhere's changes on top. See [LICENSE](LICENSE). Panda3D files in
 `docker/overlay` keep their own license (`docker/overlay/LICENSE-Panda3D.txt`).
+
+## AI disclosure
+
+Parts of this fork's code, tooling and documentation were written with the help of Claude, an AI model made by Anthropic, working under the
+direction of the project owner, who reviews and tests the changes before they go live. Recent commits that include AI-written changes carry
+a `Co-Authored-By` line naming Claude; older commits do not.
