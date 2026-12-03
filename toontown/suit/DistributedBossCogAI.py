@@ -402,8 +402,8 @@ class DistributedBossCogAI(DistributedAvatarAI.DistributedAvatarAI):
         toons = self.involvedToons[:]
         random.shuffle(toons)
         numToons = min(len(toons), 8)
-        if numToons < 4:
-            numToonsB = numToons // 2
+        if numToons <= 4:
+            numToonsB = numToons
         else:
             numToonsB = (numToons + random.choice([0, 1])) // 2
         teamA = toons[numToonsB:numToons]
@@ -415,18 +415,28 @@ class DistributedBossCogAI(DistributedAvatarAI.DistributedAvatarAI):
     def __balancedDivide(self):
         toons = self.involvedToons[:]
         random.shuffle(toons)
-        teamA, teamB, loose = [], [], []
-        for i, toon in enumerate(sorted(toons, key=self.isToonWearingRentalSuit)):
-            if i < 8:
-                if i % 2 == 0:
-                    teamA.append(toon)
+        numToons = min(len(toons), 8)
+        if numToons <= 4:
+            # skip the rest of this and keep them on same side
+            numToonsB = numToons
+            teamA = toons[numToonsB:numToons]
+            teamB = toons[:numToonsB]
+            loose = toons[numToons:]
+            return (
+             teamA, teamB, loose)
+        else:
+            teamA, teamB, loose = [], [], []
+            for i, toon in enumerate(sorted(toons, key=self.isToonWearingRentalSuit)):
+                if i < 8:
+                    if i % 2 == 0:
+                        teamA.append(toon)
+                    else:
+                        teamB.append(toon)
                 else:
-                    teamB.append(toon)
-            else:
-                loose.append(toon)
-
-        return (
-         teamA, teamB, loose)
+                    loose.append(toon)
+    
+            return (
+             teamA, teamB, loose)
 
     def acceptNewToons(self):
         sourceToons = self.looseToons
