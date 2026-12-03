@@ -120,9 +120,30 @@ name in SCHEDULE. Holidays with a server side (Trick-or-Treat, caroling, firewor
     def isMoreXpHolidayRunning(self):
         return ToontownGlobals.MORE_XP_HOLIDAY in self.currentHolidays
 
+    # Holidays that run in a stretch of the week, in the players' time rather than the server's (the server's clock is UTC, which ended the
+    # weekend on Sunday afternoon for the Americas): name -> (first weekday, hour, last weekday, hour), Monday is 0. The stretch may wrap over
+    # the end of the week. Jellybean weekend: Friday 6 PM to Monday noon, US Central time.
+    WINDOWS = {'jellybean_days': (4, 18, 0, 12)}
+    WINDOW_ZONE = 'America/Chicago'
+
+    @staticmethod
+    def inWindow(now, window):
+        """True when the datetime `now` (already in the window's time zone) is inside the weekly stretch."""
+        first, firstHour, last, lastHour = window
+        minute = now.weekday() * 1440 + now.hour * 60 + now.minute
+        start, end = first * 1440 + firstHour * 60, last * 1440 + lastHour * 60
+        return start <= minute < end if start < end else (minute >= start or minute < end)
+
     @classmethod
-    def scheduledIds(cls, today, setting=lambda name: 'auto'):
-        """The holiday ids that are on for this date (a datetime.date). setting(name) gives 'auto', 'on', 'off' (or None for the holiday's default)."""
+    def windowNow(cls):
+        """The current time in the zone the weekly windows use."""
+        from zoneinfo import ZoneInfo
+        return datetime.datetime.now(ZoneInfo(cls.WINDOW_ZONE))
+
+    @classmethod
+    def scheduledIds(cls, today, setting=lambda name: 'auto', now=None):
+        """The holiday ids that are on for this date (a datetime.date). setting(name) gives 'auto', 'on', 'off' (or None for the holiday's default).
+        `now` is the time in WINDOW_ZONE; the holidays in WINDOWS go by it (without it they fall back to their weekdays)."""
         ids = []
         for name, (holidayIds, first, last, weekdays) in sorted(cls.SCHEDULE.items()):
             mode = str(setting(name) or 'auto').lower()
@@ -130,7 +151,11 @@ name in SCHEDULE. Holidays with a server side (Trick-or-Treat, caroling, firewor
                 mode = 'off'
             day = (today.month, today.day)
             inRange = first <= day <= last if first <= last else (day >= first or day <= last)
-            if mode == 'on' or (mode != 'off' and inRange and (weekdays is None or today.weekday() in weekdays)):
+            if name in cls.WINDOWS and now is not None:
+                dayOk = cls.inWindow(now, cls.WINDOWS[name])
+            else:
+                dayOk = weekdays is None or today.weekday() in weekdays
+            if mode == 'on' or (mode != 'off' and inRange and dayOk):
                 ids.extend(holidayIds)
         return sorted(set(ids))
 
@@ -152,7 +177,12 @@ name in SCHEDULE. Holidays with a server side (Trick-or-Treat, caroling, firewor
 
     def update(self, today=None):
         today = today or datetime.date.today()
-        wanted = set(self.scheduledIds(today, lambda name: GameConfig.get(name, None)))
+        try:
+            now = self.windowNow()
+        except Exception:
+            now = None          # no time zone data: the weekly holidays fall back to the server's weekdays
+            self.notify.warning('no time zone for the weekly holidays: ' + traceback.format_exc())
+        wanted = set(self.scheduledIds(today, lambda name: GameConfig.get(name, None), now))
         wanted |= self.sillyIds(datetime.datetime.today())
         storyStart = self.sillyStart()
         if storyStart != getattr(self, 'lastSillyStart', None):
