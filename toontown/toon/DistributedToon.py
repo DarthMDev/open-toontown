@@ -2486,9 +2486,6 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
                 scrubbed = 1
             elif base.whiteList.isWord(word):
                 newwords.append(word)
-            elif not base.cr.whiteListChatEnabled or self.doId == base.localAvatar.doId or base.cr.getFriendFlags(self.doId) & ToontownGlobals.FriendChat:
-                # words off the whitelist are only read by the speaker and by the speaker's true friends
-                newwords.append(word)
             else:
                 # the original game's server marked these words and every client garbled them; this one has no such server, so do it here
                 newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')

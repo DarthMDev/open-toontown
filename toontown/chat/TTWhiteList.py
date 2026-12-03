@@ -22,6 +22,7 @@ class TTWhiteList(WhiteList, DirectObject):
         vfs = VirtualFileSystem.getGlobalPtr()
         filename = Filename('twhitelist.dat')
         searchPath = DSearchPath()
+        searchPath.appendDirectory(Filename('etc'))          # the original game's word list, shipped with the code (etc/twhitelist.dat)
         if __debug__:
             searchPath.appendDirectory(Filename('resources/phase_3/etc'))
         found = vfs.resolveFilename(filename, searchPath)

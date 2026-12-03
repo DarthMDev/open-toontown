@@ -628,12 +628,22 @@ class TalkAssistant(DirectObject.DirectObject):
         message = unicodedata.normalize('NFKD', str(message).translate(TalkAssistant._PLAIN))
         return ''.join(c for c in message if ord(c) < 127)
 
+    def whitelistText(self, message):
+        """Typed chat is limited to the original game's word list. A word that is not on it is replaced, before the message leaves this
+        client, with one of the sounds this toon makes (the same garble every other player would see), so the word itself is never sent."""
+        wl = getattr(base, 'whiteList', None)
+        la = getattr(base, 'localAvatar', None)
+        if not message or wl is None or la is None or self.isMagicWord(message):
+            return message
+        words = message.split(' ')
+        return ' '.join(w if (w == '' or wl.isWord(w)) else la.chatGarbler.garbleSingle(la, w) for w in words)
+
     def isMagicWord(self, message):
         return bool(base.cr.magicWordManager and base.cr.wantMagicWords and message and message[0] == base.cr.magicWordManager.chatPrefix)
 
     def sendOpenTalk(self, message):
         error = None
-        message = self.plainText(message)
+        message = self.whitelistText(self.plainText(message))
         if base.cr.magicWordManager and base.cr.wantMagicWords and len(message) > 0 and message[0] == base.cr.magicWordManager.chatPrefix:
             messenger.send('magicWord', [message])
             self.receiveDeveloperMessage(message)
@@ -655,7 +665,7 @@ class TalkAssistant(DirectObject.DirectObject):
 
     def sendWhisperTalk(self, message, receiverAvId):
         error = None
-        message = self.plainText(message)
+        message = self.whitelistText(self.plainText(message))
         # every typed whisper goes through the server, which filters it (see ToonPresenceUD.relayWhisper)
         receiver = base.cr.identifyAvatar(receiverAvId)
         if receiver:
