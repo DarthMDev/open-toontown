@@ -5,6 +5,7 @@ import traceback
 
 from direct.directnotify import DirectNotifyGlobal
 from direct.distributed.DistributedObjectGlobalUD import DistributedObjectGlobalUD
+from toontown.chat.ChatFilter import POLICY
 from toontown.friends.ToonGroupsUD import ToonGroupsUDMixin
 
 
@@ -112,7 +113,17 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
     # so the whisper goes through here. kind: 0 typed text, 1 Speed Chat, 2 custom Speed Chat, 3 emote
     def relayWhisper(self, toAvId, kind, value, text):
         fromAvId = self.air.getAvatarIdFromSender()
-        if kind in (0, 1, 2, 3) and self.__friends(fromAvId, toAvId):
+        if kind == 0:
+            # typed text goes to any toon that is playing (the receiving toon decides whether it takes whispers from strangers),
+            # but only after the chat filter has seen it
+            if not fromAvId or fromAvId not in self.district or toAvId not in self.district:
+                return
+            allowed, clean, seconds = POLICY.check(fromAvId, text, 'whisper', toAvId)
+            if allowed:
+                self.sendUpdateToAvatarId(toAvId, 'whisperFrom', [fromAvId, 0, value, clean])
+            elif getattr(self.air, 'chatAgent', None) is not None:
+                self.air.chatAgent.notifyBlocked(fromAvId, seconds)
+        elif kind in (1, 2, 3) and self.__friends(fromAvId, toAvId):
             self.sendUpdateToAvatarId(toAvId, 'whisperFrom', [fromAvId, kind, value, text[:256]])
 
     # ---- Go To: a toon asks a friend (in any district) if it can come to them

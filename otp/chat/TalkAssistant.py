@@ -9,9 +9,11 @@ from otp.chat.TalkMessage import TalkMessage
 from otp.chat.TalkHandle import TalkHandle
 import time
 import unicodedata
+from otp.chat import BadWords
 from otp.chat.TalkGlobals import *
 from otp.chat.ChatGlobals import *
 from panda3d.otp import CFSpeech, CFTimeout, CFThought
+ERROR_BAD_WORD = 'That word is not allowed.'
 ThoughtPrefix = '.'
 
 class TalkAssistant(DirectObject.DirectObject):
@@ -626,6 +628,9 @@ class TalkAssistant(DirectObject.DirectObject):
         message = unicodedata.normalize('NFKD', str(message).translate(TalkAssistant._PLAIN))
         return ''.join(c for c in message if ord(c) < 127)
 
+    def isMagicWord(self, message):
+        return bool(base.cr.magicWordManager and base.cr.wantMagicWords and message and message[0] == base.cr.magicWordManager.chatPrefix)
+
     def sendOpenTalk(self, message):
         error = None
         message = self.plainText(message)
@@ -636,16 +641,14 @@ class TalkAssistant(DirectObject.DirectObject):
             chatFlags = CFSpeech | CFTimeout
             if self.isThought(message):
                 chatFlags = CFThought
-            base.localAvatar.sendUpdate('setTalk', [0,
-             0,
-             '',
-             message,
-             [],
-             0])
-            # the server does not send a client's own broadcast back to it, so show our own message here (and swallow an echo if one does come)
+            # typed chat goes to the server, which filters it and passes it to the toons nearby (the clients may not broadcast it themselves)
+            base.cr.chatAgent.sendChat(message)
+            # show our own message now, and swallow the copy the server sends back to us
             av = base.localAvatar
-            av.displayTalk(message)
-            self.receiveOpenTalk(av.doId, av.getName(), 0, None, message)
+            # caught words are sent anyway (the server masks them) and garbled here too, as in the original game
+            shown = av.scrubTalk(BadWords.maskText(message), [])[0]
+            av.displayTalk(shown)
+            self.receiveOpenTalk(av.doId, av.getName(), 0, None, shown)
             av._talkSentLocal = getattr(av, '_talkSentLocal', 0) + 1
             messenger.send('chatUpdate', [message, chatFlags])
         return error
@@ -653,18 +656,10 @@ class TalkAssistant(DirectObject.DirectObject):
     def sendWhisperTalk(self, message, receiverAvId):
         error = None
         message = self.plainText(message)
-        receiver = base.cr.doId2do.get(receiverAvId)
-        if receiver and not base.localAvatar._whisperViaUD(receiverAvId):
-            receiver.sendUpdate('setTalkWhisper', [0,
-             0,
-             '',
-             message,
-             [],
-             0])
-        else:
-            receiver = base.cr.identifyAvatar(receiverAvId)
-            if receiver:
-                base.cr.toonPresence.up_whisper(receiverAvId, 0, 0, message)
+        # every typed whisper goes through the server, which filters it (see ToonPresenceUD.relayWhisper)
+        receiver = base.cr.identifyAvatar(receiverAvId)
+        if receiver:
+            base.cr.toonPresence.up_whisper(receiverAvId, 0, 0, message)
         return error
 
     def sendAccountTalk(self, message, receiverAccount):

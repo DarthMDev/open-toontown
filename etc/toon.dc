@@ -238,6 +238,7 @@ from toontown.parties import DistributedPartyValentineJukeboxActivity/AI
 from toontown.parties import DistributedPartyValentineJukebox40Activity/AI
 from toontown.friends import TTPlayerFriendsManager/UD
 from toontown.friends import ToonPresence/AI/UD
+from toontown.chat import ChatAgent/AI/UD
 from toontown.uberdog import TTSpeedchatRelay/UD
 from toontown.safezone import DistributedGolfKart/AI
 from toontown.safezone import DistributedPicnicBasket/AI
@@ -2772,6 +2773,11 @@ dclass DistributedVineGame : DistributedMinigame {
   setFallingFromVine(uint32, int8, int8, int32/100, int16/100, int16/100, int16, int8) clsend broadcast;
   setFallingFromMidair(uint32, int8, int32/100, int16/100, int16/100, int16, int8) clsend broadcast;
   setVineSections(uint8[]) required broadcast ram;
+};
+
+dclass ChatAgent : DistributedObject {
+  chatMessage(string(0-256), uint16) airecv clsend;
+  chatBlocked(uint16);
 };
 
 dclass ToonPresence : DistributedObject {

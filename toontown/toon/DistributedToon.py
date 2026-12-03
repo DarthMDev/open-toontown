@@ -10,6 +10,7 @@ from otp.avatar import DistributedPlayer
 from otp.avatar import Avatar, DistributedAvatar
 from otp.speedchat import SCDecoders
 from otp.chat import TalkAssistant
+from otp.chat import BadWords
 from . import Toon
 from . import ToonDNA
 from direct.task.Task import Task
@@ -2471,26 +2472,27 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             text = newText
 
         words = text.split(' ')
+        badIndexes = BadWords.badWordIndexes(words)
         newwords = []
-        for word in words:
+        for index, word in enumerate(words):
             if word == '':
                 newwords.append(word)
             elif word[0] == '\x07' or len(word) > 1 and word[0] == '.' and word[1] == '\x07':
                 newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')
                 scrubbed = 1
+            elif index in badIndexes:
+                # never shown to anyone, true friends included
+                newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')
+                scrubbed = 1
             elif base.whiteList.isWord(word):
                 newwords.append(word)
+            elif not base.cr.whiteListChatEnabled or self.doId == base.localAvatar.doId or base.cr.getFriendFlags(self.doId) & ToontownGlobals.FriendChat:
+                # words off the whitelist are only read by the speaker and by the speaker's true friends
+                newwords.append(word)
             else:
-                flag = 0
-                for friendId, flags in self.friendsList:
-                    if not flags & ToontownGlobals.FriendChat:
-                        flag = 1
-
-                if flag:
-                    scrubbed = 1
-                    newwords.append('\x01WLDisplay\x01' + word + '\x02')
-                else:
-                    newwords.append(word)
+                # the original game's server marked these words and every client garbled them; this one has no such server, so do it here
+                newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')
+                scrubbed = 1
 
         newText = ' '.join(newwords)
         return (newText, scrubbed)

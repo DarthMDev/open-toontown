@@ -1,4 +1,5 @@
 from otp.chat.ChatInputWhiteListFrame import ChatInputWhiteListFrame
+from otp.chat import BadWords
 from toontown.chat.TTWhiteList import TTWhiteList
 from direct.showbase import DirectObject
 from otp.otpbase import OTPGlobals
@@ -191,8 +192,12 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
                 if flags & ToontownGlobals.FriendChat:
                     flag = 1
 
-            for word in words:
-                if word == '' or self.whiteList.isWord(word) or not base.cr.whiteListChatEnabled:
+            badIndexes = BadWords.badWordIndexes(words)
+            for index, word in enumerate(words):
+                if index in badIndexes:
+                    # shown red, and sent anyway: the server and every client garble it for everyone, true friends included
+                    newwords.append('WLEnter' + word + '')
+                elif word == '' or self.whiteList.isWord(word) or not base.cr.whiteListChatEnabled:
                     newwords.append(word)
                 else:
                     if self.checkBeforeSend:
@@ -206,7 +211,9 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
 
             if not strict:
                 lastword = words[-1]
-                if lastword == '' or self.whiteList.isPrefix(lastword) or not base.cr.whiteListChatEnabled:
+                if len(words) - 1 in badIndexes:
+                    newwords[-1] = 'WLEnter' + lastword + ''
+                elif lastword == '' or self.whiteList.isPrefix(lastword) or not base.cr.whiteListChatEnabled:
                     newwords[-1] = lastword
                 elif flag:
                     newwords[-1] = '\x01WLDisplay\x01' + lastword + '\x02'

@@ -1,6 +1,7 @@
 from otp.avatar.Avatar import teleportNotify
 from toontown.toonbase import ToontownGlobals
 import copy
+from otp.chat import BadWords
 from toontown.chat import ToonChatGarbler
 
 class FriendHandle:
@@ -83,17 +84,23 @@ class FriendHandle:
             text = newText
 
         words = text.split(' ')
+        badIndexes = BadWords.badWordIndexes(words)
         newwords = []
-        for word in words:
+        for index, word in enumerate(words):
             if word == '':
                 newwords.append(word)
             elif word[0] == '\x07':
                 newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')
                 scrubbed = 1
+            elif index in badIndexes:
+                newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')
+                scrubbed = 1
             elif base.whiteList.isWord(word):
                 newwords.append(word)
+            elif not base.cr.whiteListChatEnabled or base.cr.getFriendFlags(self.doId) & ToontownGlobals.FriendChat:
+                newwords.append(word)
             else:
-                newwords.append('\x01WLDisplay\x01' + word + '\x02')
+                newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')
                 scrubbed = 1
 
         newText = ' '.join(newwords)
