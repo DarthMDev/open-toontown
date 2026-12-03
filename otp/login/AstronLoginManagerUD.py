@@ -39,6 +39,33 @@ def isBanned(playToken):
         return False                    # no sign-in list (a local test server): nobody is banned
 
 
+TOKEN_SECRET_FILE = '/ot/data/mod/secret'
+
+
+def tokenUser(token):
+    """
+    The account name for a valid game session token, else None. This is the same check as play_user() in
+    docker/auth_service.py (a token is "name|expires|version|signature", signed with the server's secret; the version
+    must still match the account's "tokver", which a password change bumps). Keep the two in step.
+    """
+    import hmac
+    import hashlib
+    try:
+        name, exp, ver, sig = str(token).strip().split('|')
+        with open(TOKEN_SECRET_FILE) as f:
+            secret = bytes.fromhex(f.read().strip())
+        good = hmac.new(secret, ('play|%s|%s|%s' % (name, exp, ver)).encode(), hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(sig, good) or int(exp) < time.time():
+            return None
+        with open(USERS_FILE) as f:
+            user = json.load(f).get('users', {}).get(name)
+        if not user or user.get('banned') or int(ver) != int(user.get('tokver', 0)):
+            return None
+        return name
+    except Exception:
+        return None
+
+
 class AccountDB:
     """
     AccountDB is the base class for all account database interface implementations.
@@ -157,6 +184,19 @@ class LoginOperation(GameOperation):
         self.account = None
 
     def start(self, playToken):
+        # The web game sends a signed session token. Until every player has the new page, a bare account name is still
+        # accepted; once "login-token-required" is on, only a valid token gets in.
+        if '|' in str(playToken):
+            name = tokenUser(playToken)
+            if not name:
+                self.loginManager.air.writeServerEvent('bad-login-token', self.sender, str(playToken).split('|')[0][:30])
+                self._handleCloseConnection('Your sign-in has expired. Please sign in again.')
+                return
+            playToken = name
+        elif config.GetBool('login-token-required', 0) and os.path.exists(USERS_FILE):
+            self.loginManager.air.writeServerEvent('login-token-missing', self.sender, str(playToken)[:30])
+            self._handleCloseConnection('Please update the game and sign in again.')
+            return
         self.playToken = playToken
         if isBanned(playToken):
             self.loginManager.air.writeServerEvent('banned-login', self.sender, self.playToken)

@@ -41,11 +41,15 @@ def note_fail(keys):
 def set_recovery(text):
     parts=text.split("\n")
     if len(parts)<3: return "Fill in both boxes."
-    err,u=auth(parts[0])
-    if err or u is None: return err or "Sign in first."
+    if ":" not in parts[0] and "|" in parts[0]:                   # signed in with a session token (the page no longer keeps the password)
+        name=play_user(parts[0])
+        if not name: return "Please sign in again."
+    else:
+        err,u=auth(parts[0])
+        if err or u is None: return err or "Sign in first."
+        name=parts[0].split(":",1)[0].strip().lower()
     nick,toon=norm(parts[1]),norm(parts[2])
     if len(nick)<2 or len(toon)<2: return "Answers need at least 2 letters."
-    name=parts[0].split(":",1)[0].strip().lower()
     with LOCK:
         db=load(); salt=os.urandom(16).hex()
         db["users"][name]["rec"]={"salt":salt,"nick":pbk(nick,salt),"toon":pbk(toon,salt)}
@@ -71,7 +75,7 @@ def recover(text,ip):
             pbk(nick,os.urandom(16).hex())  # keep timing similar
         if not ok:
             note_fail(keys); return GENERIC
-        salt=os.urandom(16).hex(); u["salt"]=salt; u["hash"]=pbk(newpw,salt)
+        salt=os.urandom(16).hex(); u["salt"]=salt; u["hash"]=pbk(newpw,salt); u["tokver"]=int(u.get("tokver",0))+1   # ends every older session
         save(db)
     FAILS.pop("u:"+name,None)
     return None
@@ -106,6 +110,24 @@ def mod_user(token):
         if int(exp)<time.time(): return None
         u=load()["users"].get(name)
         return name if u and u.get("admin") and not u.get("banned") else None
+    except Exception: return None
+# ---- game session tokens. /auth hands the page a signed token ("name|expires|version|signature") and the page keeps that instead of the
+# password; the game then sends the token (not the bare name) when it connects, and the UberDOG checks it with the same secret
+# (otp/login/AstronLoginManagerUD.py has the matching check; keep the two in step). A password change (reset or recovery) bumps the
+# account's "tokver", which ends every older session. The tag "play|" keeps these from ever passing as a moderator-panel token.
+PLAY_DAYS=30
+def play_token(name,u):
+    msg="%s|%d|%d"%(name,int(time.time())+PLAY_DAYS*86400,int(u.get("tokver",0)))
+    return msg+"|"+hmac.new(mod_secret(),("play|"+msg).encode(),hashlib.sha256).hexdigest()
+def play_user(token):
+    """the account name for a valid, unexpired token whose account still exists, isn't banned and hasn't changed its password since, else None"""
+    try:
+        name,exp,ver,sig=str(token).strip().split("|")
+        if not hmac.compare_digest(sig,hmac.new(mod_secret(),("play|%s|%s|%s"%(name,exp,ver)).encode(),hashlib.sha256).hexdigest()): return None
+        if int(exp)<time.time(): return None
+        u=load()["users"].get(name)
+        if not u or u.get("banned") or int(ver)!=int(u.get("tokver",0)): return None
+        return name
     except Exception: return None
 def mod_audit(by,what):
     os.makedirs(MOD,exist_ok=True)
@@ -336,8 +358,8 @@ def mod_action(req,by):
             if u is None: return "No account called %s."%name,None
             if u.get("admin"): return "An admin account's password can't be reset here.",None
             alphabet="abcdefghjkmnpqrstuvwxyz23456789"; pw="".join(alphabet[b%len(alphabet)] for b in os.urandom(8))
-            salt=os.urandom(16).hex(); u["salt"]=salt; u["hash"]=pbk(pw,salt); save(db)
-        mod_audit(by,"password reset for "+name)       # (the new password is never written to the log)
+            salt=os.urandom(16).hex(); u["salt"]=salt; u["hash"]=pbk(pw,salt); u["tokver"]=int(u.get("tokver",0))+1; save(db)
+        mod_audit(by,"password reset for "+name)      # (the new password is never written to the log)
         return None,{"password":pw}
     if action=="note":
         name=str(req.get("account","")).strip().lower()
@@ -554,8 +576,10 @@ def push_auto_loop():
                 if not err: PUSH_AUTO_LAST[topic]=now
         except Exception: pass
 class H(http.server.BaseHTTPRequestHandler):
-    def reply(self,code,msg):
-        self.send_response(code); self.end_headers(); self.wfile.write(msg.encode())
+    def reply(self,code,msg,token=None):
+        self.send_response(code)
+        if token: self.send_header("X-TTA-Token",token); self.send_header("Cache-Control","no-store")
+        self.end_headers(); self.wfile.write(msg.encode())
     def reply_json(self,code,obj):
         b=json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type","application/json")
         self.send_header("Cache-Control","no-store"); self.end_headers(); self.wfile.write(b)
@@ -630,7 +654,14 @@ class H(http.server.BaseHTTPRequestHandler):
             err,u=auth(body)
             if err: return self.reply(403,err)
             note_ip(who,ip)
-            return self.reply(200,"ok" if u.get("rec") else "setup")
+            return self.reply(200,"ok" if u.get("rec") else "setup",play_token(who,u))
+        if self.path=="/auth/token":          # sign in again with the saved token instead of the password; hands back a fresh one
+            who=play_user(body)
+            if not who: return self.reply(403,"Please sign in again.")
+            u=load()["users"].get(who) or {}
+            if ip_banned(ip) and not u.get("admin"): return self.reply(403,"This connection has been banned.")
+            note_ip(who,ip)
+            return self.reply(200,"ok" if u.get("rec") else "setup",play_token(who,u))
         if self.path=="/setrecovery":
             err=set_recovery(body); return self.reply(403 if err else 200,err or "ok")
         if self.path=="/recover":
