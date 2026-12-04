@@ -18,6 +18,7 @@ class CogdoFlyingLevelQuadrant:
         self.platforms = {}
         self.gatherables = []
         self.obstacles = []
+        self._particleEffects = []
         self._playing = False
         self._obstaclesRoot = NodePath('obstacles')
         self._obstaclesRoot.reparentTo(self._root)
@@ -86,6 +87,7 @@ class CogdoFlyingLevelQuadrant:
                 sparkles.reparentTo(pickup)
                 sparkles.setPos(0, 0, 1)
                 sparkles.start()
+                self._particleEffects.append(sparkles)
             self.gatherables.append(pickup)
 
     def generateGatherables(self, gatherableModel, parent = None, spread = Globals.Level.GatherablesDefaultSpread):
@@ -150,6 +152,7 @@ class CogdoFlyingLevelQuadrant:
                         sparkles.reparentTo(pickup)
                         sparkles.setPos(0, 0, 1)
                         sparkles.start()
+                        self._particleEffects.append(sparkles)
                     self.gatherables.append(pickup)
                     gatherable.removeNode()
 
@@ -186,6 +189,7 @@ class CogdoFlyingLevelQuadrant:
                     particles = self._level.obstacleFactory.createStreamerParticles(Vec4(1, 1, 1, 1), Vec4(1, 1, 1, 1), 10.0)
                     particles.reparentTo(obstacle.model)
                     particles.start()
+                    self._particleEffects.append(particles)
                 self.obstacles.append(obstacle)
                 obstacleLoc.removeNode()
 
@@ -223,6 +227,10 @@ class CogdoFlyingLevelQuadrant:
         for gatherable in self.gatherables:
             gatherable.destroy()
 
+        for effect in self._particleEffects:
+            effect.cleanup()
+
+        del self._particleEffects[:]
         self._root.removeNode()
         del self._root
         del self._gatherablesRoot

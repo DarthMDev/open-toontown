@@ -241,7 +241,7 @@ class CogdoFlyingLocalPlayer(CogdoFlyingPlayer):
         if state == self.backpackState:
             return
         CogdoFlyingPlayer.setBackpackState(self, state)
-        if state in Globals.Gameplay.BackpackStates:
+        if state in Globals.Gameplay.BackpackStates._value2member_map_:
             if state == Globals.Gameplay.BackpackStates.Normal:
                 messenger.send(CogdoFlyingGuiManager.ClearMessageDisplayEventName)
             elif state == Globals.Gameplay.BackpackStates.Targeted:
@@ -684,7 +684,10 @@ class CogdoFlyingLocalPlayer(CogdoFlyingPlayer):
             self.setFuel(0.0)
 
     def update(self, dt = 0.0):
-        self.instantaneousVelocity = (self.toon.getPos() - self.oldPos) / dt
+        if dt > 0.0:
+            self.instantaneousVelocity = (self.toon.getPos() - self.oldPos) / dt
+        else:
+            self.instantaneousVelocity = Vec3(0.0, 0.0, 0.0)
         self.oldPos = self.toon.getPos()
         self.updateFuel(dt)
         if self.isFlying():

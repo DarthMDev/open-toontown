@@ -81,7 +81,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
         self.elevatorMusic = base.loader.loadMusic('phase_7/audio/bgm/tt_elevator.ogg')
         self.fsm = ClassicFSM.ClassicFSM('DistributedCogdoInterior', [State.State('WaitForAllToonsInside', self.enterWaitForAllToonsInside, self.exitWaitForAllToonsInside, ['Elevator']),
          State.State('Elevator', self.enterElevator, self.exitElevator, ['Game']),
-         State.State('Game', self.enterGame, self.exitGame, ['Resting', 'Failed', 'BattleIntro']),
+         State.State('Game', self.enterGame, self.exitGame, ['Resting', 'Failed', 'BattleIntro', 'BarrelRoomIntro']),
          State.State('BarrelRoomIntro', self.enterBarrelRoomIntro, self.exitBarrelRoomIntro, ['CollectBarrels', 'Off']),
          State.State('CollectBarrels', self.enterCollectBarrels, self.exitCollectBarrels, ['BarrelRoomReward', 'Off']),
          State.State('BarrelRoomReward', self.enterBarrelRoomReward, self.exitBarrelRoomReward, ['Battle',
@@ -117,6 +117,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
 
     def setFOType(self, typeId):
         self.FOType = chr(typeId)
+        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 1 if self.FOType == 'l' else 0)
 
     def __uniqueName(self, name):
         DistributedCogdoInterior.id += 1
@@ -164,6 +165,8 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
 
     def startAlertElevatorLightIval(self, elevatorModel):
         light = elevatorModel.find('**/floor_light_%s' % (self.currentFloor + 1))
+        if light.isEmpty():
+            return
         track = Sequence(Func(light.setColor, Vec4(1.0, 0.6, 0.6, 1.0)), Wait(0.9), Func(light.setColor, LIGHT_ON_COLOR), Wait(0.9))
         self.activeIntervals['alertElevatorLight'] = track
         track.loop()
@@ -427,7 +430,11 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             SuitPositions = self.BottomFloor_SuitPositions
         if self.isBossFloor(self.currentFloor):
             self.barrelRoom.unload()
-            self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouse')
+            self.floorModel = None
+            if self.FOType == 'l':
+                self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouseLawbot', okMissing=True)
+            if not self.floorModel or self.floorModel.isEmpty():
+                self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouse')
             self.cage = self.floorModel.find('**/cage')
             pos = self.cage.getPos()
             self.cagePos = []

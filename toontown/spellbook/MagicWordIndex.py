@@ -1019,6 +1019,81 @@ class EndParty(MagicWord):
         return f"Ended {toon.getName()}'s party."
 
 
+class SpawnFieldOffice(MagicWord):
+    aliases = ["spawnfo", "fieldoffice", "spawncogdo"]
+    desc = "Spawns a Lawbot or Sellbot Field Office on a street building in your current street."
+    advancedDesc = "~spawnfo [l|s] [block]. Defaults to a Lawbot ('l') Field Office on a random toon building."
+    execLocation = MagicWordConfig.EXEC_LOC_SERVER
+    affectRange = [MagicWordConfig.AFFECT_SELF]
+    arguments = [("dept", str, False, "l"), ("block", int, False, 0)]
+
+    def handleWord(self, invoker, avId, toon, *args):
+        from toontown.hood import ZoneUtil
+
+        deptArg = args[0].lower()
+        if deptArg in ('l', 'law', 'lawbot'):
+            track = 'l'
+        elif deptArg in ('s', 'sell', 'sellbot'):
+            track = 's'
+        else:
+            return "Unknown department '%s'. Use 'l' (Lawbot) or 's' (Sellbot)." % args[0]
+
+        zoneId = ZoneUtil.getBranchZone(toon.zoneId)
+        sp = self.air.suitPlanners.get(zoneId)
+        bm = self.air.buildingManagers.get(zoneId)
+        if sp is None or bm is None:
+            return "Go to a street to spawn a Field Office."
+
+        blockNum = args[1]
+        if blockNum > 0:
+            if not bm.isValidBlockNumber(blockNum):
+                return f"Block {blockNum} is not on this street."
+            target = bm.getBuilding(blockNum)
+            if not hasattr(target, 'cogdoTakeOver') or not hasattr(target, 'fsm') or target.fsm.getCurrentState().getName() != 'toon':
+                return f"Block {blockNum} is not an available Toon building."
+        else:
+            candidates = [
+                b for b in bm.getBuildings()
+                if hasattr(b, 'cogdoTakeOver') and hasattr(b, 'fsm') and b.fsm.getCurrentState().getName() == 'toon'
+            ]
+            if not candidates:
+                return "No available Toon buildings on this street."
+            target = random.choice(candidates)
+
+        difficulty = sp.SuitHoodInfo[sp.hoodInfoIdx][sp.SUIT_HOOD_INFO_LVL][-1]
+        sp.cogdoTakeOver(target.block, track, difficulty, 1)
+        label = 'Lawbot' if track == 'l' else 'Sellbot'
+        return f"Spawning a {label} Field Office on block {target.block} (zone {zoneId})."
+
+
+class SkipCogdoGame(MagicWord):
+    aliases = ["skipcogdo", "endcogdogame", "endgame"]
+    desc = "Skips the active Field Office minigame and advances to the Barrel Room / next floor."
+    execLocation = MagicWordConfig.EXEC_LOC_SERVER
+    affectRange = [MagicWordConfig.AFFECT_SELF]
+
+    def handleWord(self, invoker, avId, toon, *args):
+        from toontown.cogdominium.DistributedCogdoInteriorAI import DistributedCogdoInteriorAI
+
+        for obj in self.air.doId2do.values():
+            if isinstance(obj, DistributedCogdoInteriorAI) and obj.zoneId == toon.zoneId:
+                if obj._game:
+                    obj._game._handleGameEnd()
+                    return "Skipped Field Office minigame."
+                state = obj.fsm.getCurrentState().getName()
+                if state == 'BarrelRoomIntro':
+                    obj._DistributedCogdoInteriorAI__brIntroDone()
+                    return "Skipped Barrel Room intro."
+                if state == 'CollectBarrels':
+                    obj._DistributedCogdoInteriorAI__endCollectBarrels()
+                    return "Skipped Barrel Room timer."
+                if state == 'BarrelRoomReward':
+                    obj._DistributedCogdoInteriorAI__brRewardDone()
+                    return "Skipped Barrel Room reward."
+                return "No active Field Office minigame on this floor."
+        return "You are not inside a Field Office."
+
+
 # Instantiate all classes defined here to register them.
 # A bit hacky, but better than the old system
 for item in list(globals().values()):

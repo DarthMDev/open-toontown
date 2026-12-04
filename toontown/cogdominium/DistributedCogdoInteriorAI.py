@@ -29,10 +29,12 @@ CogdoGames = {
     'crane': DistCogdoCraneGameAI,
     'maze': DistCogdoMazeGameAI,
     'flying': DistCogdoFlyingGameAI}
+TrackToCogdoGame = {
+    's': 'maze',
+    'l': 'flying'}
 IntGames = set([
     'boardroom',
     'crane',
-    'flying',
     'defense'])
 simbase.forcedCogdoGame = config.GetString('cogdo-game', '')
 GameRequests = {}
@@ -76,8 +78,9 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self.suitsKilledPerFloor = []
         self.battle = None
         self.timer = Timer.Timer()
-        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 0)
+        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 1 if self.bldg.track == 'l' else 0)
         self.barrelRoom = None
+        self.intElevator = None
         self.responses = {}
         self.ignoreResponses = 0
         self.ignoreElevatorDone = 0
@@ -97,6 +100,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
                 'Resting',
                 'Failed',
                 'BattleIntro',
+                'BarrelRoomIntro',
                 'Off']),
             State.State('BarrelRoomIntro', self.enterBarrelRoomIntro, self.exitBarrelRoomIntro, [
                 'CollectBarrels',
@@ -448,6 +452,8 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         if self._game:
             self._game.makeVisible()
 
+        self.sendUpdate('setFOType', [
+            ord(self.bldg.track)])
         self.d_setState('Elevator')
         self.timer.startCallback(BattleBase.ELEVATOR_T + ElevatorData[ELEVATOR_NORMAL]['openTime'] + BattleBase.SERVER_BUFFER_TIME, self.__serverElevatorDone)
         return None
@@ -474,9 +480,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
             if forcedGame:
                 gameCtor = CogdoGames[forcedGame]
             else:
-                name = None
-                while name is None or name in IntGames:
-                    name = random.choice(list(CogdoGames.keys()))
+                name = TrackToCogdoGame.get(self.bldg.track, 'maze')
                 gameCtor = CogdoGames[name]
             game = gameCtor(self.air, self)
             game.setExteriorZone(self.extZoneId)
@@ -495,7 +499,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         return None
 
     def enterGame(self):
-        self.notify.info('Entering Maze Game')
+        self.notify.info('Entering %s' % (self._game.__class__.__name__ if self._game else 'Boss Floor'))
         self._gameScore = None
         self._rewardedLaff = {}
         self._penaltyLaff = {}
@@ -544,10 +548,11 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
                 if penalty:
                     av.takeDamage(penalty, quietly = 0)
 
-        if self._game and self._game.wasEnded():
-            self.b_setState('Resting')
-        elif self._game and self._game.isDoorOpen():
-            self.b_setState('Resting')
+        if self._game and (self._game.wasEnded() or self._game.isDoorOpen()):
+            if self._wantBarrelRoom and not self.isBossFloor(self.currentFloor):
+                self.b_setState('BarrelRoomIntro')
+            else:
+                self.b_setState('Resting')
         elif self._game and not self._game.isDoorOpen():
             self.b_setState('Failed')
         else:
@@ -601,11 +606,21 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
     def __brIntroDone(self, clearedAvIds = []):
         self.b_setState('CollectBarrels')
 
+    def _cleanupGame(self):
+        if self._game:
+            self._game.requestDelete()
+            self._game = None
+            for toonId in self.toonIds:
+                if toonId:
+                    toon = self.air.getDo(toonId)
+                    if toon:
+                        self.ignore(toon.getGoneSadMessage())
+
     def enterBarrelRoomIntro(self):
-        if not self._wantBarrelRoom:
-            pass
+        self._cleanupGame()
         if self._wantBarrelRoom and not self.isBossFloor(self.currentFloor):
-            self.barrelRoom.setScore(1.0)
+            score = self.getGameScore()
+            self.barrelRoom.setScore(score if score else 1.0)
             self.brBarrier = ToonBarrier.ToonBarrier('waitBrIntroDone', self.uniqueName('waitBrIntroDone'), self.toons, CogdoBarrelRoomConsts.BarrelRoomIntroTimeout, doneFunc = self.__brIntroDone)
         else:
             self.__brIntroDone()
@@ -844,16 +859,12 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self.fsm.request('Elevator')
 
     def enterResting(self):
-        if self._game:
-            self._game.requestDelete()
-            self._game = None
-            for toonId in self.toonIds:
-                if toonId:
-                    toon = self.air.getDo(toonId)
-                    if toon:
-                        self.ignore(toon.getGoneSadMessage())
-
-        self.handleAllAboard()
+        self._cleanupGame()
+        if self._wantBarrelRoom and not self.isBossFloor(self.currentFloor):
+            self.intElevator = DistributedCogdoElevatorIntAI(self.air, self, self.toons)
+            self.intElevator.generateWithRequired(self.zoneId)
+        else:
+            self.handleAllAboard()
 
     def handleAllAboard(self, seats = None):
         if seats == None:
@@ -887,6 +898,9 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self.fsm.request('Elevator')
 
     def exitResting(self):
+        if getattr(self, 'intElevator', None):
+            self.intElevator.requestDelete()
+            self.intElevator = None
         return None
 
     def enterReward(self):

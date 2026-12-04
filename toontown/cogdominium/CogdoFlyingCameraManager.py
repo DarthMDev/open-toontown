@@ -54,7 +54,7 @@ class CogdoFlyingCameraManager:
         camCollNode.setFromCollideMask(OTPGlobals.WallBitmask | OTPGlobals.CameraBitmask | ToontownGlobals.FloorEventBitmask | ToontownGlobals.CeilingBitmask)
         camCollNode.setIntoCollideMask(0)
         self._camCollNP = self._camera.attachNewNode(camCollNode)
-        self._camCollNP.show()
+        self._camCollNP.hide()
         self._collOffset = Vec3(0, 0, 0.5)
         self._collHandler = CollisionHandlerQueue()
         self._collTrav = CollisionTraverser()

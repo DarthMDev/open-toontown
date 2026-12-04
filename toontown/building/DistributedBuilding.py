@@ -19,7 +19,7 @@ from toontown.toon import TTEmote
 from otp.avatar import Emote
 from toontown.hood import ZoneUtil
 FO_DICT = {'s': 'tt_m_ara_cbe_fieldOfficeMoverShaker',
- 'l': 'tt_m_ara_cbe_fieldOfficeMoverShaker',
+ 'l': 'tt_m_ara_cbe_fieldOfficeLegalEagle',
  'm': 'tt_m_ara_cbe_fieldOfficeMoverShaker',
  'c': 'tt_m_ara_cbe_fieldOfficeMoverShaker'}
 
@@ -536,7 +536,12 @@ class DistributedBuilding(DistributedObject.DistributedObject):
     def setupCogdo(self, nodePath):
         dnaStore = self.cr.playGame.dnaStore
         level = int(self.difficulty / 2) + 1
-        suitNP = dnaStore.findNode(FO_DICT[chr(self.track)])
+        modelName = FO_DICT[chr(self.track)]
+        suitNP = dnaStore.findNode(modelName)
+        if suitNP.isEmpty():
+            suitNP = loader.loadModel('phase_5/models/cogdominium/%s' % modelName, okMissing=True)
+            if not suitNP or suitNP.isEmpty():
+                suitNP = dnaStore.findNode(FO_DICT['s'])
         zoneId = dnaStore.getZoneFromBlockNumber(self.block)
         zoneId = ZoneUtil.getTrueZoneId(zoneId, self.interiorZoneId)
         newParentNP = base.cr.playGame.hood.loader.zoneDict[zoneId]
@@ -563,6 +568,8 @@ class DistributedBuilding(DistributedObject.DistributedObject):
         signTextNodePath.setColor(1.0, 1.0, 1.0, 1.0)
         signTextNodePath.setAttrib(DepthOffsetAttrib.make(1))
         frontNP = suitBuildingNP.find('**/*_front/+GeomNode;+s')
+        if frontNP.isEmpty():
+            frontNP = suitBuildingNP.find('**/*_front;+s')
         backgroundNP.wrtReparentTo(frontNP)
         frontNP.node().setEffect(DecalEffect.make())
         suitBuildingNP.setName('cb' + str(self.block) + ':_landmark__DNARoot')

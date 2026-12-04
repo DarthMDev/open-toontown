@@ -135,7 +135,7 @@ class CogdoFlyingPlayer(FSM):
         self.blinkLoop.clearToInitial()
         if self.lastBackpackState == Globals.Gameplay.BackpackStates.Refuel:
             self.setPropellerSpinRateFunc()
-        if state in Globals.Gameplay.BackpackStates:
+        if state in Globals.Gameplay.BackpackStates._value2member_map_:
             if state == Globals.Gameplay.BackpackStates.Normal:
                 pass
             elif state == Globals.Gameplay.BackpackStates.Targeted:
@@ -149,7 +149,8 @@ class CogdoFlyingPlayer(FSM):
     def setBackpackTexture(self, state):
         texName = Globals.Gameplay.BackpackState2TextureName[state]
         tex = self.backpackTextureCard.findTexture(texName)
-        self.backpack.setTexture(tex, 1)
+        if tex:
+            self.backpack.setTexture(tex, 1)
 
     def updateLerpStartScale(self, lerp, nodepath):
         lerp.setStartScale(nodepath.getScale())
@@ -229,7 +230,7 @@ class CogdoFlyingPlayer(FSM):
             return False
 
     def setBlades(self, fuelState):
-        if fuelState not in Globals.Gameplay.FuelStates:
+        if fuelState not in Globals.Gameplay.FuelStates._value2member_map_:
             return
         numBlades = fuelState - 1
         if len(self.activeBlades) != numBlades:
@@ -337,7 +338,6 @@ class CogdoFlyingPlayer(FSM):
         del self.backpack
         del self.activeBuffs[:]
         del self.legalEaglesTargeting[:]
-        del self.toon
         self.toon = None
         if self.deathInterval:
             self.deathInterval.clearToInitial()
