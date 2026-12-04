@@ -364,7 +364,7 @@ class DistributedSuitPlannerAI(DistributedObjectAI.DistributedObjectAI, SuitPlan
                 newSuit.takeoverIsCogdo = cogdoTakeover
                 if newSuit.takeoverIsCogdo:
                     pendingTracks = [
-                     's']
+                     self.chooseCogdoTrack()]
                     pendingHeights = self.pendingCogdoHeights
                 else:
                     pendingTracks = self.pendingBuildingTracks
@@ -379,7 +379,7 @@ class DistributedSuitPlannerAI(DistributedObjectAI.DistributedObjectAI, SuitPlan
                     pendingHeights.append(buildingHeight)
             else:
                 if cogdoTakeover and suitTrack == None:
-                    suitTrack = random.choice(['s'])
+                    suitTrack = self.chooseCogdoTrack()
         if suitName == None:
             if not cogdoTakeover and self.canonicalZoneId < 10000:      # an invasion is on the streets; a Cog HQ courtyard keeps its own department
                 suitName, skelecog = self.air.suitInvasionManager.getInvadingCog()
@@ -727,6 +727,21 @@ class DistributedSuitPlannerAI(DistributedObjectAI.DistributedObjectAI, SuitPlan
             self.pendingBuildingHeights.remove(buildingHeight)
         building = self.buildingMgr.getBuilding(blockNumber)
         building.suitTakeOver(suitTrack, difficulty, buildingHeight)
+
+    def chooseCogdoTrack(self):
+        raw = config.GetString('cogdo-tracks', 's,l')
+        allowed = [t.strip() for t in raw.split(',') if t.strip() in ('s', 'l')]
+        if not allowed:
+            allowed = ['s', 'l']
+        if len(allowed) == 1:
+            return allowed[0]
+        tracks = self.SuitHoodInfo[self.hoodInfoIdx][self.SUIT_HOOD_INFO_TRACK]
+        lWeight = tracks[SuitDNA.suitDepts.index('l')]
+        sWeight = tracks[SuitDNA.suitDepts.index('s')]
+        total = lWeight + sWeight
+        lShare = (float(lWeight) / total) if total > 0 else 0.5
+        lawbotChance = 0.25 + 0.40 * lShare
+        return 'l' if random.random() < lawbotChance else 's'
 
     def cogdoTakeOver(self, blockNumber, suitTrack, difficulty, buildingHeight):
         if self.pendingCogdoHeights.count(buildingHeight) > 0:

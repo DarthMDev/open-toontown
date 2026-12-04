@@ -33,8 +33,11 @@ class CogdoFlyingGuiManager:
 
     def _initTimer(self):
         self._timer = ToontownTimer()
-        self._timer.reparentTo(self.root)
-        self._timer.posInTopRightCorner()
+        self._timer.hide()
+        # Hang from the top-right screen corner so wide screens and the browser client keep it in the corner.
+        self._timer.reparentTo(base.a2dTopRight)
+        self._timer.setPos(1.16 - 4.0 / 3.0, 0, 0.83 - 1.0)
+        self._timer.setTag('anch', '1')
 
     def _initMessageDisplay(self):
         audioMgr = base.cogdoGameAudioMgr

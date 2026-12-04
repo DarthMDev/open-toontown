@@ -88,7 +88,7 @@ class CogdoFlyingLegalEagle(FSM, DirectObject):
 
     def _getAnimationIval(self, animName, startFrame = 0, endFrame = None, duration = 1):
         if endFrame == None:
-            self.suit.getNumFrames(animName) - 1
+            endFrame = self.suit.getNumFrames(animName) - 1
         frames = endFrame - startFrame
         frameRate = self.suit.getFrameRate(animName)
         newRate = frames / duration
@@ -150,7 +150,7 @@ class CogdoFlyingLegalEagle(FSM, DirectObject):
         a = toon.getPos(render) - self.interestConeOrigin.getPos(render)
         a.normalize()
         b = Vec3(0, -1, 0)
-        dotProduct = a.dot(b)
+        dotProduct = clamp(a.dot(b), -1.0, 1.0)
         angle = math.degrees(math.acos(dotProduct))
         if angle <= angleThreshold / 2.0:
             return True

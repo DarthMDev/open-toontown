@@ -223,8 +223,10 @@ class CogdoFlyingGame(DirectObject):
             player.unload()
 
     def setToonSad(self, toonId):
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
         self.forceClearLegalEagleInterestInToon(toonId)
+        if player is None:
+            return
         if player == self.localPlayer:
             player.goSad()
             self.exit()
@@ -232,8 +234,10 @@ class CogdoFlyingGame(DirectObject):
             player.exit()
 
     def setToonDisconnect(self, toonId):
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
         self.forceClearLegalEagleInterestInToon(toonId)
+        if player is None:
+            return
         if player == self.localPlayer:
             self.exit()
         else:
@@ -246,31 +250,31 @@ class CogdoFlyingGame(DirectObject):
                     self.localPlayer.request('Win')
 
     def toonDied(self, toonId, elapsedTime):
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
         if player is not None:
             player.died(elapsedTime)
         return
 
     def toonSpawn(self, toonId, elapsedTime):
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
         if player is not None:
             player.spawn(elapsedTime)
         return
 
     def toonResetBlades(self, toonId):
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
         if player is not None:
             player.resetBlades()
         return
 
     def toonSetBlades(self, toonId, fuelState):
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
         if player is not None:
             player.setBlades(fuelState)
         return
 
     def toonBladeLost(self, toonId):
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
         if player is not None:
             player.bladeLost()
         return
@@ -290,7 +294,9 @@ class CogdoFlyingGame(DirectObject):
 
     def pickUp(self, toonId, pickupNum, elapsedTime = 0.0):
         self.notify.debugCall()
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
+        if player is None:
+            return
         gatherable = self.level.getGatherable(pickupNum)
         if gatherable is not None:
             if not gatherable.isPowerUp() and not gatherable.wasPickedUp() or gatherable.isPowerUp() and not gatherable.wasPickedUpByToon(player.toon):
@@ -305,8 +311,8 @@ class CogdoFlyingGame(DirectObject):
 
     def debuffPowerup(self, toonId, pickupType, elapsedTime):
         self.notify.debugCall()
-        player = self.toonId2Player[toonId]
-        if player.isBuffActive(pickupType):
+        player = self.toonId2Player.get(toonId)
+        if player is not None and player.isBuffActive(pickupType):
             if pickupType in [Globals.Level.GatherableTypes.InvulPowerup]:
                 if self.guiMgr.isTimeRunningOut():
                     self.audioMgr.playMusic('timeRunningOut')
@@ -355,7 +361,7 @@ class CogdoFlyingGame(DirectObject):
         self.audioMgr.playMusic('waiting')
 
     def handleLocalPlayerFirstPressOfCtrl(self):
-        self.doMethodLater(3.0, self.guiMgr.setMessage, CogdoFlyingGame.FirstPressOfCtrlTaskName, extraArgs=[''])
+        taskMgr.doMethodLater(3.0, self.guiMgr.setMessage, CogdoFlyingGame.FirstPressOfCtrlTaskName, extraArgs=[''])
 
     def handleLocalPlayerRanOutOfTime(self):
         self.guiMgr.setMemoCount(0)
@@ -423,7 +429,7 @@ class CogdoFlyingGame(DirectObject):
             self.notify.warning("Legal eagle %i isn't in index2LegalEagle dict" % index)
 
     def forceClearLegalEagleInterestInToon(self, toonId):
-        player = self.toonId2Player[toonId]
+        player = self.toonId2Player.get(toonId)
         if player:
             for legalEagle in self.legalEagles:
                 index = legalEagle.index

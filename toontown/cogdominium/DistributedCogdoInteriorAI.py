@@ -29,10 +29,12 @@ CogdoGames = {
     'crane': DistCogdoCraneGameAI,
     'maze': DistCogdoMazeGameAI,
     'flying': DistCogdoFlyingGameAI}
+TrackToCogdoGame = {
+    's': 'maze',
+    'l': 'flying'}
 IntGames = set([
     'boardroom',
     'crane',
-    'flying',
     'defense'])
 simbase.forcedCogdoGame = config.GetString('cogdo-game', '')
 GameRequests = {}
@@ -448,6 +450,8 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         if self._game:
             self._game.makeVisible()
 
+        self.sendUpdate('setFOType', [
+            ord(self.bldg.track)])
         self.d_setState('Elevator')
         self.timer.startCallback(BattleBase.ELEVATOR_T + ElevatorData[ELEVATOR_NORMAL]['openTime'] + BattleBase.SERVER_BUFFER_TIME, self.__serverElevatorDone)
         return None
@@ -474,9 +478,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
             if forcedGame:
                 gameCtor = CogdoGames[forcedGame]
             else:
-                name = None
-                while name is None or name in IntGames:
-                    name = random.choice(list(CogdoGames.keys()))
+                name = TrackToCogdoGame.get(self.bldg.track, 'maze')
                 gameCtor = CogdoGames[name]
             game = gameCtor(self.air, self)
             game.setExteriorZone(self.extZoneId)
@@ -495,7 +497,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         return None
 
     def enterGame(self):
-        self.notify.info('Entering Maze Game')
+        self.notify.info('Entering %s' % (self._game.__class__.__name__ if self._game else 'Boss Floor'))
         self._gameScore = None
         self._rewardedLaff = {}
         self._penaltyLaff = {}

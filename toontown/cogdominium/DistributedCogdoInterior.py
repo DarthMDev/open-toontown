@@ -427,7 +427,11 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             SuitPositions = self.BottomFloor_SuitPositions
         if self.isBossFloor(self.currentFloor):
             self.barrelRoom.unload()
-            self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouse')
+            self.floorModel = None
+            if self.FOType == 'l':
+                self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouseLawbot', okMissing=True)
+            if not self.floorModel or self.floorModel.isEmpty():
+                self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouse')
             self.cage = self.floorModel.find('**/cage')
             pos = self.cage.getPos()
             self.cagePos = []
