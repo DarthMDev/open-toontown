@@ -63,7 +63,7 @@ class CogdoBarrelRoom:
             self.rewardUi = None
         if self.fog:
             render.setFogOff()
-            del self.fog
+            self.fog = None
         taskMgr.remove(self.rewardUiTaskName)
         taskMgr.remove(self.rewardCameraTaskName)
         self._isLoaded = False
