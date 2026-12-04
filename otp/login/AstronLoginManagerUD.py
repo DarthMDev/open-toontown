@@ -1210,8 +1210,6 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
         self.air.send(cleanupDatagram)
 
     def sweepOrphanedAvatars(self):
-        if not hasattr(self.air, 'getClientAddress'):
-            return
         for avId, accountId in list(self.avatarAccounts.items()):
             if avId in self.disconnectedAvatars:
                 continue
@@ -1234,7 +1232,7 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
 
             taskMgr.doMethodLater(self.orphanSweepTimeout, _onTimeout, probeTaskName)
             channel = self.GetAccountConnectionChannel(accountId)
-            self.air.getClientAddress(channel, _onAlive)
+            self.air.getNetworkAddress(channel, _onAlive)
 
     def _sweepOrphanedAvatarsTask(self, task):
         self.sweepOrphanedAvatars()
