@@ -924,6 +924,7 @@ class LoadAvatarOperation(AvatarOperation):
         # We will first assign a POST_REMOVE that will notify us if the
         # client disconnects unexpectedly so we can start the grace period.
         sessionToken = self.loginManager.allocateAvatarSession(self.avId)
+        self.loginManager.avatarAccounts[self.avId] = self.sender
         almDclass = self.loginManager.dclass
         cleanupDatagram = almDclass.aiFormatUpdate(
             'handleAvatarConnectionLost',
@@ -982,6 +983,7 @@ class UnloadAvatarOperation(GameOperation):
 
     def __handleUnloadAvatar(self):
         self.loginManager.avatarSessionTokens.pop(self.avId, None)
+        self.loginManager.avatarAccounts.pop(self.avId, None)
         channel = self.loginManager.GetAccountConnectionChannel(self.sender)
 
         datagram = PyDatagram()
@@ -1019,8 +1021,11 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
         self.account2ghostedAv = {}
         self.cleanDisconnectAccounts = set()
         self.avatarSessionTokens = {}
+        self.avatarAccounts = {}
         self._nextSessionToken = 0
         self.gracePeriod = simbase.config.GetFloat('disconnect-grace-period', 900.0)
+        self.orphanSweepInterval = simbase.config.GetFloat('avatar-orphan-sweep-interval', 60.0)
+        self.orphanSweepTimeout = simbase.config.GetFloat('avatar-orphan-sweep-timeout', 10.0)
 
     def announceGenerate(self):
         DistributedObjectGlobalUD.announceGenerate(self)
@@ -1031,6 +1036,15 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
         # Instantiate the account database backend.
         # TODO: In the future, add more database interfaces & make this configurable.
         self.accountDb = DeveloperAccountDB(self)
+
+        if self.orphanSweepInterval > 0:
+            taskMgr.doMethodLater(self.orphanSweepInterval, self._sweepOrphanedAvatarsTask, 'avatar-orphan-sweep')
+
+    def delete(self):
+        taskMgr.remove('avatar-orphan-sweep')
+        for avId in list(self.avatarAccounts.keys()):
+            taskMgr.remove('orphan-probe-timeout-%d' % avId)
+        DistributedObjectGlobalUD.delete(self)
 
     def closeConnection(self, connectionId, reason='', forOperations=False, isAccount=False):
         if forOperations:
@@ -1185,6 +1199,8 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
 
     def unloadAvatarFromServer(self, accountId, avId, graceTimedOut=False):
         self.avatarSessionTokens.pop(avId, None)
+        self.avatarAccounts.pop(avId, None)
+        taskMgr.remove('orphan-probe-timeout-%d' % avId)
         if graceTimedOut:
             self.sendAvatarGraceTimedOut(avId)
         channel = self.GetAccountConnectionChannel(accountId)
@@ -1192,6 +1208,37 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
         cleanupDatagram.addServerHeader(avId, channel, STATESERVER_OBJECT_DELETE_RAM)
         cleanupDatagram.addUint32(avId)
         self.air.send(cleanupDatagram)
+
+    def sweepOrphanedAvatars(self):
+        if not hasattr(self.air, 'getClientAddress'):
+            return
+        for avId, accountId in list(self.avatarAccounts.items()):
+            if avId in self.disconnectedAvatars:
+                continue
+            token = self.avatarSessionTokens.get(avId)
+            if not token:
+                continue
+            probeTaskName = 'orphan-probe-timeout-%d' % avId
+            taskMgr.remove(probeTaskName)
+
+            def _onAlive(*_args, taskName=probeTaskName):
+                taskMgr.remove(taskName)
+
+            def _onTimeout(task, av=avId, acc=accountId, tok=token):
+                if (av not in self.disconnectedAvatars
+                        and self.avatarSessionTokens.get(av) == tok
+                        and self.avatarAccounts.get(av) == acc):
+                    self.notify.warning('Unloading orphaned avatar %d (account %d) with no live client' % (av, acc))
+                    self.unloadAvatarFromServer(acc, av, graceTimedOut=False)
+                return task.done
+
+            taskMgr.doMethodLater(self.orphanSweepTimeout, _onTimeout, probeTaskName)
+            channel = self.GetAccountConnectionChannel(accountId)
+            self.air.getClientAddress(channel, _onAlive)
+
+    def _sweepOrphanedAvatarsTask(self, task):
+        self.sweepOrphanedAvatars()
+        return task.again
 
     def finalizeGhostedAvatar(self, avId, graceTimedOut=False):
         info = self.disconnectedAvatars.pop(avId, None)

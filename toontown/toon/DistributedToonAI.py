@@ -306,6 +306,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             if self.zoneId != ToontownGlobals.QuietZone:
                 self.announceZoneChange(ToontownGlobals.QuietZone, self.zoneId)
         taskMgr.remove(self.uniqueName('invasionBulletin'))
+        taskMgr.remove(self.uniqueName('ghost-fallback-expire'))
         taskName = self.uniqueName('cheesy-expires')
         taskMgr.remove(taskName)
         taskName = self.uniqueName('next-catalog')
@@ -4303,7 +4304,11 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             self.b_setAnimState('Sleep', 1)
             self.updateResumeContext()
             messenger.send('avatarDisconnected-%d' % self.doId, [self.doId])
+            fallbackDelay = simbase.config.GetFloat('disconnect-grace-period', 900.0) + 120.0
+            taskMgr.remove(self.uniqueName('ghost-fallback-expire'))
+            taskMgr.doMethodLater(fallbackDelay, self._ghostFallbackExpireTask, self.uniqueName('ghost-fallback-expire'))
         else:
+            taskMgr.remove(self.uniqueName('ghost-fallback-expire'))
             self.graceTimedOut = 0
             self.b_setResumeContext('')
             self._announceArrival()
@@ -4314,6 +4319,12 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 self.notify.warning('friend details failed on reconnect for %s: %s' % (self.doId, traceback.format_exc()))
             messenger.send('avatarReconnected-%d' % self.doId, [self.doId])
             self.b_setAnimState('neutral', 1)
+
+    def _ghostFallbackExpireTask(self, task):
+        if self.isDisconnected and not self.isDeleted():
+            self.notify.warning('Ghost fallback expiry reached for disconnected toon %d; deleting' % self.doId)
+            self.requestDelete()
+        return task.done
 
     def setGraceTimedOut(self, flag):
         self.graceTimedOut = 1 if flag else 0
