@@ -275,8 +275,14 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
             self.nametag.unmanage(base.marginManager)
         taskMgr.removeTasksMatching('*ioorrd234*')
         self.ignoreAll()
+        self.stopPosHprBroadcast()
         DistributedToon.DistributedToon.disable(self)
         return
+
+    def _posHprBroadcast(self, task=None):
+        if self.d_broadcastPosHpr is None:
+            return Task.done
+        return DistributedToon.DistributedToon._posHprBroadcast(self, task)
 
     def disableBodyCollisions(self):
         pass

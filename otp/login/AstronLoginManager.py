@@ -64,3 +64,6 @@ class AstronLoginManager(DistributedObjectGlobal):
 
     def makeoverResponse(self, avId, result):
         messenger.send('makeoverResponse', [avId, result])
+
+    def sendCleanDisconnect(self):
+        self.sendUpdate('requestCleanDisconnect')

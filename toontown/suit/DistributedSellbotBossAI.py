@@ -75,6 +75,7 @@ class DistributedSellbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FS
         avId = self.air.getAvatarIdFromSender()
         if not self.validate(avId, avId in self.involvedToons, 'DistributedSellbotBossAI.hitBoss from unknown avatar'):
             return
+        self.markToonParticipated(avId)
         self.validate(avId, bossDamage == 1, 'invalid bossDamage %s' % bossDamage)
         bossDamage = int(round(bossDamage * self.pieDamageMult))
         if bossDamage < 1:
@@ -374,6 +375,9 @@ class DistributedSellbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FS
         for toonId in self.involvedToons:
             toon = self.air.doId2do.get(toonId)
             if toon:
+                toon.clearInstanceInfo(self.doId)
+                if not self.isEligibleForVictoryCredit(toon):
+                    continue
                 configMax = simbase.config.GetInt('max-sos-cards', 16)
                 if configMax == 8:
                     maxNumCalls = 1
@@ -426,7 +430,7 @@ class DistributedSellbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FS
         for toonId in self.involvedToons:
             toon = simbase.air.doId2do.get(toonId)
             if toon:
-                toon.d_setPieType(4)
+                toon.b_setPieType(4)
 
     def takeAwayPies(self):
         for toonId in self.involvedToons:

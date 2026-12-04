@@ -276,8 +276,13 @@ class DistributedBossbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FS
         if grantRequest:
             self.toonFoodStatus[avId] = (
              beltIndex, foodNum)
+            self.acceptOnce('avatarDisconnected-%d' % avId, self._handleFoodToonDisconnected)
             self.sendUpdate('toonGotFood', [avId, beltIndex, foodIndex, foodNum])
         return
+
+    def _handleFoodToonDisconnected(self, avId):
+        if avId in self.toonFoodStatus:
+            self.toonFoodStatus[avId] = None
 
     def requestServeFood(self, tableIndex, chairIndex):
         grantRequest = False
@@ -439,6 +444,7 @@ class DistributedBossbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FS
         avId = self.air.getAvatarIdFromSender()
         if not self.validate(avId, avId in self.involvedToons, 'DistributedBossbotBossAI.hitBoss from unknown avatar'):
             return
+        self.markToonParticipated(avId)
         self.validate(avId, bossDamage <= 3, 'invalid bossDamage %s' % bossDamage)
         if bossDamage < 1:
             return
@@ -522,6 +528,7 @@ class DistributedBossbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FS
         avId = self.air.getAvatarIdFromSender()
         if not self.validate(avId, avId in self.involvedToons, 'DistributedBossbotBossAI.ballHitBoss from unknown avatar'):
             return
+        self.markToonParticipated(avId)
         if speedDamage < 1:
             return
         currState = self.getCurrentOrNextState()
@@ -553,6 +560,9 @@ class DistributedBossbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FS
         for toonId in self.involvedToons:
             toon = self.air.doId2do.get(toonId)
             if toon:
+                toon.clearInstanceInfo(self.doId)
+                if not self.isEligibleForVictoryCredit(toon):
+                    continue
                 self.givePinkSlipReward(toon)
                 toon.b_promote(self.deptIndex)
 

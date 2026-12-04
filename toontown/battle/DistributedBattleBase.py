@@ -557,7 +557,7 @@ class DistributedBattleBase(DistributedNode, BattleBase):
         if self.toons.count(base.localAvatar):
             if oldtoons.count(base.localAvatar) == 0:
                 self.notify.debug('setMembers() - local toon just joined')
-                if self.streetBattle == 1:
+                if self.streetBattle == 1 and base.cr.playGame.getPlace() != None:
                     base.cr.playGame.getPlace().enterZone(self.zoneId)
 
                 self.localToonJustJoined = 1
@@ -663,7 +663,7 @@ class DistributedBattleBase(DistributedNode, BattleBase):
          tracks,
          levels,
          targetIndices)
-        if self.localToonActive() and localToonInList == 1:
+        if self.localToonActive() and localToonInList == 1 and self._townBattleEntered():
             if unAttack == 1 and self.fsm.getCurrentState().getName() == 'WaitForInput':
                 if self.townBattle.fsm.getCurrentState().getName() != 'Attack':
                     self.townBattle.setState('Attack')
@@ -681,8 +681,32 @@ class DistributedBattleBase(DistributedNode, BattleBase):
         self.accept(toon.uniqueName('died'), self.__handleDied, extraArgs=[toon])
 
     def __handleUnexpectedExit(self, toon):
+        if getattr(toon, 'isDisconnected', 0) or (globalClock.getRealTime() - getattr(toon, '_lastReconnectTime', -999) < 15.0):
+            self.ignore(toon.uniqueName('disable'))
+            self.ignore(toon.uniqueName('died'))
+            self.accept(toon.GetPlayerGenerateEvent(), self.__handleReconnectedPlayerGenerate)
+            return
         self.notify.warning('handleUnexpectedExit() - toon: %d' % toon.doId)
         self.__removeToon(toon, unexpected=1)
+
+    def __handleReconnectedPlayerGenerate(self, newToon):
+        avId = newToon.doId
+        replaced = False
+        for lst in (self.toons, self.activeToons, self.joiningToons, self.pendingToons, self.runningToons):
+            for i, oldToon in enumerate(lst):
+                if oldToon is not None and oldToon.doId == avId:
+                    if oldToon is not newToon:
+                        lst[i] = newToon
+                    replaced = True
+        if not replaced:
+            return
+        self.ignore(newToon.GetPlayerGenerateEvent())
+        self.__listenForUnexpectedExit(newToon)
+        if newToon in self.activeToons:
+            toonPos, toonHpr = self.getActorPosHpr(newToon)
+            newToon.setPosHpr(self, toonPos, toonHpr)
+            newToon.loop('neutral' if newToon.hp > 0 else 'sad-neutral')
+        self.__requestAdjustTownBattle()
 
     def __handleDied(self, toon):
         self.notify.warning('handleDied() - toon: %d' % toon.doId)
@@ -1083,12 +1107,31 @@ class DistributedBattleBase(DistributedNode, BattleBase):
     def exitWaitForJoin(self):
         pass
 
+    def _townBattleEntered(self):
+        return getattr(self.townBattle, 'parentFSMState', None) is not None and getattr(self.townBattle, 'isLoaded', 0)
+
+    def resumeLocalToonInBattle(self):
+        if self.localToonActive():
+            toonPos, toonHpr = self.getActorPosHpr(base.localAvatar)
+            base.localAvatar.setPosHpr(self, toonPos, toonHpr)
+            base.localAvatar.show()
+            if base.localAvatar.hp > 0:
+                base.localAvatar.loop('neutral')
+            else:
+                base.localAvatar.loop('sad-neutral')
+        if self.fsm.getCurrentState().getName() == 'WaitForInput' and self.localToonActive():
+            self.__enterLocalToonWaitForInput()
+            self.__adjustTownBattle()
+
     def __enterLocalToonWaitForInput(self):
         self.notify.debug('enterLocalToonWaitForInput()')
+        if camera.getParent() != self:
+            camera.wrtReparentTo(self)
         base.camera.setPosHpr(self.camPos, self.camHpr)
         ToontownBattleGlobals.setBattleFov(self.camMenuFov)
         NametagGlobals.setMasterArrowsOn(0)
-        self.townBattle.setState('Attack')
+        if self._townBattleEntered():
+            self.townBattle.setState('Attack')
         self.accept(self.localToonBattleEvent, self.__handleLocalToonBattleEvent)
 
     def startTimer(self, ts = 0):
@@ -1457,6 +1500,9 @@ class DistributedBattleBase(DistributedNode, BattleBase):
 
     def __adjustTownBattle(self):
         self.notify.debug('__adjustTownBattle()')
+        if not self._townBattleEntered():
+            self.needAdjustTownBattle = 1
+            return
         if self.localToonActive() and len(self.activeSuits) > 0:
             self.notify.debug('__adjustTownBattle() - adjusting town battle')
             luredSuits = []

@@ -54,6 +54,8 @@ class ToonBase(OTPBase.OTPBase):
         self.endlessQuietZone = False
         self.wantDynamicShadows = 0
         self.exitErrorCode = 0
+        self.confirmExitDialog = None
+        self.updateCloseConfirmSetting()
         camera.setPosHpr(0, 0, 0, 0, 0, 0)
         self.camLens.setFov(ToontownGlobals.DefaultCameraFov)
         self.camLens.setNearFar(ToontownGlobals.DefaultCameraNear, ToontownGlobals.DefaultCameraFar)
@@ -270,10 +272,49 @@ class ToonBase(OTPBase.OTPBase):
         if clickSound:
             NametagGlobals.setClickSound(clickSound)
         NametagGlobals.setToon(self.cam)
+        self.margins = None
+        self.marginManager = None
+        self.resetMarginManager()
+        self.accept('aspectRatioChanged', self._buildMarginCells)
+
+    def resetMarginManager(self):
+        if getattr(self, 'margins', None) is not None:
+            self.margins.removeNode()
         self.marginManager = MarginManager()
         self.margins = self.aspect2d.attachNewNode(self.marginManager, DirectGuiGlobals.MIDGROUND_SORT_INDEX + 1)
         self._buildMarginCells()
-        self.accept('aspectRatioChanged', self._buildMarginCells)
+
+    def updateCloseConfirmSetting(self):
+        if not getattr(self, 'win', None):
+            return
+        if self.settings.getSetting('confirm-exit', True):
+            self.win.setCloseRequestEvent('close-window-requested')
+            self.accept('close-window-requested', self.handleCloseWindowRequest)
+        else:
+            self.win.setCloseRequestEvent('')
+            self.ignore('close-window-requested')
+
+    def handleCloseWindowRequest(self):
+        if self.confirmExitDialog is not None:
+            return
+        from toontown.toontowngui import TTDialog
+        self.confirmExitDialog = TTDialog.TTGlobalDialog(
+            doneEvent='confirmExitDialogDone',
+            message=TTLocalizer.ConfirmExitPrompt,
+            style=TTDialog.TwoChoice,
+        )
+        self.confirmExitDialog.show()
+        self.accept('confirmExitDialogDone', self.__handleConfirmExitDone)
+
+    def __handleConfirmExitDone(self):
+        status = None
+        if self.confirmExitDialog is not None:
+            status = self.confirmExitDialog.doneStatus
+            self.ignore('confirmExitDialogDone')
+            self.confirmExitDialog.cleanup()
+            self.confirmExitDialog = None
+        if status == 'ok':
+            self.userExit()
 
     def _buildMarginCells(self):
         """The slots round the screen edge where the building arrows and other off-screen name tags are shown. They are laid out against the
@@ -378,6 +419,9 @@ class ToonBase(OTPBase.OTPBase):
         return self.exitErrorCode
 
     def userExit(self):
+        if getattr(self, 'confirmExitDialog', None) is not None:
+            self.confirmExitDialog.cleanup()
+            self.confirmExitDialog = None
         try:
             self.localAvatar.d_setAnimState('TeleportOut', 1)
         except:
@@ -385,6 +429,9 @@ class ToonBase(OTPBase.OTPBase):
 
         if self.cr.timeManager:
             self.cr.timeManager.setDisconnectReason(ToontownGlobals.DisconnectCloseWindow)
+        if self.cr.isConnected() and getattr(self.cr, 'astronLoginManager', None):
+            self.cr.astronLoginManager.sendCleanDisconnect()
+            self.cr.considerFlush()
         base.cr._userLoggingOut = False
         try:
             localAvatar

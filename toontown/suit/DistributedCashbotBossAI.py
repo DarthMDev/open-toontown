@@ -468,6 +468,9 @@ class DistributedCashbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FS
         for toonId in self.involvedToons:
             toon = self.air.doId2do.get(toonId)
             if toon:
+                toon.clearInstanceInfo(self.doId)
+                if not self.isEligibleForVictoryCredit(toon):
+                    continue
                 toon.addResistanceMessage(self.rewardId)
                 toon.b_promote(self.deptIndex)
 

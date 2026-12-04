@@ -22,6 +22,7 @@ class Racer:
         self.exited = False
         self.exitEvent = self.air.getAvatarExitEvent(self.avId)
         self.race.accept(self.exitEvent, self.race.unexpectedExit, [self.avId])
+        self.race.acceptOnce('avatarDisconnected-%d' % self.avId, self.race.unexpectedExit)
 
     def setLapT(self, numLaps, t, timestamp):
         self.maxLap = numLaps

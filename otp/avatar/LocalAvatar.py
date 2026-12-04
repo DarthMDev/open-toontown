@@ -1139,7 +1139,8 @@ class LocalAvatar(DistributedAvatar.DistributedAvatar, DistributedSmoothNode.Dis
             self.accept(OTPGlobals.PlaceMarkerHotkey, self.__placeMarker)
 
     def stopChat(self):
-        self.chatMgr.stop()
+        if hasattr(self, 'chatMgr') and self.chatMgr is not None:
+            self.chatMgr.stop()
         self.ignore(OTPGlobals.WhisperIncomingEvent)
         self.ignore(OTPGlobals.ThinkPosHotkey)
         self.ignore(OTPGlobals.PrintCamPosHotkey)

@@ -94,7 +94,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
          State.State('Resting', self.enterResting, self.exitResting, ['Elevator']),
          State.State('Reward', self.enterReward, self.exitReward, ['Off']),
          State.State('Failed', self.enterFailed, self.exitFailed, ['Off']),
-         State.State('Off', self.enterOff, self.exitOff, ['Elevator', 'WaitForAllToonsInside', 'Battle'])], 'Off', 'Off')
+         State.State('Off', self.enterOff, self.exitOff, ['Elevator', 'WaitForAllToonsInside', 'Battle', 'Resting', 'Game', 'BattleIntro', 'ReservesJoining', 'Reward'])], 'Off', 'Off')
         self.fsm.enterInitialState()
         self._haveEntranceElevator = StateVar(False)
         self._stashEntranceElevator = StateVar(False)
@@ -111,6 +111,66 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
 
     def setShopOwnerNpcId(self, npcId):
         self.shopOwnerNpcId = npcId
+
+    def setCurrentFloor(self, currentFloor):
+        self.currentFloor = currentFloor
+        if self.cr.playGame.getPlace():
+            self.cr.playGame.getPlace().currentFloor = self.currentFloor
+
+    def _setupBossFloorModel(self):
+        self.floorModel = None
+        if self.FOType == 'l':
+            self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouseLawbot', okMissing=True)
+        if not self.floorModel or self.floorModel.isEmpty():
+            self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouse')
+        self.cage = self.floorModel.find('**/cage')
+        pos = self.cage.getPos()
+        self.cagePos = []
+        for height in self.cageHeights:
+            self.cagePos.append(Point3(pos[0], pos[1], height))
+        self.cageDoor = self.floorModel.find('**/cage_door')
+        self.cageDoor.wrtReparentTo(self.cage)
+        if self.FOType:
+            paintingModelName = PAINTING_DICT.get(self.FOType)
+            for i in range(4):
+                paintingModel = loader.loadModel('phase_5/models/cogdominium/%s' % paintingModelName)
+                loc = self.floorModel.find('**/loc_painting%d' % (i + 1))
+                paintingModel.reparentTo(loc)
+        self.__makeShopOwnerNpc()
+
+    def _ensureFloorLoaded(self):
+        if getattr(self, 'elevOut', None) is not None:
+            return
+        if self.currentFloor < 0:
+            self.currentFloor = 0
+        if self.isBossFloor(self.currentFloor):
+            self._setupBossFloorModel()
+            self.floorModel.reparentTo(render)
+            self.elevIn = self.floorModel.find(CogdoGameConsts.PenthouseElevatorInPath).copyTo(render)
+            self.elevOut = self.floorModel.find(CogdoGameConsts.PenthouseElevatorOutPath)
+            self.elevatorModelOut.reparentTo(self.elevOut)
+        elif self.floorModel:
+            self.floorModel.reparentTo(render)
+            self.elevIn = self.floorModel.find('**/elevator-in')
+            self.elevOut = self.floorModel.find('**/elevator-out')
+        elif self._wantBarrelRoom and getattr(self, 'barrelRoom', None) is not None:
+            self.barrelRoom.load()
+            self.barrelRoom.show()
+            self.elevIn = self.barrelRoom.model.find(CogdoBarrelRoomConsts.BarrelRoomElevatorInPath)
+            self.elevOut = self.barrelRoom.model.find(CogdoBarrelRoomConsts.BarrelRoomElevatorOutPath).copyTo(render)
+        else:
+            floorModel = loader.loadModel('phase_7/models/modules/boss_suit_office')
+            self.elevIn = floorModel.find('**/elevator-in').copyTo(render)
+            self.elevOut = floorModel.find('**/elevator-out').copyTo(render)
+            floorModel.removeNode()
+        self.elevatorModelIn.reparentTo(self.elevIn)
+        self.leftDoorIn.setPos(3.5, 0, 0)
+        self.rightDoorIn.setPos(-3.5, 0, 0)
+        if self.cr.playGame.getPlace():
+            self.cr.playGame.getPlace().currentFloor = self.currentFloor
+            self.cr.playGame.getPlace().numFloors = 2
+        mult = ToontownBattleGlobals.getCreditMultiplier(self.currentFloor)
+        base.localAvatar.inventory.setBattleCreditMultiplier(mult)
 
     def setSOSNpcId(self, npcId):
         self.SOSToonName = NPCToons.getNPCName(npcId)
@@ -430,29 +490,9 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             SuitPositions = self.BottomFloor_SuitPositions
         if self.isBossFloor(self.currentFloor):
             self.barrelRoom.unload()
-            self.floorModel = None
-            if self.FOType == 'l':
-                self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouseLawbot', okMissing=True)
-            if not self.floorModel or self.floorModel.isEmpty():
-                self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouse')
-            self.cage = self.floorModel.find('**/cage')
-            pos = self.cage.getPos()
-            self.cagePos = []
-            for height in self.cageHeights:
-                self.cagePos.append(Point3(pos[0], pos[1], height))
-
-            self.cageDoor = self.floorModel.find('**/cage_door')
-            self.cageDoor.wrtReparentTo(self.cage)
-            if self.FOType:
-                paintingModelName = PAINTING_DICT.get(self.FOType)
-                for i in range(4):
-                    paintingModel = loader.loadModel('phase_5/models/cogdominium/%s' % paintingModelName)
-                    loc = self.floorModel.find('**/loc_painting%d' % (i + 1))
-                    paintingModel.reparentTo(loc)
-
+            self._setupBossFloorModel()
             SuitHs = self.BossOffice_SuitHs
             SuitPositions = self.BossOffice_SuitPositions
-            self.__makeShopOwnerNpc()
         else:
             if self._wantBarrelRoom:
                 self.barrelRoom.load()
@@ -523,8 +563,8 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
         return
 
     def enterElevator(self, ts = 0):
-        if not self._CogdoGameRepeat:
-            self.currentFloor += 1
+        if self.currentFloor < 0:
+            self.currentFloor = 0
         self.cr.playGame.getPlace().currentFloor = self.currentFloor
         self.setElevatorLights(self.elevatorModelIn)
         self.setElevatorLights(self.elevatorModelOut)
@@ -639,6 +679,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
         self.activeIntervals[name] = track
 
     def enterBattle(self, ts = 0):
+        self._ensureFloorLoaded()
         if self._wantBarrelRoom and self.elevatorOutOpen == 1:
             self.__playCloseElevatorOut(self.uniqueName('close-out-elevator'), delay=2)
             camera.setPos(0, -15, 6)
@@ -691,6 +732,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
         return None
 
     def enterResting(self, ts = 0):
+        self._ensureFloorLoaded()
         self._showExitElevator()
         self._setAvPosFDC = FrameDelayedCall('setAvPos', self._setAvPosToExit)
         if self._wantBarrelRoom:

@@ -40,6 +40,7 @@ from . import HoodMgr
 from . import PlayGame
 from toontown.toontowngui import ToontownLoadingBlocker
 from toontown.hood import StreetSign
+from toontown.hood import ZoneUtil
 
 class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
     SupportTutorial = 1
@@ -538,10 +539,25 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
 
     def enterPlayingGame(self, *args, **kArgs):
         OTPClientRepository.OTPClientRepository.enterPlayingGame(self, *args, **kArgs)
-        self.gameFSM.request('waitOnEnterResponses', [None,
-         base.localAvatar.defaultZone,
-         base.localAvatar.defaultZone,
-         -1])
+        resumeCtx = getattr(base.localAvatar, 'pendingResumeContext', None)
+        base.localAvatar.pendingResumeContext = None
+        if resumeCtx:
+            self.pendingResumeStatus = resumeCtx
+            shardId = resumeCtx.get('shardId')
+            hoodId = resumeCtx.get('hoodId', base.localAvatar.defaultZone)
+            zoneId = resumeCtx.get('zoneId', base.localAvatar.defaultZone)
+            self.gameFSM.request('waitOnEnterResponses', [shardId,
+             hoodId,
+             zoneId,
+             -1])
+        else:
+            self.pendingResumeStatus = None
+            defaultZone = base.localAvatar.defaultZone
+            hoodId = ZoneUtil.getHoodId(defaultZone)
+            self.gameFSM.request('waitOnEnterResponses', [None,
+             hoodId,
+             defaultZone,
+             -1])
         self._userLoggingOut = False
         
         if self.wantStreetSign and not self.streetSign:
@@ -563,7 +579,8 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
             camera.reparentTo(render)
             camera.setPos(0, 0, 0)
             camera.setHpr(0, 0, 0)
-            del self.doId2do[base.localAvatar.getDoId()]
+            if base.localAvatar.getDoId() in self.doId2do:
+                del self.doId2do[base.localAvatar.getDoId()]
             if base.localAvatar.getDelayDeleteCount() != 0:
                 self.notify.error('could not delete localAvatar, delayDeletes=%s' % (base.localAvatar.getDelayDeleteNames(),))
             base.localAvatar.deleteOrDelay()
@@ -571,6 +588,8 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
             NametagGlobals.setToon(base.cam)
             del base.localAvatar
             del __builtins__['localAvatar']
+        if hasattr(base, 'resetMarginManager'):
+            base.resetMarginManager()
         loader.abortBulkLoad()
         base.transitions.noTransitions()
         if self._userLoggingOut:
@@ -1126,6 +1145,9 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
         return 'leftQuietZone-%s' % (id(self),)
 
     def sendSetZoneMsg(self, zoneId, visibleZoneList = None):
+        if not hasattr(base, 'localAvatar') or getattr(base.localAvatar, 'cr', None) is None:
+            self.notify.warning('sendSetZoneMsg(%s) aborted: localAvatar missing or deleted (cr=%s)' % (zoneId, getattr(getattr(base, 'localAvatar', None), 'cr', None)))
+            return
         event = self.getNextSetZoneDoneEvent()
         self.setZonesEmulated += 1
         parentId = base.localAvatar.defaultShard
@@ -1151,6 +1173,8 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
         self.setZoneQueue.push([op, args, event])
         if len(self.setZoneQueue) == 1:
             self._sendNextSetZone()
+        else:
+            self.notify.warning('_addInterestOpToQueue: setZoneQueue backlog len=%d top=%s' % (len(self.setZoneQueue), self.setZoneQueue.top()))
 
     def _sendNextSetZone(self):
         op, args, event = self.setZoneQueue.top()
@@ -1287,7 +1311,24 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
         doId = di.getUint32()
         self.deleteObject(doId)
 
+    def generateWithRequiredFields(self, dclass, doId, di, parentId, zoneId):
+        if doId == getattr(self, 'localAvatarDoId', None) and doId in self.doId2do:
+            distObj = self.doId2do[doId]
+            distObj.setLocation(parentId, zoneId)
+            return distObj
+        return OTPClientRepository.OTPClientRepository.generateWithRequiredFields(self, dclass, doId, di, parentId, zoneId)
+
+    def generateWithRequiredOtherFields(self, dclass, doId, di, parentId = None, zoneId = None):
+        if doId == getattr(self, 'localAvatarDoId', None) and doId in self.doId2do:
+            distObj = self.doId2do[doId]
+            distObj.setLocation(parentId, zoneId)
+            return distObj
+        return OTPClientRepository.OTPClientRepository.generateWithRequiredOtherFields(self, dclass, doId, di, parentId, zoneId)
+
     def deleteObject(self, doId, ownerView = False):
+        if doId == getattr(self, 'localAvatarDoId', None):
+            self.notify.debug('Ignoring deleteObject for localAvatar %s' % doId)
+            return
         if doId in self.doId2do:
             obj = self.doId2do[doId]
             del self.doId2do[doId]

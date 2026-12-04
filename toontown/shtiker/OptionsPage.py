@@ -349,6 +349,8 @@ class OptionsTabPage(DirectFrame):
         self.speedChatStyleText.setScale(self.speed_chat_scale)
         self.speedChatStyleText.setPos(0.37, 0, buttonbase_ycoord - textRowHeight * 6 + 0.03)
         self.speedChatStyleText.reparentTo(self, DGG.FOREGROUND_SORT_INDEX)
+        self.ConfirmExit_Label = DirectLabel(parent=self, relief=None, text='', text_align=TextNode.ALeft, text_scale=options_text_scale, text_wordwrap=16, pos=(leftMargin, 0, -0.58))
+        self.ConfirmExit_toggleButton = DirectButton(parent=self, relief=None, image=(guiButton.find('**/QuitBtn_UP'), guiButton.find('**/QuitBtn_DN'), guiButton.find('**/QuitBtn_RLVR')), image_scale=(0.6, 1, 0.9), text='', text_scale=options_text_scale * 0.9, text_pos=button_textpos, pos=(-0.05, 0.0, -0.58), command=self.__doToggleConfirmExit)
         self.exitButton = DirectButton(parent=self, relief=None, image=(guiButton.find('**/QuitBtn_UP'), guiButton.find('**/QuitBtn_DN'), guiButton.find('**/QuitBtn_RLVR')), image_scale=1.15, text=TTLocalizer.OptionsPageExitToontown, text_scale=options_text_scale, text_pos=button_textpos, textMayChange=0, pos=(0.45, 0, -0.6), command=self.__handleExitShowWithConfirm)
         guiButton.removeNode()
         gui.removeNode()
@@ -364,6 +366,7 @@ class OptionsTabPage(DirectFrame):
         self.__setAcceptWhispersButton()
         self.__setDisplaySettings()
         self.__setToonChatSoundsButton()
+        self.__setConfirmExitButton()
         self.speedChatStyleText.enter()
         self.speedChatStyleIndex = base.localAvatar.getSpeedChatStyleIndex()
         self.updateSpeedChatStyle()
@@ -515,6 +518,22 @@ class OptionsTabPage(DirectFrame):
         else:
             self.Whispers_Label['text'] = TTLocalizer.OptionsPageWhisperDisabledLabel
             self.Whispers_toggleButton['text'] = TTLocalizer.OptionsPageToggleOn
+
+    def __doToggleConfirmExit(self):
+        messenger.send('wakeup')
+        confirmExit = not base.settings.getSetting('confirm-exit', True)
+        base.settings.updateSetting('confirm-exit', confirmExit)
+        base.updateCloseConfirmSetting()
+        self.settingsChanged = 1
+        self.__setConfirmExitButton()
+
+    def __setConfirmExitButton(self):
+        if base.settings.getSetting('confirm-exit', True):
+            self.ConfirmExit_Label['text'] = TTLocalizer.OptionsPageConfirmExitOnLabel
+            self.ConfirmExit_toggleButton['text'] = TTLocalizer.OptionsPageToggleOff
+        else:
+            self.ConfirmExit_Label['text'] = TTLocalizer.OptionsPageConfirmExitOffLabel
+            self.ConfirmExit_toggleButton['text'] = TTLocalizer.OptionsPageToggleOn
 
     def __doDisplaySettings(self):
         if self.displaySettings == None:

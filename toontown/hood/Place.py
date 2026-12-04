@@ -754,6 +754,24 @@ class Place(StateData, FriendsListManager):
         taskMgr.remove('teleportInWatchdog')
         taskMgr.doMethodLater(15.0, self._teleportInWatchdog, 'teleportInWatchdog', extraArgs=[requestStatus], appendTask=True)
 
+    def _applyResumeFacilityVisibility(self):
+        for key in ('factory', 'mint', 'stage', 'countryClub'):
+            facility = bboard.get(key)
+            if facility is not None:
+                if hasattr(facility, 'resumeAtCurrentPos'):
+                    facility.resumeAtCurrentPos()
+                elif hasattr(facility, 'unstashAllRooms'):
+                    facility.unstashAllRooms()
+
+    def _onResumeTeleportIn(self):
+        self._applyResumeFacilityVisibility()
+        taskMgr.remove('resumeFacilityVisibility')
+        taskMgr.doMethodLater(0.1, self._applyResumeFacilityVisibilityTask, 'resumeFacilityVisibility')
+
+    def _applyResumeFacilityVisibilityTask(self, task):
+        self._applyResumeFacilityVisibility()
+        return task.done
+
     def _teleportInWatchdog(self, requestStatus, task):
         if not self._tiDone and hasattr(self, 'fsm'):
             self.notify.warning('teleport-in never completed; carrying on (%s)' % (requestStatus,))
@@ -772,6 +790,19 @@ class Place(StateData, FriendsListManager):
         base.localAvatar.reconsiderCheesyEffect()
         base.localAvatar.obscureMoveFurnitureButton(1)
         avId = requestStatus.get('avId', -1)
+        battleId = requestStatus.get('battleId')
+        if battleId:
+            battle = base.cr.doId2do.get(battleId)
+            if battle and battle.hasLocalToon():
+                base.transitions.irisIn()
+                base.localAvatar.b_setParent(ToontownGlobals.SPRender)
+                self.fsm.request('battle', [battle.localToonBattleEvent])
+                camera.wrtReparentTo(battle)
+                battle.resumeLocalToonInBattle()
+                self._onResumeTeleportIn()
+                if battle.fsm.getCurrentState().getName() != 'WaitForInput' or not battle.localToonActive():
+                    base.camLens.setMinFov(battle.camFov / (4. / 3.))
+                return
         teleportNotify.info('teleport-in done loading: %s, zone %s, friend %s is %s' % (self.__class__.__name__, getattr(self, 'zoneId', '?'), avId, 'loaded' if avId in base.cr.doId2do else 'not loaded'))
         if avId != -1:
             try:
@@ -791,11 +822,15 @@ class Place(StateData, FriendsListManager):
                 # an error here used to skip the fade-in below and leave the screen grey for good
                 import traceback
                 teleportNotify.warning('could not place the toon next to friend %s: %s' % (avId, traceback.format_exc()))
+        elif 'resumePosHpr' in requestStatus and requestStatus['resumePosHpr']:
+            base.localAvatar.setPosHpr(*requestStatus['resumePosHpr'])
 
         base.transitions.irisIn()
         self.nextState = requestStatus.get('nextState', 'walk')
         base.localAvatar.attachCamera()
         base.localAvatar.startUpdateSmartCamera()
+        if 'resumePosHpr' in requestStatus and requestStatus['resumePosHpr']:
+            self._onResumeTeleportIn()
         base.localAvatar.startPosHprBroadcast()
         base.clock.tick()
         base.localAvatar.b_setAnimState('TeleportIn', 1, callback=self.teleportInDone)
@@ -803,7 +838,7 @@ class Place(StateData, FriendsListManager):
         base.localAvatar.b_setParent(ToontownGlobals.SPRender)
 
     def teleportInDone(self):
-        if hasattr(self, 'fsm'):
+        if hasattr(self, 'fsm') and self.fsm.getCurrentState().getName() == 'teleportIn':
             teleportNotify.debug('teleportInDone: %s' % self.nextState)
             self.fsm.request(self.nextState, [1])
 

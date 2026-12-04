@@ -418,13 +418,23 @@ class DistributedBossbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
             toon = self.cr.doId2do.get(toonId)
             if toon:
                 self.putToonInCogSuit(toon)
+                toon.makeWaiter()
+            self.accept('%d-postGenerate' % toonId, self.__handleBattleTwoToonGenerate)
 
         self.servingTimer = ToontownTimer.ToontownTimer()
         self.servingTimer.posInTopRightCorner()
         self.servingTimer.countdown(ToontownGlobals.BossbotBossServingDuration)
         base.playMusic(self.phaseTwoMusic, looping=1, volume=0.9)
 
+    def __handleBattleTwoToonGenerate(self, toonId):
+        toon = self.cr.doId2do.get(toonId)
+        if toon:
+            self.putToonInCogSuit(toon)
+            toon.makeWaiter()
+
     def exitBattleTwo(self):
+        for toonId in self.involvedToons:
+            self.ignore('%d-postGenerate' % toonId)
         if self.servingTimer:
             self.servingTimer.destroy()
             del self.servingTimer
@@ -468,6 +478,12 @@ class DistributedBossbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
             foodModel = loader.loadModel('phase_12/models/bossbotHQ/canoffood')
             foodModel.setName('cogFood')
             foodModel.setScale(ToontownGlobals.BossbotFoodModelScale)
+            if not getattr(av, 'isDisguised', 0) or not getattr(av, 'suit', None):
+                self.putToonInCogSuit(av)
+                av.makeWaiter()
+            if not getattr(av, 'suit', None):
+                foodModel.removeNode()
+                return
             foodModel.reparentTo(av.suit.getRightHand())
             foodModel.setHpr(52.1961, 180.4983, -4.2882)
             curAnim = av.suit.getCurrentAnim()
@@ -498,14 +514,15 @@ class DistributedBossbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
             if not cogFood.isEmpty():
                 retval = cogFood
                 cogFood.wrtReparentTo(render)
-            curAnim = av.suit.getCurrentAnim()
-            self.notify.debug('curAnim=%s' % curAnim)
-            if curAnim == 'tray-walk':
-                av.suit.loop('run')
-            elif curAnim == 'tray-neutral':
-                av.suit.loop('neutral')
-            else:
-                self.notify.warning("don't know what to do with anim=%s" % curAnim)
+            if getattr(av, 'suit', None):
+                curAnim = av.suit.getCurrentAnim()
+                self.notify.debug('curAnim=%s' % curAnim)
+                if curAnim == 'tray-walk':
+                    av.suit.loop('run')
+                elif curAnim == 'tray-neutral':
+                    av.suit.loop('neutral')
+                else:
+                    self.notify.warning("don't know what to do with anim=%s" % curAnim)
         return cogFood
 
     def setTable(self, table, tableIndex):
@@ -624,7 +641,9 @@ class DistributedBossbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
 
     def makePrepareBattleFourMovie(self):
         rToon = self.resistanceToon
-        offsetZ = rToon.suit.getHeight() / 2.0
+        if not getattr(rToon, 'suit', None):
+            self.__showResistanceToon(True)
+        offsetZ = rToon.suit.getHeight() / 2.0 if getattr(rToon, 'suit', None) else rToon.getHeight() / 2.0
         track = Sequence(
             Func(self.__showResistanceToon, True),
             Func(rToon.setPos, Point3(0, -5, 0)),
