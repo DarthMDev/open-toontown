@@ -177,6 +177,7 @@ class DistributedCashbotBossGoonAI(DistributedGoonAI.DistributedGoonAI, Distribu
         avId = self.air.getAvatarIdFromSender()
         if avId not in self.boss.involvedToons:
             return
+        self.boss.markToonParticipated(avId)
         if self.state == 'Stunned' or self.state == 'Grabbed':
             return
         toon = self.air.doId2do.get(avId)
@@ -195,6 +196,7 @@ class DistributedCashbotBossGoonAI(DistributedGoonAI.DistributedGoonAI, Distribu
         self.validate(avId, impact <= 1.0, 'invalid hitBoss impact %s' % impact)
         if avId not in self.boss.involvedToons:
             return
+        self.boss.markToonParticipated(avId)
         if self.state == 'Dropped' or self.state == 'Grabbed':
             if not self.boss.heldObject:
                 damage = int(impact * 25 * self.scale)

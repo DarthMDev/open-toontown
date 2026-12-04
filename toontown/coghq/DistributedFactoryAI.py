@@ -49,11 +49,26 @@ class DistributedFactoryAI(DistributedLevelAI.DistributedLevelAI, FactoryBase.Fa
         description = '%s|%s|%s|%s' % (self.factoryId, self.entranceId, scenario, self.avIdList)
         for avId in self.avIdList:
             self.air.writeServerEvent('factoryEntered', avId, description)
+            toon = self.air.doId2do.get(avId)
+            if toon:
+                toon.setInstanceInfo({
+                    'type': 'factory',
+                    'doId': self.doId,
+                    'hoodId': ToontownGlobals.SellbotHQ,
+                    'zoneId': self.zoneId,
+                    'loader': 'cogHQLoader',
+                    'where': 'factoryInterior',
+                    'extra': {'factoryId': self.factoryId},
+                })
 
         self.notify.info('finish factory %s %s creation' % (self.factoryId, self.doId))
 
     def delete(self):
         self.notify.info('delete: %s' % self.doId)
+        for avId in self.avIdList:
+            toon = self.air.doId2do.get(avId)
+            if toon:
+                toon.clearInstanceInfo(self.doId)
         if __dev__:
             if hasattr(simbase, 'factory') and simbase.factory is self:
                 del simbase.factory

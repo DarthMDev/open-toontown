@@ -20,9 +20,7 @@ class LoginAstronAccount(LoginBase):
         self.cr.send(datagram)
 
     def supportsRelogin(self):
-        if __debug__:
-            return 1
-        return 0
+        return 1
 
     def supportsAuthenticateDelete(self):
         return 0

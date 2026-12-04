@@ -27,6 +27,7 @@ class DistributedCashbotBossSafeAI(DistributedCashbotBossObjectAI.DistributedCas
         self.validate(avId, impact <= 1.0, 'invalid hitBoss impact %s' % impact)
         if avId not in self.boss.involvedToons:
             return
+        self.boss.markToonParticipated(avId)
         if self.state != 'Dropped' and self.state != 'Grabbed':
             return
         if self.avoidHelmet or self == self.boss.heldObject:

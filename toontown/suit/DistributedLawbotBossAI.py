@@ -81,6 +81,7 @@ class DistributedLawbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FSM
         avId = self.air.getAvatarIdFromSender()
         if not self.validate(avId, avId in self.involvedToons, 'DistributedLawbotbossAI.hitBoss from unknown avatar'):
             return
+        self.markToonParticipated(avId)
         self.validate(avId, bossDamage == 1, 'invalid bossDamage %s' % bossDamage)
         if bossDamage < 1:
             return
@@ -626,6 +627,9 @@ class DistributedLawbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FSM
         for toonId in self.involvedToons:
             toon = self.air.doId2do.get(toonId)
             if toon:
+                toon.clearInstanceInfo(self.doId)
+                if not self.isEligibleForVictoryCredit(toon):
+                    continue
                 self.giveCogSummonReward(toon, preferredDept, preferredSummonType)
                 toon.b_promote(self.deptIndex)
 
@@ -729,7 +733,7 @@ class DistributedLawbotBossAI(DistributedBossCogAI.DistributedBossCogAI, FSM.FSM
         for toonId in self.involvedToons:
             toon = simbase.air.doId2do.get(toonId)
             if toon:
-                toon.d_setPieType(ToontownBattleGlobals.MAX_TRACK_INDEX + 1)
+                toon.b_setPieType(ToontownBattleGlobals.MAX_TRACK_INDEX + 1)
 
     def takeAwayPies(self):
         for toonId in self.involvedToons:

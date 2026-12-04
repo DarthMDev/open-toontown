@@ -615,6 +615,11 @@ dclass DistributedToon : DistributedPlayer {
   setFriendDetails(FriendDetail[]) ownrecv ram;
   setFriendOnline(uint32, uint8) ownrecv ram;
   removeFriend(uint32) ownsend airecv;
+  setDisconnectedState(uint8 = 0) required broadcast ownrecv ram airecv;
+  setGraceTimedOut(uint8 = 0) airecv;
+  setResumeContext(string = "") required ownrecv ram;
+  requestSameInstanceTeleport(uint32) ownsend airecv;
+  sameInstanceTeleportResponse(uint32, uint8, string) ownrecv;
 };
 
 dclass DistributedPartyGate : DistributedObject {
@@ -1553,6 +1558,7 @@ dclass DistributedSuitInterior : DistributedObject {
   setExtZoneId(uint32) required broadcast ram;
   setDistBldgDoId(uint32) required broadcast ram;
   setNumFloors(int8) required broadcast ram;
+  setCurrentFloor(int8 = 0) required broadcast ram;
   setToons(uint32[], uint16) broadcast ram;
   setSuits(uint32[], uint32[], uint16[]) broadcast ram;
   setState(string, int16) required broadcast ram;
@@ -1574,6 +1580,7 @@ dclass DistributedCogdoInterior : DistributedObject {
   setExtZoneId(uint32) required broadcast ram;
   setDistBldgDoId(uint32) required broadcast ram;
   setNumFloors(int8) required broadcast ram;
+  setCurrentFloor(int8 = 0) required broadcast ram;
   setShopOwnerNpcId(uint32) required broadcast ram;
   setSOSNpcId(uint32) broadcast ram;
   setFOType(int8) broadcast ram;

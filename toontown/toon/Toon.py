@@ -322,7 +322,7 @@ def loadPhaseAnims(phaseStr = 'phase_3', loadFlag = 1):
             if loadFlag:
                 pass
             elif anim[0] in LegsAnimDict[key]:
-                if base.localAvatar.style.legs == key:
+                if hasattr(base, 'localAvatar') and hasattr(base.localAvatar, 'style') and base.localAvatar.style.legs == key:
                     base.localAvatar.unloadAnims([anim[0]], 'legs', None)
 
     for key in list(TorsoDict.keys()):
@@ -330,7 +330,7 @@ def loadPhaseAnims(phaseStr = 'phase_3', loadFlag = 1):
             if loadFlag:
                 pass
             elif anim[0] in TorsoAnimDict[key]:
-                if base.localAvatar.style.torso == key:
+                if hasattr(base, 'localAvatar') and hasattr(base.localAvatar, 'style') and base.localAvatar.style.torso == key:
                     base.localAvatar.unloadAnims([anim[0]], 'torso', None)
 
     for key in list(HeadDict.keys()):
