@@ -326,6 +326,9 @@ Shirts = ['phase_3/maps/desat_shirt_1.jpg',
  'phase_4/maps/tt_t_chr_avt_shirt_saveBuilding4.jpg',
  'phase_4/maps/tt_t_chr_avt_shirt_saveBuilding05.jpg',
  'phase_4/maps/tt_t_chr_avt_shirt_anniversary.jpg']
+MERRY_BRIGHT_MAPS = 'phase_4/maps/cosmetics/merry-bright-'
+MERRY_BRIGHT_SHIRT = len(Shirts)
+Shirts.append(MERRY_BRIGHT_MAPS + 'shirt-torso-soft.png')
 BoyShirts = [(0, 0),
  (1, 1),
  (2, 2),
@@ -511,6 +514,8 @@ Sleeves = ['phase_3/maps/desat_sleeve_1.jpg',
  'phase_4/maps/tt_t_chr_avt_shirtSleeve_saveBuilding4.jpg',
  'phase_4/maps/tt_t_chr_avt_shirtSleeve_saveBuilding05.jpg',
  'phase_4/maps/tt_t_chr_avt_shirtSleeve_anniversary.jpg']
+MERRY_BRIGHT_SLEEVES = len(Sleeves)
+Sleeves.append(MERRY_BRIGHT_MAPS + 'shirt-sleeves-soft.png')
 BoyShorts = ['phase_3/maps/desat_shorts_1.jpg',
  'phase_3/maps/desat_shorts_2.jpg',
  'phase_3/maps/desat_shorts_4.jpg',
@@ -569,6 +574,8 @@ BoyShorts = ['phase_3/maps/desat_shorts_1.jpg',
  'phase_4/maps/tt_t_chr_avt_shorts_golf05.jpg',
  'phase_4/maps/tt_t_chr_avt_shorts_racing04.jpg',
  'phase_4/maps/tt_t_chr_avt_shorts_racing05.jpg']
+MERRY_BRIGHT_BOY_SHORTS = len(BoyShorts)
+BoyShorts.append(MERRY_BRIGHT_MAPS + 'shorts-soft.png')
 SHORTS = 0
 SKIRT = 1
 GirlBottoms = [('phase_3/maps/desat_skirt_1.jpg', SKIRT),
@@ -634,6 +641,11 @@ GirlBottoms = [('phase_3/maps/desat_skirt_1.jpg', SKIRT),
  ('phase_4/maps/tt_t_chr_avt_skirt_golf04.jpg', SKIRT),
  ('phase_4/maps/tt_t_chr_avt_skirt_racing04.jpg', SKIRT),
  ('phase_4/maps/tt_t_chr_avt_skirt_racing05.jpg', SKIRT)]
+MERRY_BRIGHT_GIRL_SHORTS = len(GirlBottoms)
+MERRY_BRIGHT_SKIRT = MERRY_BRIGHT_GIRL_SHORTS + 1
+GirlBottoms.extend(((MERRY_BRIGHT_MAPS + 'shorts-soft.png', SHORTS),
+                    (MERRY_BRIGHT_MAPS + 'skirt-soft.png', SKIRT)))
+MERRY_BRIGHT_TINT = 27  # White; the approved textures supply the colors.
 ClothesColors = [VBase4(0.933594, 0.265625, 0.28125, 1.0),
  VBase4(0.863281, 0.40625, 0.417969, 1.0),
  VBase4(0.710938, 0.234375, 0.4375, 1.0),
@@ -2072,6 +2084,8 @@ HatModels = [None,
  'phase_4/models/accessories/tt_m_chr_avt_acc_hat_dinosaur',
  'phase_4/models/accessories/tt_m_chr_avt_acc_hat_band',
  'phase_4/models/accessories/tt_m_chr_avt_acc_hat_birdNest']
+REINDEER_ANTLERS = len(HatModels)
+HatModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-antlers.bam')
 HatTextures = [None,
  'phase_4/maps/tt_t_chr_avt_acc_hat_ribbonRed.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_hat_ribbonPurple.jpg',
@@ -2144,6 +2158,8 @@ BackpackModels = [None,
  'phase_4/models/accessories/tt_m_chr_avt_acc_pac_band',
  'phase_4/models/accessories/tt_m_chr_avt_acc_pac_gags',
  'phase_4/models/accessories/tt_m_chr_avt_acc_pac_flunky']
+WINTER_GLOBE = len(BackpackModels)
+BackpackModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-snowglobe.bam')
 BackpackTextures = [None,
  'phase_4/maps/tt_t_chr_avt_acc_pac_backpackOrange.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_pac_backpackPurple.jpg',
@@ -2279,7 +2295,8 @@ HatStyles = {'none': [0, 0, 0],
  'hpc1': [32, 0, 0],
  'hrb8': [3, 16, 0],
  'hrb9': [3, 18, 0],
- 'hhw1': [53, 0, 0]}
+ 'hhw1': [53, 0, 0],
+ 'holiday-antlers': [REINDEER_ANTLERS, 0, 0]}
 GlassesStyles = {'none': [0, 0, 0],
  'grd1': [1, 0, 0],
  'gmb1': [2, 0, 0],
@@ -2336,7 +2353,15 @@ BackpackStyles = {'none': [0, 0, 0],
  'bhw4': [21, 0, 0],
  'bob1': [22, 0, 0],
  'bfg1': [23, 0, 0],
- 'bfl1': [24, 0, 0]}
+ 'bfl1': [24, 0, 0],
+ 'holiday-globe': [WINTER_GLOBE, 0, 0]}
+
+
+def isUnofferedHolidayAccessory(which, model):
+    return ((which == HAT and model == REINDEER_ANTLERS)
+            or (which == BACKPACK and model == WINTER_GLOBE))
+
+
 ShoesStyles = {'none': [0, 0, 0],
  'sat1': [1, 0, 0],
  'sat2': [1, 1, 0],

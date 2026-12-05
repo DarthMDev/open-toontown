@@ -388,6 +388,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def checkAccessorySanity(self, accessoryType, idx, textureIdx, colorIdx):
         if idx == 0 and textureIdx == 0 and colorIdx == 0:
             return 1
+        if ToonDNA.isUnofferedHolidayAccessory(accessoryType, idx):
+            return ToonDNA.isValidAccessory(idx, textureIdx, colorIdx, accessoryType)
         if accessoryType == ToonDNA.HAT:
             stylesDict = ToonDNA.HatStyles
             accessoryTypeStr = 'Hat'

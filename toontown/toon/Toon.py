@@ -22,6 +22,7 @@ from otp.otpbase import OTPGlobals
 from toontown.effects import DustCloud
 from toontown.distributed import DelayDelete
 from . import AccessoryGlobals
+from . import HolidayCosmetics
 import importlib
 import functools
 
@@ -493,6 +494,7 @@ class Toon(Avatar.Avatar, ToonHead):
         self.__pieModelType = None
         self.pieScale = 1.0
         self.hatNodes = []
+        self.holidayAnimations = None
         self.glassesNodes = []
         self.backpackNodes = []
         self.hat = (0, 0, 0)
@@ -583,6 +585,9 @@ class Toon(Avatar.Avatar, ToonHead):
             self.Toon_deleted
         except:
             self.Toon_deleted = 1
+            if self.holidayAnimations is not None:
+                self.holidayAnimations.pause(True)
+                self.holidayAnimations = None
             self.stopAnimations()
             self.rightHands = None
             self.rightHand = None
@@ -886,6 +891,8 @@ class Toon(Avatar.Avatar, ToonHead):
         self.resetHeight()
         self.eyelids.request('open')
         self.startLookAround()
+        if self.getHat()[0] == ToonDNA.REINDEER_ANTLERS:
+            self.generateHat()
 
     def generateToonColor(self):
         ToonHead.generateToonColor(self, self.style)
@@ -922,7 +929,14 @@ class Toon(Avatar.Avatar, ToonHead):
     def sendLogSuspiciousEvent(self, msg):
         pass
 
+    def setHolidayAnimation(self, slot, update=None):
+        if self.holidayAnimations is None and update is not None:
+            self.holidayAnimations = HolidayCosmetics.EquippedAnimations(self)
+        if self.holidayAnimations is not None:
+            self.holidayAnimations.set(slot, update)
+
     def generateToonClothes(self, fromNet = 0):
+        self.setHolidayAnimation('clothes')
         swappedTorso = 0
         if self.hasLOD():
             if self.style.getGender() == 'f' and fromNet == 0:
@@ -998,24 +1012,53 @@ class Toon(Avatar.Avatar, ToonHead):
             except:
                 bottomColor = ToonDNA.ClothesColors[0]
 
-            darkBottomColor = bottomColor * 0.5
-            darkBottomColor.setW(1.0)
+            shirtFrames = sleeveFrames = bottomFrames = None
+            white = ToonDNA.ClothesColors[ToonDNA.MERRY_BRIGHT_TINT]
+            if self.style.topTex == ToonDNA.MERRY_BRIGHT_SHIRT:
+                shirtFrames = HolidayCosmetics.clothingFrames(ToonDNA.Shirts[self.style.topTex], shirtTex)
+                shirtColor = white
+            if self.style.sleeveTex == ToonDNA.MERRY_BRIGHT_SLEEVES:
+                sleeveFrames = HolidayCosmetics.clothingFrames(ToonDNA.Sleeves[self.style.sleeveTex], sleeveTex)
+                sleeveColor = white
+            if self.style.getGender() == 'm':
+                holidayBottom = self.style.botTex == ToonDNA.MERRY_BRIGHT_BOY_SHORTS
+                bottomPath = ToonDNA.BoyShorts[ToonDNA.MERRY_BRIGHT_BOY_SHORTS]
+            else:
+                holidayBottom = self.style.botTex in (ToonDNA.MERRY_BRIGHT_GIRL_SHORTS, ToonDNA.MERRY_BRIGHT_SKIRT)
+                if holidayBottom:
+                    bottomPath = ToonDNA.GirlBottoms[self.style.botTex][0]
+            if holidayBottom:
+                bottomFrames = HolidayCosmetics.clothingFrames(bottomPath, bottomTex)
+                bottomColor = white
+                darkBottomColor = Vec4(.07, .11, .20, 1)
+            else:
+                darkBottomColor = bottomColor * 0.5
+                darkBottomColor.setW(1.0)
+            holidayPieces = []
             for lodName in self.getLODNames():
                 thisPart = self.getPart('torso', lodName)
                 top = thisPart.find('**/torso-top')
                 top.setTexture(shirtTex, 1)
                 top.setColor(shirtColor)
+                if shirtFrames and not top.isEmpty():
+                    holidayPieces.append((top, shirtFrames))
                 sleeves = thisPart.find('**/sleeves')
                 sleeves.setTexture(sleeveTex, 1)
                 sleeves.setColor(sleeveColor)
+                if sleeveFrames and not sleeves.isEmpty():
+                    holidayPieces.append((sleeves, sleeveFrames))
                 bottoms = thisPart.findAllMatches('**/torso-bot')
                 for bottomNum in range(0, bottoms.getNumPaths()):
                     bottom = bottoms.getPath(bottomNum)
                     bottom.setTexture(bottomTex, 1)
                     bottom.setColor(bottomColor)
+                    if bottomFrames:
+                        holidayPieces.append((bottom, bottomFrames))
 
                 caps = thisPart.findAllMatches('**/torso-bot-cap')
                 caps.setColor(darkBottomColor)
+            if holidayPieces:
+                self.setHolidayAnimation('clothes', HolidayCosmetics.clothingAnimation(holidayPieces))
 
         return swappedTorso
 
@@ -1024,13 +1067,14 @@ class Toon(Avatar.Avatar, ToonHead):
         if hat[0] >= len(ToonDNA.HatModels):
             self.sendLogSuspiciousEvent('tried to put a wrong hat idx %d' % hat[0])
             return
+        self.setHolidayAnimation('hat')
         if len(self.hatNodes) > 0:
             for hatNode in self.hatNodes:
                 hatNode.removeNode()
 
             self.hatNodes = []
         self.showEars()
-        if hat[0] != 0:
+        if hat[0] != 0 and self.style:
             hatGeom = loader.loadModel(ToonDNA.HatModels[hat[0]], okMissing=True)
             if hatGeom:
                 if hat[0] == 54:
@@ -1053,6 +1097,8 @@ class Toon(Avatar.Avatar, ToonHead):
                     transOffset = AccessoryGlobals.HatTransTable.get(self.style.head[:2])
                     if transOffset is None:
                         return
+                if hat[0] == ToonDNA.REINDEER_ANTLERS:
+                    transOffset = HolidayCosmetics.antlerTransform(self.getPart('head', '1000'), self.style.head, transOffset)
                 hatGeom.setPos(transOffset[0][0], transOffset[0][1], transOffset[0][2])
                 hatGeom.setHpr(transOffset[1][0], transOffset[1][1], transOffset[1][2])
                 hatGeom.setScale(transOffset[2][0], transOffset[2][1], transOffset[2][2])
@@ -1061,6 +1107,8 @@ class Toon(Avatar.Avatar, ToonHead):
                     hatNode = headNode.attachNewNode('hatNode')
                     self.hatNodes.append(hatNode)
                     hatGeom.instanceTo(hatNode)
+                if self.hatNodes and hat[0] == ToonDNA.REINDEER_ANTLERS:
+                    self.setHolidayAnimation('hat', HolidayCosmetics.antlerAnimation(hatGeom))
 
         return
 
@@ -1114,12 +1162,13 @@ class Toon(Avatar.Avatar, ToonHead):
         if backpack[0] >= len(ToonDNA.BackpackModels):
             self.sendLogSuspiciousEvent('tried to put a wrong backpack idx %d' % backpack[0])
             return
+        self.setHolidayAnimation('backpack')
         if len(self.backpackNodes) > 0:
             for backpackNode in self.backpackNodes:
                 backpackNode.removeNode()
 
             self.backpackNodes = []
-        if backpack[0] != 0:
+        if backpack[0] != 0 and self.style:
             geom = loader.loadModel(ToonDNA.BackpackModels[backpack[0]], okMissing=True)
             if geom:
                 if backpack[1] != 0:
@@ -1140,6 +1189,8 @@ class Toon(Avatar.Avatar, ToonHead):
                     transOffset = AccessoryGlobals.BackpackTransTable.get(self.style.torso[:1])
                     if transOffset is None:
                         return
+                if backpack[0] == ToonDNA.WINTER_GLOBE:
+                    transOffset = HolidayCosmetics.globeTransform(self.style.torso[0])
                 geom.setPos(transOffset[0][0], transOffset[0][1], transOffset[0][2])
                 geom.setHpr(transOffset[1][0], transOffset[1][1], transOffset[1][2])
                 geom.setScale(transOffset[2][0], transOffset[2][1], transOffset[2][2])
@@ -1148,6 +1199,8 @@ class Toon(Avatar.Avatar, ToonHead):
                     theNode = node.attachNewNode('backpackNode')
                     self.backpackNodes.append(theNode)
                     geom.instanceTo(theNode)
+                if self.backpackNodes and backpack[0] == ToonDNA.WINTER_GLOBE:
+                    self.setHolidayAnimation('backpack', HolidayCosmetics.globeAnimation(geom))
 
         return
 
