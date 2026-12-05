@@ -306,6 +306,8 @@ class CogdoFlyingLocalPlayer(CogdoFlyingPlayer):
                 self.landOnPlatform(collEntry)
 
     def __handleEventCollisionExitFloor(self, collEntry):
+        if not self.hasPickedUpFirstPropeller:
+            return
         fromNodePath = collEntry.getFromNodePath()
         intoNodePath = collEntry.getIntoNodePath()
         intoName = intoNodePath.getName()
@@ -608,6 +610,12 @@ class CogdoFlyingLocalPlayer(CogdoFlyingPlayer):
                 self.toon.setY(-7.6)
             elif toonWorldY < -35.0:
                 self.toon.setY(-35.0)
+            startZ = self._level.startPlatform.getSpawnPosForPlayer(0, render).getZ()
+            toonWorldZ = self.toon.getZ(render)
+            if toonWorldZ > startZ + 0.25 or toonWorldZ < startZ - 1.0:
+                self.toon.setZ(render, startZ)
+            if self.state == 'FreeFly':
+                self.request('Running')
             return
         self.velocity = self.controlVelocity + self.fanVelocity
         vel = self.velocity * dt
