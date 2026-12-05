@@ -129,7 +129,7 @@ class DistributedPartyTugOfWarActivityAI(DistributedPartyTeamActivityAI):
     def reportFallIn(self, losingTeam):
         self.notify.debug("reportFallIn( losingTeam=%s )" % PartyGlobals.TeamActivityTeams.getString(losingTeam))
         
-        if losingTeam not in PartyGlobals.TeamActivityTeams:
+        if losingTeam not in [int(t) for t in PartyGlobals.TeamActivityTeams]:
             self.notify.warning("Got an invalid losingTeam value %d" %losingTeam)
             return
         

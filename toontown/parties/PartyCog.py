@@ -4,7 +4,7 @@ from direct.interval.ActorInterval import ActorInterval
 from direct.interval.MetaInterval import Sequence, Parallel
 from direct.interval.FunctionInterval import Func, Wait
 from direct.interval.SoundInterval import SoundInterval
-from direct.interval.LerpInterval import LerpScaleInterval, LerpFunc
+from direct.interval.LerpInterval import LerpScaleInterval, LerpFunc, LerpPosInterval, LerpColorScaleInterval
 from direct.showbase.PythonUtil import bound as clamp
 from direct.task import Task
 from direct.fsm.FSM import FSM
@@ -323,16 +323,20 @@ class PartyCog(FSM):
         self.hpText.setBillboardPointEye()
         self.hpText.setBin('fixed', 100)
         self.hpText.setPos(self.root, 0, 0, self.height / 2)
-        seq = Task.sequence(self.hpText.lerpPos(Point3(self.root.getX(render), self.root.getY(render), self.root.getZ(render) + self.height + 1.0), 0.25, blendType='easeOut'), Task.pause(0.25), self.hpText.lerpColor(Vec4(r, g, b, a), Vec4(r, g, b, 0), 0.1), Task.Task(self.__hideHitScoreTask))
-        taskMgr.add(seq, 'PartyCogHpText' + str(self.id))
+        endPos = Point3(self.root.getX(render), self.root.getY(render), self.root.getZ(render) + self.height + 1.0)
+        self.hpTextSeq = Sequence(LerpPosInterval(self.hpText, 0.25, endPos, blendType='easeOut'), Wait(0.25), LerpColorScaleInterval(self.hpText, 0.1, Vec4(1, 1, 1, 0), startColorScale=Vec4(1, 1, 1, 1)), Func(self.__hitScoreDone), name='PartyCogHpText' + str(self.id))
+        self.hpTextSeq.start()
 
-    def __hideHitScoreTask(self, task):
+    def __hitScoreDone(self):
+        self.hpTextSeq = None
         self.hideHitScore()
-        return Task.done
 
     def hideHitScore(self):
+        seq = getattr(self, 'hpTextSeq', None)
+        if seq:
+            self.hpTextSeq = None
+            seq.pause()
         if self.hpText:
-            taskMgr.remove('PartyCogHpText' + str(self.id))
             self.hpText.removeNode()
             self.hpText = None
         return
