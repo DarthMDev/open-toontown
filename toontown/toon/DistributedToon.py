@@ -4,7 +4,7 @@ from toontown.toonbase.ToontownGlobals import *
 from direct.distributed.ClockDelta import *
 from direct.interval.IntervalGlobal import *
 from otp.otpbase import OTPGlobals
-from toontown.toonbase import ToontownGlobals
+from toontown.toonbase import GameConfig, ToontownGlobals
 from direct.directnotify import DirectNotifyGlobal
 from otp.avatar import DistributedPlayer
 from otp.avatar import Avatar, DistributedAvatar
@@ -13,6 +13,7 @@ from otp.chat import TalkAssistant
 from otp.chat import BadWords
 from . import Toon
 from . import ToonDNA
+from . import HolidayCosmetics
 from direct.task.Task import Task
 from direct.distributed import DistributedSmoothNode
 from direct.distributed import DistributedObject
@@ -87,6 +88,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.trophyScore = 0
         self.trophyStar = None
         self.trophyStarSpeed = 0
+        self.trophyOrbit = False
         self.safeZonesVisited = []
         self.NPCFriendsDict = {}
         self.earnedExperience = None
@@ -230,6 +232,9 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             self.tunnelTrack = None
         self.setTrophyScore(0)
         self.removeGMIcon()
+        self.ignore('setHolidayIdList')
+        if self.holidayAnimations is not None:
+            self.holidayAnimations.pause(True)
         if self.doId in self.cr.toons:
             del self.cr.toons[self.doId]
         DistributedPlayer.DistributedPlayer.disable(self)
@@ -240,6 +245,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             self.DistributedToon_deleted
         except:
             self.DistributedToon_deleted = 1
+            self.setTrophyScore(0)
             del self.safeZonesVisited
             DistributedPlayer.DistributedPlayer.delete(self)
             Toon.Toon.delete(self)
@@ -254,6 +260,10 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.startBlink()
         self.startSmooth()
         self.accept('clientCleanup', self._handleClientCleanup)
+        if GameConfig.get('holiday_orbit_trophy_replacement', False) is True:
+            self.accept('setHolidayIdList', self._refreshHolidayTrophy)
+        if self.holidayAnimations is not None:
+            self.holidayAnimations.pause(False)
         return
 
     def announceGenerate(self):
@@ -1549,14 +1559,34 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
 
     def setTrophyScore(self, score):
         self.trophyScore = score
+        gmIcon = getattr(self, 'gmIcon', None)
+        news = self.cr.newsManager
+        useOrbit = (not gmIcon and score >= ToontownGlobals.TrophyStarLevels[5]
+                    and GameConfig.get('holiday_orbit_trophy_replacement', False) is True
+                    and news is not None and news.isHolidayRunning(ToontownGlobals.WINTER_DECORATIONS))
+        if self.trophyOrbit and useOrbit:
+            return
+        self.setHolidayAnimation('trophy')
+        self.trophyOrbit = False
         if self.trophyStar != None:
             self.trophyStar.removeNode()
             self.trophyStar = None
         if self.trophyStarSpeed != 0:
             taskMgr.remove(self.uniqueName('starSpin'))
             self.trophyStarSpeed = 0
-        if hasattr(self, 'gmIcon') and self.gmIcon:
+        if gmIcon:
             return
+        if useOrbit:
+            model = loader.loadModel(HolidayCosmetics.ORBIT_MODEL, okMissing=True)
+            if model:
+                animation = HolidayCosmetics.ornamentAnimation(model)
+                if animation is not None:
+                    model.reparentTo(self.nametag.getNameIcon())
+                    self.trophyStar = model
+                    self.trophyOrbit = True
+                    self.setHolidayAnimation('trophy', animation)
+                    return
+                model.removeNode()
         if self.trophyScore >= ToontownGlobals.TrophyStarLevels[4]:
             self.trophyStar = loader.loadModel('phase_3.5/models/gui/name_star')
             self.trophyStar.reparentTo(self.nametag.getNameIcon())
@@ -1585,6 +1615,10 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             if self.trophyScore >= ToontownGlobals.TrophyStarLevels[1]:
                 taskMgr.add(self.__starSpin, self.uniqueName('starSpin'))
         return
+
+    def _refreshHolidayTrophy(self, _holidayIds):
+        if self.trophyScore >= ToontownGlobals.TrophyStarLevels[5]:
+            self.setTrophyScore(self.trophyScore)
 
     def __starSpin(self, task):
         now = globalClock.getFrameTime()
@@ -2638,6 +2672,8 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         if hasattr(self, 'gmIcon') and self.gmIcon:
             self.gmIcon.detachNode()
             del self.gmIcon
+            if self.trophyScore:
+                self.setTrophyScore(self.trophyScore)
 
     def getTransitioning(self):
         return self.transitioning

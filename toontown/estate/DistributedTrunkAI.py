@@ -18,6 +18,10 @@ class DistributedTrunkAI(DistributedClosetAI):
              ToonDNA.SHOES: ('getShoes', 'b_setShoes', 'getShoesList', 'b_setShoesList')}
     ORDER = (ToonDNA.HAT, ToonDNA.GLASSES, ToonDNA.BACKPACK, ToonDNA.SHOES)
 
+    def __init__(self, air, furnitureMgr, catalogItem):
+        DistributedClosetAI.__init__(self, air, furnitureMgr, catalogItem)
+        self.holidayPreviewSlots = 0
+
     def _state(self, mode, av):
         lists = [list(getattr(av, self.KINDS[k][2])()) if av else [] for k in self.ORDER]
         gender = av.dna.gender if av else 'm'
@@ -26,7 +30,12 @@ class DistributedTrunkAI(DistributedClosetAI):
     def _finish(self):
         taskMgr.remove(self.uniqueName('timeout'))
         if self.customerId:
+            av = self.air.doId2do.get(self.customerId)
+            if self.holidayPreviewSlots and av:
+                worn = [value for kind in self.ORDER for value in getattr(av, self.KINDS[kind][0])()]
+                self.sendUpdate('setCustomerDNA', [self.customerId] + worn + [self.holidayPreviewSlots])
             self.ignore(self.air.getAvatarExitEvent(self.customerId))
+        self.holidayPreviewSlots = 0
         self.customerId = 0
         self.sendUpdate('setState', [ClosetGlobals.CLOSED, 0, self.getOwnerId(), 'm', [], [], [], []])
 
@@ -38,7 +47,18 @@ class DistributedTrunkAI(DistributedClosetAI):
             return
         chosen = {k: tuple(args[i * 3:i * 3 + 3]) for i, k in enumerate(self.ORDER)}
         finished, which = args[12], args[13]
+        if finished in (0, 2):
+            for kind, item in chosen.items():
+                if which & kind and ToonDNA.isUnofferedHolidayAccessory(kind, item[0]):
+                    if not (ToonDNA.isValidAccessory(*item, kind) and av.isValidAccessorySetting(kind, *item)):
+                        return
         if finished == 0:                         # live preview for everyone watching
+            for kind in (ToonDNA.HAT, ToonDNA.BACKPACK):
+                if which & kind:
+                    worn = getattr(av, self.KINDS[kind][0])()
+                    if (ToonDNA.isUnofferedHolidayAccessory(kind, chosen[kind][0])
+                            or ToonDNA.isUnofferedHolidayAccessory(kind, worn[0])):
+                        self.holidayPreviewSlots |= kind
             self.sendUpdate('setCustomerDNA', [avId] + list(args[:12]) + [which])
             return
         if finished == 2 and avId == self.getOwnerId():

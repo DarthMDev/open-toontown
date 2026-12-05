@@ -11,6 +11,7 @@ class DistributedClosetAI(DistributedFurnitureItemAI):
     def __init__(self, air, furnitureMgr, catalogItem):
         DistributedFurnitureItemAI.__init__(self, air, furnitureMgr, catalogItem)
         self.customerId = 0
+        self.holidayPreview = False
 
     def getOwnerId(self):
         return self.furnitureMgr.house.ownerId
@@ -53,7 +54,11 @@ class DistributedClosetAI(DistributedFurnitureItemAI):
     def _finish(self):
         taskMgr.remove(self.uniqueName('timeout'))
         if self.customerId:
+            av = self.air.doId2do.get(self.customerId)
+            if self.holidayPreview and av:
+                self.sendUpdate('setCustomerDNA', [self.customerId, av.dna.makeNetString()])
             self.ignore(self.air.getAvatarExitEvent(self.customerId))
+        self.holidayPreview = False
         self.customerId = 0
         self.sendUpdate('setState', [ClosetGlobals.CLOSED, 0, self.getOwnerId(), 'm', [], []])
 
@@ -67,13 +72,49 @@ class DistributedClosetAI(DistributedFurnitureItemAI):
         if av is None or avId != self.customerId:
             return
         if finished == 0:                         # live preview for everyone watching
-            self.sendUpdate('setCustomerDNA', [avId, blob])
+            if self._canPreviewHolidayClothes(av, blob):
+                self.sendUpdate('setCustomerDNA', [avId, blob])
             return
         if finished == 2 and avId == self.getOwnerId():
             self.__commit(av, blob, which)
         self.d_setMovie(ClosetGlobals.CLOSET_MOVIE_COMPLETE, avId)
         self._finish()
         self.d_setMovie(ClosetGlobals.CLOSET_MOVIE_CLEAR, 0)
+
+    def _canPreviewHolidayClothes(self, av, blob):
+        try:
+            new = ToonDNA.ToonDNA(blob)
+            top = (new.topTex, new.topTexColor, new.sleeveTex, new.sleeveTexColor)
+            bottom = (new.botTex, new.botTexColor)
+        except (AssertionError, IndexError, AttributeError, ValueError):
+            return False
+
+        # The Closet UI permits guests to preview the owner's clothes. Keep
+        # that behavior while requiring the holiday items to exist in inventory.
+        owner = self.air.doId2do.get(self.getOwnerId())
+        holidayTop = new.topTex == ToonDNA.MERRY_BRIGHT_SHIRT or new.sleeveTex == ToonDNA.MERRY_BRIGHT_SLEEVES
+        if holidayTop:
+            equipped = (av.dna.topTex, av.dna.topTexColor, av.dna.sleeveTex, av.dna.sleeveTexColor)
+            tops = owner.getClothesTopsList() if owner else ()
+            if top != equipped and not any(tuple(tops[i:i + 4]) == top for i in range(0, len(tops), 4)):
+                return False
+        holidayBottom = self._hasHolidayBottom(new)
+        if holidayBottom:
+            equipped = (av.dna.botTex, av.dna.botTexColor)
+            bottoms = owner.getClothesBottomsList() if owner and owner.dna.gender == new.gender else ()
+            if ((av.dna.gender != new.gender or bottom != equipped)
+                    and not any(tuple(bottoms[i:i + 2]) == bottom for i in range(0, len(bottoms), 2))):
+                return False
+        self.holidayPreview = (self.holidayPreview or holidayTop or holidayBottom
+                               or av.dna.topTex == ToonDNA.MERRY_BRIGHT_SHIRT
+                               or av.dna.sleeveTex == ToonDNA.MERRY_BRIGHT_SLEEVES or self._hasHolidayBottom(av.dna))
+        return True
+
+    @staticmethod
+    def _hasHolidayBottom(dna):
+        if dna.gender == 'm':
+            return dna.botTex == ToonDNA.MERRY_BRIGHT_BOY_SHORTS
+        return dna.botTex in (ToonDNA.MERRY_BRIGHT_GIRL_SHORTS, ToonDNA.MERRY_BRIGHT_SKIRT)
 
     def __commit(self, av, blob, which):
         new = ToonDNA.ToonDNA()
@@ -95,6 +136,10 @@ class DistributedClosetAI(DistributedFurnitureItemAI):
                 if tuple(bots[i:i + 2]) == want:
                     bots[i:i + 2] = [cur.botTex, cur.botTexColor]
                     cur.botTex, cur.botTexColor = want
+                    # Save the cut selected by the owned bottom, not the client's torso.
+                    if cur.gender == 'f' and len(cur.torso) == 2 and cur.botTex < len(ToonDNA.GirlBottoms):
+                        cut = ToonDNA.GirlBottoms[cur.botTex][1]
+                        cur.torso = cur.torso[0] + ('d' if cut == ToonDNA.SKIRT else 's')
                     av.b_setClothesBottomsList(bots)
                     break
         av.b_setDNAString(cur.makeNetString())
