@@ -81,7 +81,8 @@ class CogdoFlyingGame(DirectObject):
 
         del self.players[:]
         self.toonId2Player.clear()
-        del self.localPlayer
+        if hasattr(self, 'localPlayer'):
+            del self.localPlayer
         for eagle in self.legalEagles:
             eagle.destroy()
 

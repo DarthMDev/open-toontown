@@ -219,6 +219,10 @@ class DistributedSuitInterior(DistributedObject.DistributedObject):
         self.rightDoorOut.setPos(-3.5, 0, 0)
         self.setElevatorLights(self.elevatorModelIn)
         self.setElevatorLights(self.elevatorModelOut)
+        if base.localAvatar.getParent() != render:
+            base.localAvatar.b_setParent(ToontownGlobals.SPRender)
+        base.localAvatar.unstash()
+        base.localAvatar.show()
         if self.cr.playGame.getPlace():
             self.cr.playGame.getPlace().currentFloor = self.currentFloor
             self.cr.playGame.getPlace().numFloors = self.numFloors
@@ -269,7 +273,7 @@ class DistributedSuitInterior(DistributedObject.DistributedObject):
             else:
                 self.notify.warning('setSuits() - no suit: %d' % suitId)
 
-        if len(self.joiningReserves) > 0:
+        if len(oldsuits) > 0 and len(self.joiningReserves) > 0 and self.isGenerated() and self.fsm.getCurrentState().getName() == 'Battle':
             self.fsm.request('ReservesJoining')
 
     def setState(self, state, timestamp):
@@ -375,6 +379,7 @@ class DistributedSuitInterior(DistributedObject.DistributedObject):
 
     def enterBattle(self, ts = 0):
         self._ensureFloorLoaded()
+        base.transitions.noTransitions()
         if self.elevatorOutOpen == 1:
             self.__playCloseElevatorOut(self.uniqueName('close-out-elevator'))
             camera.setPos(0, -15, 6)
@@ -402,6 +407,7 @@ class DistributedSuitInterior(DistributedObject.DistributedObject):
 
     def enterReservesJoining(self, ts = 0):
         self._ensureFloorLoaded()
+        base.transitions.noTransitions()
         self.__playReservesJoining(ts, self.uniqueName('reserves-joining'), self.__handleReserveJoinDone)
         return None
 
@@ -416,8 +422,14 @@ class DistributedSuitInterior(DistributedObject.DistributedObject):
 
     def enterResting(self, ts = 0):
         self._ensureFloorLoaded()
+        base.transitions.noTransitions()
         base.playMusic(self.waitMusic, looping=1, volume=0.7)
         self.__closeInElevator()
+        place = self.cr.playGame.getPlace()
+        if place and place.fsm.getCurrentState().getName() == 'entrance':
+            base.localAvatar.b_setParent(ToontownGlobals.SPRender)
+            base.localAvatar.setPosHpr(0, 0, 0, 0, 0, 0)
+            place.fsm.request('walk')
 
     def exitResting(self):
         self.waitMusic.stop()

@@ -18,12 +18,20 @@ class DistributedDistrict(DistributedObject):
         messenger.send('shardInfoUpdated')
 
     def delete(self):
-        if base.cr.distributedDistrict is self:
+        isCurrentDistrict = (base.cr.distributedDistrict is self)
+        if isCurrentDistrict:
             base.cr.distributedDistrict = None
         if self.doId in self.cr.activeDistrictMap:
             del self.cr.activeDistrictMap[self.doId]
         DistributedObject.delete(self)
         messenger.send('shardInfoUpdated')
+        if (isCurrentDistrict and base.cr.isConnected()
+                and base.cr.loginFSM.getCurrentState()
+                and base.cr.loginFSM.getCurrentState().getName() == 'playingGame'):
+            base.cr.bootedIndex = 153
+            base.cr.bootedText = ''
+            base.cr.sendDisconnect()
+            base.cr.loginFSM.request('noConnection')
         return
 
     def setAvailable(self, available):
