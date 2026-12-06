@@ -39,6 +39,7 @@ from toontown.battle.BattleBase import (
 )
 
 from toontown.battle.BattleProps import globalPropPool
+from toontown.battle.BattleChat import BattleChat
 from toontown.battle.Movie import Movie
 from toontown.distributed.DelayDelete import DelayDelete, cleanupDelayDeletes
 from toontown.hood import ZoneUtil
@@ -66,6 +67,7 @@ class DistributedBattleBase(DistributedNode, BattleBase):
         self.bossBattle = 0
         self.townBattle = townBattle
         self.__battleCleanedUp = 0
+        self.battleChat = None
         self.activeIntervals = {}
         self.localToonJustJoined = 0
         self.choseAttackAlready = 0
@@ -166,6 +168,7 @@ class DistributedBattleBase(DistributedNode, BattleBase):
 
         self.notify.debug('cleanupBattle(%s)' % self.doId)
         self.__battleCleanedUp = 1
+        self._closeBattleChat()
         self.__cleanupIntervals()
         self.fsm.requestFinalState()
         if self.hasLocalToon():
@@ -1357,6 +1360,9 @@ class DistributedBattleBase(DistributedNode, BattleBase):
 
     def enterHasLocalToon(self):
         self.notify.debug('enterHasLocalToon()')
+        if not self.bossBattle and base.localAvatar is not None:
+            self.battleChat = BattleChat(self)
+            base.localAvatar._battleChat = self.battleChat
         if base.cr.playGame.getPlace() != None:
             base.cr.playGame.getPlace().setState('battle', self.localToonBattleEvent)
             if base.localAvatar and hasattr(base.localAvatar, 'inventory') and base.localAvatar.inventory:
@@ -1366,6 +1372,7 @@ class DistributedBattleBase(DistributedNode, BattleBase):
         ToontownBattleGlobals.setBattleFov(self.camFov)
 
     def exitHasLocalToon(self):
+        self._closeBattleChat()
         self.ignore(self.localToonBattleEvent)
         self.__stopTimer()
         if base.localAvatar and hasattr(base.localAvatar, 'inventory') and base.localAvatar.inventory:
@@ -1385,6 +1392,14 @@ class DistributedBattleBase(DistributedNode, BattleBase):
             messenger.send('localToonLeftBattle')
 
         base.camLens.setFov(ToontownGlobals.DefaultCameraFov)
+
+    def _closeBattleChat(self):
+        if self.battleChat is not None:
+            self.battleChat.close()
+            local = getattr(base, 'localAvatar', None)
+            if getattr(local, '_battleChat', None) is self.battleChat:
+                local._battleChat = None
+            self.battleChat = None
 
     def enterNoLocalToon(self):
         self.notify.debug('enterNoLocalToon()')

@@ -525,7 +525,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             if base.localAvatar.sleepFlag == 1:
                 self.sendUpdate('setSleepAutoReply', [base.localAvatar.doId], fromAV)
         newText, scrubbed = self.scrubTalk(chat, mods)
-        self.displayTalk(newText)
+        self.displayTalk(newText, public=(fromAV == self.doId))
         base.talkAssistant.receiveOpenTalk(fromAV, avatarName, fromAC, None, newText)
         return
 
@@ -2288,12 +2288,26 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.nametag.setChat(chatString, chatFlags)
         self.playCurrentDialogue(dialogue, chatFlags - CFSpeech, interrupt)
 
-    def displayTalk(self, chatString, mods = None):
+    def _battleChatToken(self, chatString):
+        local = getattr(base, 'localAvatar', None)
+        battleChat = getattr(local, '_battleChat', None)
+        if battleChat is not None and local is not self:
+            return battleChat.receive(self, chatString)
+        return None
+
+    def _displayPublicSpeedChat(self, chatString, quiet=0):
+        token = self._battleChatToken(chatString)
+        flags = CFSpeech | CFQuicktalker | CFTimeout
+        self.nametag.setChat(chatString, flags, battle_chat=token, public_chat=True)
+        self.playCurrentDialogue(None, flags, 1)
+
+    def displayTalk(self, chatString, mods = None, public=False):
         flags = CFSpeech | CFTimeout
         if base.talkAssistant.isThought(chatString):
             flags = CFThought
             chatString = base.talkAssistant.removeThoughtPrefix(chatString)
-        self.nametag.setChat(chatString, flags)
+        token = self._battleChatToken(chatString) if public and flags & CFSpeech else None
+        self.nametag.setChat(chatString, flags, battle_chat=token, public_chat=bool(flags & CFSpeech))
         if base.toonChatSounds:
             self.playCurrentDialogue(None, flags, interrupt=1)
         return

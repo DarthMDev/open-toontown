@@ -10,7 +10,7 @@ import random
 
 from panda3d.core import (
     BoundingSphere, CallbackNode, Camera, CardMaker, ClockObject, ColorAttrib, CullBinAttrib, CullBinManager, CullFaceAttrib, DecalEffect,
-    DepthWriteAttrib, LMatrix4f, LPoint3f, LPoint4f, LVecBase2f, LVecBase4f, LVector3f, LineSegs, ModelNode, MouseWatcherRegion, NodePath,
+    DepthWriteAttrib, LMatrix4f, LPoint2f, LPoint3f, LPoint4f, LVecBase2f, LVecBase4f, LVector3f, LineSegs, ModelNode, MouseWatcherRegion, NodePath,
     OmniBoundingVolume, PGButton, PandaNode, PerspectiveLens, PythonCallbackObject, SceneGraphReducer, TextNode, TransformState,
     TransparencyAttrib, lookAt,
 )
@@ -159,6 +159,9 @@ class NametagGlobals:
     house_name_wordwrap = 10.0
     chat_2d_wordwrap = 8.0
     chat_3d_wordwrap = 10.0
+    toon_talk_scale = 1.0
+    screen_chat_limits = (0.35, 0.25)  # fractions of the rendered viewport (width, height)
+    overhead_chat_limits = (0.30, 0.25)
     balloon_internal_width = 9.0
     balloon_external_width = 10.0
     balloon_min_hscale = 0.25
@@ -202,6 +205,35 @@ class NametagGlobals:
 
     @staticmethod
     def get_name_wordwrap(): return NametagGlobals.name_wordwrap
+    @staticmethod
+    def get_stock_2d_chat_scale(screen_width):
+        width = screen_width / NametagGlobals.grid_count_horizontal - NametagGlobals.grid_spacing_horizontal
+        return width / (NametagGlobals.chat_2d_wordwrap + 1.0)
+
+    @staticmethod
+    def get_safe_chat_area():
+        import builtins
+        base = builtins.base
+        left, right = base.a2dTopLeft.get_x(), base.a2dTopRight.get_x()
+        bottom, top = base.a2dBottomRight.get_z(), base.a2dTopRight.get_z()
+        # Leave the upper chat controls and the lower HUD (Laff, book and
+        # touch controls) clear, regardless of the original margin cell.
+        inset_left = left + 0.12 * (right - left)
+        inset_right = right - 0.09
+        inset_bottom, inset_top = bottom + 0.62, top - 0.35
+        device = getattr(builtins, "ttaDevice", None)
+        overlay = getattr(device, "chatInsets", None)
+        if overlay is not None:
+            touch_left, touch_right, touch_top = overlay()
+            if bottom + touch_top > inset_bottom:
+                above = bottom + touch_top + 0.025
+                middle_left = max(inset_left, left + touch_left + 0.025)
+                middle_right = min(inset_right, right - touch_right - 0.025)
+                if middle_right - middle_left >= 0.25 or above >= inset_top - 0.16:
+                    return (middle_left, max(middle_left, middle_right), inset_bottom, inset_top)
+                inset_bottom = above
+        return (inset_left, inset_right, inset_bottom, inset_top)
+
     @staticmethod
     def get_card_pad(): return NametagGlobals.card_pad
     @staticmethod
@@ -600,6 +632,8 @@ class MarginPopup(CallbackNode):
         self._managed = False
         self._visible = False
         self._cell_width = 1.0
+        self._cell_height = 2.0
+        self._chat_room = None
         self._master_margin_prop_seq = NametagGlobals.margin_prop_seq
         self._this_np = NodePath()
 
@@ -611,6 +645,7 @@ class MarginPopup(CallbackNode):
     def update_contents(self): pass
     def frame_callback(self): pass
     def consider_manage(self): return True
+    def _uses_toon_talk_scale(self): return False
 
     def consider_visible(self):
         if self._master_margin_prop_seq != NametagGlobals.margin_prop_seq:
@@ -624,6 +659,76 @@ class MarginPopup(CallbackNode):
 
     def set_visible(self, flag):
         self._visible = flag
+
+    def _generate_fitted_chat(self, balloon, text, font, text_color, balloon_color, stock_scale,
+                              has_draw_order=False, draw_order=0, page_button=None, space_for_button=False, right_align=False):
+        """Fit complete speech within both the safe area and the viewport budget."""
+        from builtins import base
+
+        left, right, bottom, top = self._chat_room or (-self._cell_width, self._cell_width, -1.0, 1.0)
+        limit_x, limit_z = NametagGlobals.screen_chat_limits
+        to_cell = 2.0 / self._cell_height  # the margin cell's transform uses its half-height as one unit
+        width = min(right - left, (base.a2dRight - base.a2dLeft) * limit_x * to_cell)
+        height = min(top - bottom, (base.a2dTop - base.a2dBottom) * limit_z * to_cell)
+        if width <= 0.0 or height <= 0.0:
+            return NodePath(), NodePath(), (right, right, top, top)
+        width_ratio = NametagGlobals.balloon_internal_width / NametagGlobals.balloon_external_width
+
+        def measure_wrap(wrap):
+            geom, button = balloon.generate(text, font, wrap, text_color, balloon_color, False, has_draw_order,
+                                            draw_order, page_button, space_for_button, False)
+            node = NodePath(geom)
+            low, high = node.get_tight_bounds() or (LPoint3f(), LPoint3f())
+            fit = min(width / max(high[0] - low[0], 1e-6), height / max(high[2] - low[2], 1e-6))
+            return node, button, low, high, fit
+
+        def measure(scale):
+            # Estimate text width after padding, then allow for any extra
+            # geometry past that estimate before giving up on this scale.
+            wrap = width / scale * width_ratio
+            fitted = measure_wrap(wrap)
+            used_width = (fitted[3][0] - fitted[2][0]) * scale
+            if used_width > width:
+                tighter = measure_wrap(wrap * width / used_width)
+                if tighter[-1] > fitted[-1]:
+                    return tighter
+            return fitted
+
+        # Find the fitting ceiling independently of the selected percentage.
+        # Wrapping can jump by a line, so keep the best measured layout from
+        # the search, then use its exact proportional limit instead of a tier.
+        upper = 2.0 * stock_scale
+        fitted = measure(upper)
+        for _ in range(8):
+            lower = fitted[-1]
+            if upper - lower <= stock_scale * 0.002:
+                break
+            probe = (upper + lower) * 0.5
+            candidate = measure(probe)
+            if candidate[-1] > lower:
+                fitted = candidate
+            if candidate[-1] < probe:
+                upper = probe
+
+        scale = min(stock_scale * self._toon_talk_scale, fitted[-1])
+        if scale < fitted[-1]:
+            # A smaller preference may allow more words per line. Rewrap
+            # only if that geometry fits at the already chosen font size.
+            candidate = measure(scale)
+            if candidate[-1] >= scale:
+                fitted = candidate
+
+        node, button, low, high, _ = fitted
+        x = right - high[0] * scale
+        if not right_align and self._chat_room is None:
+            x = min(x, max(left - low[0] * scale, -(low[0] + high[0]) * 0.5 * scale))
+        z = top - high[2] * scale
+        node.reparent_to(self._this_np)
+        node.set_scale(scale)
+        node.set_pos(x, 0, z)
+        SceneGraphReducer().apply_attribs(node.node())
+        frame = (low[0] * scale + x, high[0] * scale + x, low[2] * scale + z, high[2] * scale + z)
+        return node, button, frame
 
 
 class _PopupInfo:
@@ -650,7 +755,7 @@ class _Cell:
 
 
 class MarginManager(CallbackNode):
-    def __init__(self):
+    def __init__(self, ordered=False):
         CallbackNode.__init__(self, "popups")
         self.set_cull_callback(_cull_cb(lambda cbdata: self.update()))
         self.set_bounds(OmniBoundingVolume())
@@ -658,6 +763,8 @@ class MarginManager(CallbackNode):
         self._popups = {}
         self._popups_by_code = {}
         self._cells = []
+        self._has_stock_grid = False
+        self._ordered = ordered
         self._num_available_cells = 0
         self._show_cells = NodePath()
 
@@ -670,6 +777,7 @@ class MarginManager(CallbackNode):
         top = bottom + cell_height
         hm = NametagGlobals.grid_spacing_horizontal * 0.5
         vm = NametagGlobals.grid_spacing_vertical * 0.5
+        self._has_stock_grid = True
         return self.add_cell(left + hm, right - hm, bottom + vm, top - vm)
 
     def add_cell(self, left, right, bottom, top):
@@ -692,6 +800,7 @@ class MarginManager(CallbackNode):
             except Exception:
                 pass
         self._cells = []
+        self._has_stock_grid = False
         self._num_available_cells = 0
 
     def get_num_cells(self):
@@ -749,6 +858,14 @@ class MarginManager(CallbackNode):
         del self._popups[popup]
 
     def update(self):
+        book = None
+        if self._has_stock_grid:
+            from builtins import base
+            book = getattr(getattr(base, "localAvatar", None), "book", None)
+            if not getattr(book, "entered", False):
+                book = None
+        stock_chat = self._has_stock_grid and NametagGlobals.toon_talk_scale != 1.0
+        chat_popups = []
         for popup in list(self._popups):
             info = self._popups[popup]
             if not popup.consider_manage():
@@ -760,8 +877,28 @@ class MarginManager(CallbackNode):
                 del self._popups[popup]
             else:
                 info.wants_visible = popup.consider_visible()
+                if info.wants_visible and popup._uses_toon_talk_scale():
+                    if book is not None and isinstance(popup, WhisperPopup) and popup._private_chat:
+                        chat_popups.append(popup)
+                    elif stock_chat:
+                        if book is None:
+                            chat_popups.append(popup)
+                        else:
+                            info.wants_visible = False
                 if info.wants_visible and info.code != 0:
                     info.score = popup.get_score()
+        area = None
+        if chat_popups:
+            area = self._get_stock_chat_area(book)
+            capacity = 0
+            if area is not None:
+                stock_scale = NametagGlobals.get_stock_2d_chat_scale(base.a2dRight - base.a2dLeft)
+                # Leave enough height for at least one stock-sized line and
+                # its balloon in each row, without keying capacity to the setting.
+                capacity = min(3, max(1, int((area[3] - area[2]) / (2.5 * stock_scale + 0.024))))
+            ranked = sorted(chat_popups, key=lambda popup: -popup.get_score())
+            for popup in ranked[capacity:]:
+                self._popups[popup].wants_visible = False
         num_visible = 0
         any_new_visible = False
         for popup, info in list(self._popups.items()):
@@ -790,12 +927,65 @@ class MarginManager(CallbackNode):
                 self._show_visible_no_conflict()
             else:
                 self._show_visible_resolve_conflict()
+        if self._has_stock_grid:
+            self._update_stock_chat_room(area, chat_popups, book is not None)
         for popup in list(self._popups):
             popup.frame_callback()
 
+    def has_custom_chat(self):
+        return NametagGlobals.toon_talk_scale != 1.0 and any(
+            popup.is_visible() and popup._uses_toon_talk_scale() for popup in self._popups)
+
+    def _get_stock_chat_area(self, book):
+        from builtins import base
+        battle = getattr(getattr(base, "localAvatar", None), "_battleChat", None)
+        area = battle.getStockChatArea() if battle is not None else NametagGlobals.get_safe_chat_area()
+        left, right, bottom, top = area
+        if book is not None:
+            # Keep the overlay inside the page-tab column and above the
+            # page arrows, leaving the book's top tabs and close button clear.
+            right = min(right, book.pageTabFrame.get_x(base.aspect2d) - 0.07)
+            book_z = book.get_z(base.aspect2d)
+            bottom = max(bottom, book_z - 0.44)
+            top = min(top, book_z + 0.55)
+        return (left, right, bottom, top) if right > left and top > bottom else None
+
+    def _update_stock_chat_room(self, area, chat_popups, book_open):
+        # Keep the stock cells for visibility and priority. Only move the
+        # rendered notification (and its mouse bounds) into the safe area.
+        cells = [self._cells[self._popups[popup].cell_index] for popup in chat_popups
+                 if self._popups[popup].cell_index >= 0]
+        if not book_open:
+            for cell in self._cells:
+                if not cell.np.is_empty() and cell.np.has_bin():
+                    cell.np.clear_bin()
+                    cell.popup._chat_room = None
+                    if cell not in cells:
+                        cell.popup.update_contents()
+        if area is None:
+            return
+        left, right, bottom, top = area
+        height = (top - bottom) / max(1, len(cells))
+        for index, cell in enumerate(cells):
+            origin = cell.mat.get_row3(3)
+            unit = cell.mat.get_cell(2, 2)
+            row_top = top - index * height
+            gutter = min(0.012, height * 0.12)
+            room = ((left - origin[0]) / unit, (right - origin[0]) / unit,
+                    (row_top - height + gutter - origin[2]) / unit, (row_top - gutter - origin[2]) / unit)
+            raise_above_book = book_open and not cell.np.has_bin()
+            if raise_above_book:
+                cell.np.set_bin("gui-popup", 0)
+            if raise_above_book or cell.popup._chat_room != room:
+                cell.popup._chat_room = room
+                cell.popup.update_contents()
+
     def _empty_cells(self):
         e = [i for i, c in enumerate(self._cells) if c.is_available and c.np.is_empty()]
-        random.shuffle(e)
+        if self._ordered:
+            e.reverse()  # _choose_cell takes the last unused cell first
+        else:
+            random.shuffle(e)
         return e
 
     def _show_visible_no_conflict(self):
@@ -849,6 +1039,8 @@ class MarginManager(CallbackNode):
         cell.np.set_mat(cell.mat)
         self._popups[popup].cell_index = cell_index
         popup._cell_width = cell.width
+        popup._cell_height = 2.0 * cell.mat.get_cell(2, 2)
+        popup._chat_room = None
         popup.set_visible(True)
 
     def _hide(self, cell_index):
@@ -1069,6 +1261,9 @@ class Nametag3d(Nametag, CallbackNode):
         self._name = NodePath()
         self._card = NodePath()
         self._balloon = NodePath()
+        self._speech_tail_x = None
+        self._speech_scale = 1.0
+        self._speech_bounds = None
         self.set_bounds(BoundingSphere(LPoint3f(0, 0, 0), 2.0))
 
     def set_billboard_offset(self, v): self._billboard_offset = v
@@ -1108,6 +1303,9 @@ class Nametag3d(Nametag, CallbackNode):
         self._balloon.remove_node()
         self._top.node().remove_all_children()
         self._has_frame = False
+        self._speech_tail_x = None
+        self._speech_scale = 1.0
+        self._speech_bounds = None
         self._current_contents = self.determine_contents()
         if self.is_group_managed():
             if self._current_contents & self.C_speech:
@@ -1178,10 +1376,41 @@ class Nametag3d(Nametag, CallbackNode):
         geom, new_button = balloon.generate(text, font, self.get_chat_wordwrap(), text_color, balloon_color, self._for_3d, self._has_draw_order,
                                             self._draw_order, page_button, group.will_have_button(), reversed_)
         self._balloon = self._top.attach_new_node(geom)
+        if self._for_3d and group._public_chat and self._current_contents & self.C_speech:
+            # The chatbox model's tail is at (1, 0, 0) before ChatBalloon
+            # stretches or mirrors it horizontally to match the text.
+            self._speech_tail_x = balloon.get_hscale()
         if not new_button.is_empty():
             self.start_flash(new_button)
         self._frame = LVecBase4f(balloon.get_text_frame())
         self._has_frame = True
+
+    def _limit_projected_speech(self, requested, to_clip):
+        if self._speech_bounds is None:
+            self._speech_bounds = self._balloon.get_tight_bounds(self._balloon)
+        if self._speech_bounds is None:
+            return requested
+        pivot = to_clip.xform(LPoint4f(self._speech_tail_x, 0, 0, 1))
+        if pivot[3] <= 0.0:
+            return requested  # behind the camera; the visibility check handles it
+
+        low, high = self._speech_bounds
+        span = high - low
+        # At scale s, a point's homogeneous w is pivot.w + s * delta_w.
+        # Use the smallest w over the envelope to bound both screen axes.
+        depth = [to_clip.get_cell(axis, 3) for axis in range(3)]
+        min_delta_w = min(0.0, sum(min(depth[axis] * low[axis], depth[axis] * high[axis])
+                                   for axis in range(3)) - depth[0] * self._speech_tail_x)
+        scale = requested
+        for component, fraction in enumerate(NametagGlobals.overhead_chat_limits):
+            pivot_ndc = pivot[component] / pivot[3]
+            projected_span = sum(abs(to_clip.get_cell(axis, component) - pivot_ndc * depth[axis]) * span[axis]
+                                 for axis in range(3))
+            limit = 2.0 * fraction  # Panda's camera viewport spans [-1, 1]
+            denominator = projected_span - limit * min_delta_w
+            if denominator > 0.0:
+                scale = min(scale, limit * pivot[3] / denominator)
+        return scale
 
     def _adjust_to_camera(self, this_np, bin_sort):
         group = self._group
@@ -1233,6 +1462,22 @@ class Nametag3d(Nametag, CallbackNode):
             mat.set_row(3, translate)
         final_mat = LMatrix4f.scale_mat(scale) * mat
         self._top.set_mat(final_mat)
+        speech_scale = NametagGlobals.toon_talk_scale
+        frame_mat = final_mat
+        proj_mat = lens.get_projection_mat()
+        custom_speech = self._speech_tail_x is not None and speech_scale != 1.0
+        if self._speech_tail_x is not None:
+            effective = 1.0
+            if custom_speech:
+                effective = self._limit_projected_speech(speech_scale, final_mat * this_to_cam * proj_mat)
+            if effective != self._speech_scale:
+                # Only the transform changes with the camera; the stock
+                # wrapping, tail anchor, and chat timer stay intact.
+                self._balloon.set_scale(effective)
+                self._balloon.set_x((1.0 - effective) * self._speech_tail_x)
+                self._speech_scale = effective
+        if self._speech_scale != 1.0:
+            frame_mat = self._balloon.get_mat() * final_mat
         compute_avatar = False
         if self.display_as_active():
             has_button = False
@@ -1242,7 +1487,6 @@ class Nametag3d(Nametag, CallbackNode):
                 compute_avatar = True
         frame = None
         frame_sort = 0
-        proj_mat = lens.get_projection_mat()
         if compute_avatar:
             width = NametagGlobals.nominal_avatar_width * 0.5
             ul = final_mat.xform_vec(LVector3f(-width, 0.0, 1.0))
@@ -1269,10 +1513,15 @@ class Nametag3d(Nametag, CallbackNode):
             frame = [pll[0] / pll[3], pur[0] / pur[3], pll[1] / pll[3], pur[1] / pur[3]]
         partly_offscreen = False
         if self._has_frame:
-            ll = final_mat.xform_point(LPoint3f(self._frame[0] - 0.5, 0.0, self._frame[2] - 1.0))
-            ur = final_mat.xform_point(LPoint3f(self._frame[1] + 0.5, 0.0, self._frame[3] + 1.0))
-            ll = this_to_cam.xform_point(ll)
-            ur = this_to_cam.xform_point(ur)
+            if custom_speech and self._speech_bounds is not None:
+                low, high = self._speech_bounds
+                ll = LPoint3f(low[0], 0.0, low[2])
+                ur = LPoint3f(high[0], 0.0, high[2])
+            else:
+                ll = LPoint3f(self._frame[0] - 0.5, 0.0, self._frame[2] - 1.0)
+                ur = LPoint3f(self._frame[1] + 0.5, 0.0, self._frame[3] + 1.0)
+            ll = this_to_cam.xform_point(frame_mat.xform_point(ll))
+            ur = this_to_cam.xform_point(frame_mat.xform_point(ur))
             pur = proj_mat.xform(LPoint4f(ur[0], ur[1], ur[2], 1.0))
             pll = proj_mat.xform(LPoint4f(ll[0], ll[1], ll[2], 1.0))
             if pll[3] <= 0.0 or pur[3] <= 0.0:
@@ -1291,6 +1540,22 @@ class Nametag3d(Nametag, CallbackNode):
             group.increment_nametag3d_flag(NametagGroup.NF_partly_offscreen)
         else:
             group.increment_nametag3d_flag(NametagGroup.NF_onscreen)
+        if group._battle_chat is not None and self is group.get_nametag3d():
+            readable = False
+            if self._has_frame and not partly_offscreen and self._current_contents & self.C_speech:
+                # A line of type, not the whole balloon: extra lines should not
+                # make tiny lettering count as readable.
+                font = group.get_chat_font()
+                if font is not None:
+                    x = (self._frame[0] + self._frame[1]) * 0.5
+                    z = self._frame[2]
+                    to_camera = frame_mat * this_to_cam
+                    lower = LPoint2f()
+                    upper = LPoint2f()
+                    if (lens.project(to_camera.xform_point(LPoint3f(x, 0, z)), lower)
+                            and lens.project(to_camera.xform_point(LPoint3f(x, 0, z + font.get_line_height())), upper)):
+                        readable = abs(upper[1] - lower[1]) >= 0.068  # 3.4% of viewport height
+            group._battle_chat_sample = (ClockObject.get_global_clock().get_frame_count(), readable, speech_scale)
 
 
 class NametagFloat3d(Nametag3d):
@@ -1316,6 +1581,7 @@ class Nametag2d(Nametag, MarginPopup):
         self._arrow = NodePath()
         self._balloon = NodePath()
         self._arrow_center = LPoint3f(0, 0, 0)
+        self._toon_talk_scale = NametagGlobals.toon_talk_scale
         self.set_cull_callback(_cull_cb(lambda cbdata: self._rotate_arrow()))
         self.set_name("unnamed")
         self.set_contents(self.C_name | self.C_speech)
@@ -1333,8 +1599,12 @@ class Nametag2d(Nametag, MarginPopup):
     def get_object_code(self):
         return self._group.get_object_code() if self.has_group() else 0
 
+    def _uses_toon_talk_scale(self):
+        return self.has_group() and self._group._public_chat and bool(self._current_contents & self.C_speech)
+
     def update_contents(self):
         self.stop_flash()
+        self._toon_talk_scale = NametagGlobals.toon_talk_scale
         self.set_name(self._group.get_name() if self.has_group() else "unnamed")
         self._name.remove_node()
         self._card.remove_node()
@@ -1373,6 +1643,8 @@ class Nametag2d(Nametag, MarginPopup):
         if self._master_margin_prop_seq != NametagGlobals.margin_prop_seq:
             self._master_margin_prop_seq = NametagGlobals.margin_prop_seq
             force_update = True
+        if self.is_visible() and self._uses_toon_talk_scale() and self._toon_talk_scale != NametagGlobals.toon_talk_scale:
+            force_update = True
         if force_update:
             self.update_contents()
         if self._current_contents == 0:
@@ -1384,6 +1656,8 @@ class Nametag2d(Nametag, MarginPopup):
         if NametagGlobals.get_onscreen_chat_forced() and (self._current_contents & (self.C_speech | self.C_thought)):
             visible = True
         group.set_nametag3d_flag(NametagGroup.NF_offscreen)
+        if group._battle_chat is not None and self._current_contents & self.C_speech:
+            return False  # the battle's public popup owns this message
         cc = group.get_color_code()
         if visible and cc in (_CC.CC_toon_building, _CC.CC_suit_building, _CC.CC_house_building):
             visible = self._get_distance2() <= NametagGlobals.building_nametag_distance ** 2
@@ -1470,12 +1744,23 @@ class Nametag2d(Nametag, MarginPopup):
             text = group.get_name() + ": " + text
         page_button = self._page_button(group)
         wordwrap = self.get_chat_wordwrap()
+        scale = 2.0 * self.get_cell_width() / (wordwrap + 1.0)
+        if self._uses_toon_talk_scale() and self._toon_talk_scale != 1.0:
+            self._balloon, new_button, frame = self._generate_fitted_chat(
+                balloon, text, font, text_color, balloon_color, scale,
+                self._has_draw_order, self._draw_order, page_button, group.will_have_button())
+            if not new_button.is_empty():
+                self.start_flash(new_button)
+            rel_mat = self._this_np.get_net_transform().get_mat()
+            ll = rel_mat.xform_point(LPoint3f(frame[0], 0.0, frame[2]))
+            ur = rel_mat.xform_point(LPoint3f(frame[1], 0.0, frame[3]))
+            self.set_region(LVecBase4f(ll[0], ur[0], ll[2], ur[2]))
+            return
         geom, new_button = balloon.generate(text, font, wordwrap, text_color, balloon_color, False, self._has_draw_order, self._draw_order, page_button,
                                             group.will_have_button(), False)
         self._balloon = self._this_np.attach_new_node(geom)
         if not new_button.is_empty():
             self.start_flash(new_button)
-        scale = 2.0 * self.get_cell_width() / (wordwrap + 1.0)
         width = NametagGlobals.balloon_external_width * balloon.get_hscale()
         height = balloon.get_text_height() * balloon.get_hscale()
         half_width = width * 0.5
@@ -1541,6 +1826,8 @@ class NametagGroup(_CC):
         self._chat_block_length = 0.5
         self._chat_block_hold = ""
         self._chat_flags_hold = 0
+        self._battle_chat = self._battle_chat_hold = self._battle_chat_sample = None
+        self._public_chat = self._public_chat_hold = False
         NametagGroup._unique_index += 1
         self._unique_id = "nametag-%d" % NametagGroup._unique_index
         self._object_code = 0
@@ -1558,6 +1845,8 @@ class NametagGroup(_CC):
         self._name_frame = LVecBase4f(0, 0, 0, 0)
         self._name = ""
         self._display_name = ""
+        self._cog_level_line = False
+        self._cog_level_scale = 1.0
         self._chat_pages = []
         self._nametags = []
         self._nametag2d = Nametag2d()
@@ -1613,7 +1902,7 @@ class NametagGroup(_CC):
 
     def set_name_wordwrap(self, w):
         self._name_wordwrap = w
-        self.set_display_name(self._display_name)
+        self._rebuild_name()
 
     def get_name_wordwrap(self):
         if self._name_wordwrap > 0.0:
@@ -1647,16 +1936,29 @@ class NametagGroup(_CC):
 
     def get_name(self): return self._name
 
-    def set_display_name(self, name):
+    def set_display_name(self, name, cog_level_line=False):
         self._display_name = name
+        self._cog_level_line = cog_level_line
+        self._rebuild_name()
+
+    def set_cog_level_scale(self, scale):
+        if scale != self._cog_level_scale:
+            self._cog_level_scale = scale
+            if self._cog_level_line:
+                self._rebuild_name()
+
+    def _rebuild_name(self):
         if self._display_name and self._name_font is not None:
             text_node = NametagGlobals.get_text_node()
             text_node.set_font(self._name_font)
             text_node.set_wordwrap(self.get_name_wordwrap())
             text_node.set_align(TextNode.A_center)
-            text_node.set_text(self._display_name)
-            self._name_geom = text_node.generate()
-            self._name_frame = LVecBase4f(text_node.get_card_actual())
+            if self._cog_level_line and self._cog_level_scale != 1.0:
+                self._generate_scaled_cog_name(text_node)
+            else:
+                text_node.set_text(self._display_name)
+                self._name_geom = text_node.generate()
+                self._name_frame = LVecBase4f(text_node.get_card_actual())
             text_node.clear_text()
             if self.has_shadow():
                 name = self._name_geom
@@ -1671,16 +1973,40 @@ class NametagGroup(_CC):
             self._name_geom = None
         self._update_contents_all()
 
+    def _generate_scaled_cog_name(self, text_node):
+        prefix, _, level = self._display_name.rpartition("\n")
+        text_node.set_text(prefix)
+        self._name_geom = PandaNode("cog-name")
+        root = NodePath(self._name_geom)
+        root.attach_new_node(text_node.generate())
+        name = LVecBase4f(text_node.get_card_actual())
+
+        scale = self._cog_level_scale
+        text_node.clear_wordwrap()
+        text_node.set_text(level)
+        frame = text_node.get_card_actual()
+        row = root.attach_new_node(text_node.generate())
+        z = name[2] - 0.16 - frame[3] * scale
+        row.set_scale(scale)
+        row.set_z(z)
+        self._name_frame = LVecBase4f(min(name[0], frame[0] * scale), max(name[1], frame[1] * scale),
+                                     z + frame[2] * scale, name[3])
+
     def get_display_name(self): return self._display_name
 
-    def set_chat(self, chat, chat_flags, page_number=0):
+    def set_chat(self, chat, chat_flags, page_number=0, battle_chat=None, public_chat=False):
         self._chat_flags = chat_flags
         self._page_number = page_number
+        self._battle_chat = battle_chat
+        self._battle_chat_sample = None
+        self._public_chat = public_chat
         now = _now()
         if chat_flags == 0 or not chat:
             self._chat_pages = []
             self._chat_flags = 0
             self._chat_stomp_accum = 0
+            self._battle_chat = self._battle_chat_hold = None
+            self._public_chat = self._public_chat_hold = False
         else:
             self._chat_pages = []
             self._chat_stomp_accum += 1
@@ -1690,6 +2016,10 @@ class NametagGroup(_CC):
                 self._chat_block_hold = chat
                 self._chat_timeblock = now + self._chat_block_length
                 self._chat_flags_hold = self._chat_flags
+                self._battle_chat_hold = battle_chat
+                self._battle_chat = None
+                self._public_chat_hold = public_chat
+                self._public_chat = False
                 self._chat_pages = []
                 self._chat_flags = 0
         if (self._chat_flags & CF_timeout) and self._chat_timeblock < now:
@@ -1702,6 +2032,24 @@ class NametagGroup(_CC):
             self._button_timeout = 0.0
             self._buttons_pending = False
         self._update_contents_all()
+
+    def get_battle_chat_readability(self, token):
+        if token is self._battle_chat_hold:
+            return None  # stock chat throttling has not put this bubble up yet
+        if token is not self._battle_chat or self._battle_chat_sample is None:
+            return False
+        frame, readable, speech_scale = self._battle_chat_sample
+        fresh = ClockObject.get_global_clock().get_frame_count() - frame <= 2
+        if fresh and speech_scale != NametagGlobals.toon_talk_scale:
+            return None  # wait for a cull with the new displayed scale
+        return readable and fresh
+
+    def clear_battle_chat(self, token):
+        if token is self._battle_chat_hold:
+            self._battle_chat_hold = None
+            self._chat_stomp_accum = 0
+        if token is self._battle_chat:
+            self.clear_chat()
 
     def clear_chat(self): self.set_chat("", 0)
 
@@ -1799,7 +2147,10 @@ class NametagGroup(_CC):
         now = _now()
         if self._chat_timeblock < now and self._chat_stomp_accum > 1:
             self._chat_stomp_accum = 0
-            self.set_chat(self._chat_block_hold, self._chat_flags_hold, self._page_number)
+            battle_chat = self._battle_chat_hold
+            self._battle_chat_hold = None
+            self.set_chat(self._chat_block_hold, self._chat_flags_hold, self._page_number,
+                          battle_chat=battle_chat, public_chat=self._public_chat_hold)
         if (self._chat_flags & CF_timeout) and now >= self._chat_timeout:
             self.clear_chat()
             self._chat_stomp_accum = 0
@@ -1823,13 +2174,16 @@ class NametagGroup(_CC):
 
 # ---------------------------------------------------------------------------------------------------- WhisperPopup
 class WhisperPopup(_WT, ClickablePopup, MarginPopup):
-    def __init__(self, text, font, whisper_type):
+    def __init__(self, text, font, whisper_type, public_chat=False, private_chat=False):
         MarginPopup.__init__(self)
         self._init_clickable()
         self.set_cull_callback(_cull_cb(self._on_cull))
         self._text = text
         self._font = font
         self._whisper_type = whisper_type
+        self._public_chat = public_chat
+        self._private_chat = private_chat
+        self._toon_talk_scale = NametagGlobals.toon_talk_scale
         self._has_rendered = False
         self._first_appeared = 0.0
         self._clickable = False
@@ -1868,6 +2222,7 @@ class WhisperPopup(_WT, ClickablePopup, MarginPopup):
 
     def update_contents(self):
         self._balloon.remove_node()
+        self._toon_talk_scale = NametagGlobals.toon_talk_scale
         if self.is_visible():
             self._generate_text(NametagGlobals.get_speech_balloon_2d(), self._text, self._font)
 
@@ -1876,9 +2231,14 @@ class WhisperPopup(_WT, ClickablePopup, MarginPopup):
             return True
         return (_now() - self._first_appeared) < NametagGlobals.whisper_total_time
 
+    def _uses_toon_talk_scale(self):
+        return self._public_chat or self._private_chat
+
     def consider_visible(self):
         if self._clickable and self.is_visible() and self._wp_mouse_watcher is not NametagGlobals.get_mouse_watcher():
             return False
+        if self._uses_toon_talk_scale() and self.is_visible() and self._toon_talk_scale != NametagGlobals.toon_talk_scale:
+            self.update_contents()
         return MarginPopup.consider_visible(self)
 
     def set_visible(self, flag):
@@ -1899,14 +2259,22 @@ class WhisperPopup(_WT, ClickablePopup, MarginPopup):
     def _generate_text(self, balloon, text, font):
         if balloon is None or font is None or not text:
             return
+        if self._public_chat:
+            self._generate_public_text(balloon, text, font)
+            return
         colors = NametagGlobals.get_whisper_colors(self._whisper_type, self.get_popup_state())
         text_color = colors._chat_fg
         balloon_color = LVecBase4f(colors._chat_bg)
         balloon_color[3] = max(min(balloon_color[3], NametagGlobals.get_max_2d_alpha()), NametagGlobals.get_min_2d_alpha())
         wordwrap = NametagGlobals.chat_2d_wordwrap
+        scale = 2.0 * self.get_cell_width() / (wordwrap + 1.0)
+        if self._private_chat and self._toon_talk_scale != 1.0:
+            self._balloon, _, frame = self._generate_fitted_chat(
+                balloon, text, font, text_color, balloon_color, scale)
+            self._set_whisper_region(frame)
+            return
         geom, _unused = balloon.generate(text, font, wordwrap, text_color, balloon_color, False, False, 0, NodePath(), False, False)
         self._balloon = self._this_np.attach_new_node(geom)
-        scale = 2.0 * self.get_cell_width() / (wordwrap + 1.0)
         width = NametagGlobals.balloon_external_width * balloon.get_hscale()
         height = balloon.get_text_height() * balloon.get_hscale()
         half_width = width * 0.5
@@ -1916,17 +2284,43 @@ class WhisperPopup(_WT, ClickablePopup, MarginPopup):
         mat = LMatrix4f.translate_mat(-x_trans, 0.0, -y_trans) * LMatrix4f.scale_mat(scale)
         self._balloon.set_mat(mat)
         SceneGraphReducer().apply_attribs(self._balloon.node())
-        if self._clickable:
-            rel_mat = self._this_np.get_net_transform().get_mat()
-            half_height += 1.0
-            ll = rel_mat.xform_point(LPoint3f(-half_width * scale, 0.0, -half_height * scale))
-            ur = rel_mat.xform_point(LPoint3f(half_width * scale, 0.0, half_height * scale))
-            frame = (ll[0], ur[0], ll[2], ur[2])
-            if self._region is None:
-                self._make_region("whisper", frame)
+        half_height += 1.0
+        frame = (-half_width * scale, half_width * scale, -half_height * scale, half_height * scale)
+        if self._private_chat and self._chat_room is not None:
+            # At 100%, move the stock geometry into the book lane. If the
+            # stock balloon cannot fit the lane, use the same complete-text fitter.
+            left, right, bottom, top = self._chat_room
+            low, high = self._balloon.get_tight_bounds(self._this_np)
+            width, height = high[0] - low[0], high[2] - low[2]
+            if width <= right - left and height <= top - bottom:
+                self._balloon.set_pos(self._balloon.get_pos() + LVector3f(right - high[0], 0, top - high[2]))
+                frame = (right - width, right, top - height, top)
             else:
-                self._region.set_frame(*frame)
-            self._region.set_sort(0)
+                self._balloon.remove_node()
+                self._balloon, _, frame = self._generate_fitted_chat(balloon, text, font, text_color, balloon_color, scale)
+        self._set_whisper_region(frame)
+
+    def _set_whisper_region(self, frame):
+        if not self._clickable:
+            return
+        rel_mat = self._this_np.get_net_transform().get_mat()
+        ll = rel_mat.xform_point(LPoint3f(frame[0], 0.0, frame[2]))
+        ur = rel_mat.xform_point(LPoint3f(frame[1], 0.0, frame[3]))
+        region = (ll[0], ur[0], ll[2], ur[2])
+        if self._region is None:
+            self._make_region("whisper", region)
+        else:
+            self._region.set_frame(*region)
+        self._region.set_sort(1 if self._this_np.has_bin() else 0)
+
+    def _generate_public_text(self, balloon, text, font):
+        from builtins import base
+
+        stock_scale = NametagGlobals.get_stock_2d_chat_scale(base.a2dRight - base.a2dLeft)
+        scale = stock_scale * (2.0 / self._cell_height)
+        colors = NametagGlobals.get_colors(_CC.CC_normal, S_inactive)
+        self._balloon, _, _ = self._generate_fitted_chat(
+            balloon, text, font, colors._chat_fg, colors._chat_bg, scale, right_align=True)
 
 
 # ---------------------------------------------------------------------------------------------------- aliases

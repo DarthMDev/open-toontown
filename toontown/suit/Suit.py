@@ -944,6 +944,16 @@ class Suit(Avatar.Avatar):
         self.loseActor = None
         return
 
+    def setCogLevelDisplayName(self, level):
+        template = TTLocalizer.SuitBaseNameWithLevel
+        display = template % {'name': self._name, 'dept': self.getStyleDept(), 'level': level}
+        lastLine = template.rsplit('\n', 1)[-1]
+        # Keep a locale's stock formatting if it puts level/name/department on
+        # the same line. Only the dedicated level row can scale independently.
+        separate = ('\n' in template and '%(level)s' in lastLine
+                    and '%(name)s' not in lastLine and '%(dept)s' not in lastLine)
+        self.nametag.setDisplayName(display, cog_level_line=separate)
+
     def makeSkeleton(self):
         model = 'phase_5/models/char/cog' + self.style.body.upper() + '_robot-zero'
         anims = self.generateAnimDict()
@@ -965,10 +975,7 @@ class Suit(Avatar.Avatar):
             bb.setTwoSided(1)
 
         self.setName(TTLocalizer.Skeleton)
-        nameInfo = TTLocalizer.SuitBaseNameWithLevel % {'name': self._name,
-         'dept': self.getStyleDept(),
-         'level': self.getActualLevel()}
-        self.setDisplayName(nameInfo)
+        self.setCogLevelDisplayName(self.getActualLevel())
         self.leftHand = self.find('**/joint_Lhold')
         self.rightHand = self.find('**/joint_Rhold')
         self.shadowJoint = self.find('**/joint_shadow')
