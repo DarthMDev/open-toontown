@@ -97,8 +97,6 @@ class FriendHandle:
                 scrubbed = 1
             elif base.whiteList.isWord(word):
                 newwords.append(word)
-            elif not base.cr.whiteListChatEnabled or base.cr.getFriendFlags(self.doId) & ToontownGlobals.FriendChat:
-                newwords.append(word)
             else:
                 newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')
                 scrubbed = 1

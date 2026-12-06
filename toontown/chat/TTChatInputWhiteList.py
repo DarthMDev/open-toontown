@@ -187,17 +187,14 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
             words = text.split(' ')
             newwords = []
             self.okayToSubmit = True
-            flag = 0
-            for friendId, flags in base.localAvatar.friendsList:
-                if flags & ToontownGlobals.FriendChat:
-                    flag = 1
+            flag = 0            # off-list words are red for everyone: true friends get no exception
 
             badIndexes = BadWords.badWordIndexes(words)
             for index, word in enumerate(words):
                 if index in badIndexes:
                     # shown red, and sent anyway: the server and every client garble it for everyone, true friends included
                     newwords.append('WLEnter' + word + '')
-                elif word == '' or self.whiteList.isWord(word) or not base.cr.whiteListChatEnabled:
+                elif word == '' or self.whiteList.isWord(word):
                     newwords.append(word)
                 else:
                     if self.checkBeforeSend:
@@ -213,7 +210,7 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
                 lastword = words[-1]
                 if len(words) - 1 in badIndexes:
                     newwords[-1] = 'WLEnter' + lastword + ''
-                elif lastword == '' or self.whiteList.isPrefix(lastword) or not base.cr.whiteListChatEnabled:
+                elif lastword == '' or self.whiteList.isPrefix(lastword):
                     newwords[-1] = lastword
                 elif flag:
                     newwords[-1] = '\x01WLDisplay\x01' + lastword + '\x02'

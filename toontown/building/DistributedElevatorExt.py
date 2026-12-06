@@ -66,7 +66,12 @@ class DistributedElevatorExt(DistributedElevator.DistributedElevator):
         self.bldgRequest = None
         self.bldg = buildingList[0]
         if not self.bldg:
-            self.notify.error('setBldgDoId: elevator %d cannot find bldg %d!' % (self.doId, self.bldgDoId))
+            # the building can arrive a little after its elevator (a slow phone or connection): ask again a few times before giving up
+            self.bldgTries = getattr(self, 'bldgTries', 0) + 1
+            if self.bldgTries <= 8:
+                self.bldgRequest = self.cr.relatedObjectMgr.requestObjects([self.bldgDoId], allCallback=self.gotBldg, timeout=2)
+            else:
+                self.notify.warning('setBldgDoId: elevator %d cannot find bldg %d!' % (self.doId, self.bldgDoId))
             return
         if self.getBldgDoorOrigin():
             self.bossLevel = self.bldg.getBossLevel()
