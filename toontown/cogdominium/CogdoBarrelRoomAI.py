@@ -78,17 +78,35 @@ class CogdoBarrelRoomAI:
         for barrel in self.spawnedBarrels:
             barrel.interactive = False
 
+    def activateGagBarrels(self):
+        for barrel in self.spawnedBarrels:
+            if barrel.isGagBarrel():
+                barrel.d_setState(CogdoBarrelRoomConsts.StateAvailable)
+                barrel.interactive = True
+
+    def deactivateGagBarrels(self):
+        for barrel in self.spawnedBarrels:
+            if barrel.isGagBarrel():
+                barrel.interactive = False
+
     def setScore(self, score):
-        numGood = int(score * (CogdoBarrelRoomConsts.numBarrels() + 0.5))
-        random.shuffle(self.spawnedBarrels)
-        for i in range(len(self.spawnedBarrels)):
+        gagBarrels = [b for b in self.spawnedBarrels if b.isGagBarrel()]
+        laffBarrels = [b for b in self.spawnedBarrels if not b.isGagBarrel()]
+        for barrel in gagBarrels:
+            barrel.d_setState(CogdoBarrelRoomConsts.StateAvailable)
+
+        numGood = int(score * (len(laffBarrels) + 0.5))
+        random.shuffle(laffBarrels)
+        for i in range(len(laffBarrels)):
             if i < numGood:
                 state = CogdoBarrelRoomConsts.StateAvailable
             else:
                 state = CogdoBarrelRoomConsts.StateCrushed
-            self.spawnedBarrels[i].d_setState(state)
+            laffBarrels[i].d_setState(state)
 
     def barrelCollected(self, barrel, avId):
+        if barrel.isGagBarrel():
+            return
         try:
             playerIndex = self.results[0].index(avId)
             self.results[1][playerIndex] += barrel.laff
@@ -112,6 +130,8 @@ class CogdoBarrelRoomAI:
     def __allBarrelsCollected(self):
         toonsNeedingLaff = set([toon for toon in self.cogdoInteriorAI.toons if self.__toonIdNeedsLaff(toon)])
         for barrel in self.spawnedBarrels:
+            if barrel.isGagBarrel():
+                continue
             if not toonsNeedingLaff.issubset(set(barrel.grabbedBy)):
                 return False
 

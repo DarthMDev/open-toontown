@@ -6,26 +6,26 @@ AI.GameActions = IntEnum('GameActions', ('LandOnWinPlatform', 'WinStateFinished'
 AI.BroadcastPeriod = 0.3
 AI.SafezoneId2DeathDamage = {2000: 1,
  1000: 2,
- 5000: 4,
- 4000: 8,
+ 5000: 3,
+ 4000: 6,
  3000: 12,
  9000: 16}
 AI.SafezoneId2WhirlwindDamage = {2000: 1,
  1000: 2,
- 5000: 4,
- 4000: 8,
+ 5000: 3,
+ 4000: 6,
  3000: 12,
  9000: 16}
 AI.SafezoneId2LegalEagleDamage = {2000: 2,
- 1000: 4,
- 5000: 8,
- 4000: 16,
+ 1000: 3,
+ 5000: 6,
+ 4000: 12,
  3000: 24,
  9000: 32}
 AI.SafezoneId2MinionDamage = {2000: 1,
  1000: 2,
- 5000: 4,
- 4000: 8,
+ 5000: 3,
+ 4000: 6,
  3000: 12,
  9000: 16}
 Camera = VariableContainer()
@@ -175,7 +175,7 @@ Audio.Cutoff = 75.0
 Audio.MusicFiles = {'normal': 'phase_11/audio/bgm/LB_courtyard.ogg',
  'end': 'phase_7/audio/bgm/encntr_toon_winning_indoor.ogg',
  'waiting': 'phase_7/audio/bgm/encntr_toon_winning_indoor.ogg',
- 'invul': 'phase_7/audio/bgm/encntr_toon_winning_indoor.ogg',
+ 'invul': 'phase_9/audio/bgm/encntr_toon_winning.ogg',
  'timeRunningOut': 'phase_7/audio/bgm/encntr_suit_winning_indoor.ogg'}
 Audio.SfxFiles = {'propeller': 'phase_4/audio/sfx/TB_propeller.ogg',
  'propeller_damaged': 'phase_5/audio/sfx/tt_s_ara_cfg_propellers_damaged.ogg',
@@ -227,7 +227,7 @@ Level.DifficultyOrder = {2000: (1, 1, 1, 2, 1),
  4000: (1, 2, 1, 2, 3, 2),
  3000: (1, 2, 2, 3, 2, 3),
  9000: (2, 3, 2, 3, 2, 3, 2)}
-Dev.WantTempLevel = True
+Dev.WantTempLevel = False
 Dev.DevQuadsOrder = (1, 2, 3, 4, 5, 6, 7, 8)
 Level.AddSparkleToPowerups = True
 Level.AddParticlesToStreamers = True

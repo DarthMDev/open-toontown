@@ -14,6 +14,10 @@ class DistributedCogdoBarrelAI(DistributedObjectAI.DistributedObjectAI):
         self.interactive = False
         self.collectedCallback = collectedCallback
         self.laff = random.randint(*CogdoBarrelRoomConsts.ToonUp)
+        self.gagTrack = CogdoBarrelRoomConsts.BarrelProps[self.index].get('gagTrack', None)
+
+    def isGagBarrel(self):
+        return self.gagTrack is not None
 
     def generate(self):
         DistributedObjectAI.DistributedObjectAI.generate(self)
@@ -46,8 +50,24 @@ class DistributedCogdoBarrelAI(DistributedObjectAI.DistributedObjectAI):
         else:
             self.d_setReject()
 
+    def __canRestockGags(self, av):
+        if not av.hasTrackAccess(self.gagTrack):
+            return False
+        av.inventory.calcTotalProps()
+        if av.inventory.totalProps >= av.getMaxCarry():
+            return False
+        maxLevel = min(CogdoBarrelRoomConsts.GagBarrelLevel, av.experience.getExpLevel(self.gagTrack))
+        for level in range(maxLevel, -1, -1):
+            if av.inventory.numItem(self.gagTrack, level) < av.inventory.getMax(self.gagTrack, level):
+                return True
+        return False
+
     def __canGrab(self, av):
-        return self.state == CogdoBarrelRoomConsts.StateAvailable and self.interactive and not av.isToonedUp() and av.doId not in self.grabbedBy
+        if self.state != CogdoBarrelRoomConsts.StateAvailable or not self.interactive or av.doId in self.grabbedBy:
+            return False
+        if self.isGagBarrel():
+            return self.__canRestockGags(av)
+        return not av.isToonedUp()
 
     def d_setGrab(self, avId):
         self.collectedCallback(self, avId)
@@ -55,7 +75,22 @@ class DistributedCogdoBarrelAI(DistributedObjectAI.DistributedObjectAI):
         self.sendUpdate('setGrab', [
             avId])
         av = self.air.doId2do.get(avId)
-        if av:
+        if av and self.isGagBarrel():
+            track = self.gagTrack
+            level = CogdoBarrelRoomConsts.GagBarrelLevel
+            maxGags = av.getMaxCarry()
+            av.inventory.calcTotalProps()
+            numGags = av.inventory.totalProps
+            numReward = min(CogdoBarrelRoomConsts.GagBarrelRewardPerGrab, maxGags - numGags)
+            while numReward > 0 and level >= 0:
+                result = av.inventory.addItem(track, level)
+                if result <= 0:
+                    level -= 1
+                else:
+                    numReward -= 1
+
+            av.d_setInventory(av.inventory.makeNetString())
+        elif av:
             av.toonUp(self.laff)
 
     def d_setReject(self):
