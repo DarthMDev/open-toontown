@@ -1861,6 +1861,11 @@ def getTops(gender, tailorId = MAKE_A_TOON):
              ShirtStyles[style][1],
              color[1]))
 
+    if tailorId == TAILOR_HARMONY:
+        # Offer the original stripe colors to both genders at this shop only.
+        top, sleeve, _ = ShirtStyles['bss5']
+        tops.append((top, 27, sleeve, 27))
+
     return tops
 
 
