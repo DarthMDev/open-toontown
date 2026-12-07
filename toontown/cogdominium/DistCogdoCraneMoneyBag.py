@@ -12,12 +12,13 @@ class DistCogdoCraneMoneyBag(DistCogdoCraneObject):
     craneFrictionCoef = 0.2
     craneSlideSpeed = 11
     craneRotateSpeed = 16
-    wantsWatchDrift = 0
+    wantsWatchDrift = 1
 
     def __init__(self, cr):
         DistCogdoCraneObject.__init__(self, cr)
         NodePath.__init__(self, 'object')
         self.index = None
+        self._hitCogIds = set()
         self.flyToMagnetSfx = loader.loadSfx('phase_5/audio/sfx/TL_rake_throw_only.ogg')
         self.hitMagnetSfx = loader.loadSfx('phase_5/audio/sfx/AA_drop_safe.ogg')
         self.toMagnetSoundInterval = Parallel(SoundInterval(self.flyToMagnetSfx, duration=ToontownGlobals.CashbotBossToMagnetTime, node=self), Sequence(Wait(ToontownGlobals.CashbotBossToMagnetTime - 0.02), SoundInterval(self.hitMagnetSfx, duration=1.0, node=self)))
@@ -49,10 +50,28 @@ class DistCogdoCraneMoneyBag(DistCogdoCraneObject):
         self.shadow.show()
 
     def getMinImpact(self):
-        if self.craneGame.heldObject:
-            return ToontownGlobals.CashbotBossSafeKnockImpact
+        return ToontownGlobals.CashbotBossSafeNewImpact
+
+    def doHitCraneCog(self, entry):
+        tag = entry.getIntoNodePath().getNetTag('craneCogDoId')
+        if not tag:
+            return
+        cogDoId = int(tag)
+        if cogDoId in self._hitCogIds:
+            return
+        self._hitCogIds.add(cogDoId)
+        if self.craneGame:
+            self.hitBossSoundInterval.start()
+            self.craneGame.sendUpdate('requestHitCog', [cogDoId, self.doId])
+
+    def onStoppedDrifting(self):
+        cx, cy = GameConsts.SceneRootPos[0], GameConsts.SceneRootPos[1]
+        dx = self.getX() - cx
+        dy = self.getY() - cy
+        if dx * dx + dy * dy > GameConsts.MaxBagDistanceFromCenter * GameConsts.MaxBagDistanceFromCenter or self.getZ() < GameConsts.FloorZ - 4.0:
+            self.fellOut()
         else:
-            return ToontownGlobals.CashbotBossSafeNewImpact
+            DistCogdoCraneObject.onStoppedDrifting(self)
 
     def resetToInitialPosition(self):
         posHpr = GameConsts.MoneyBagPosHprs[self.index]
@@ -75,7 +94,16 @@ class DistCogdoCraneMoneyBag(DistCogdoCraneObject):
     def d_requestInitial(self):
         self.sendUpdate('requestInitial')
 
+    def enterLocalGrabbed(self, avId, craneId):
+        self._hitCogIds.clear()
+        DistCogdoCraneObject.enterLocalGrabbed(self, avId, craneId)
+
+    def enterGrabbed(self, avId, craneId):
+        self._hitCogIds.clear()
+        DistCogdoCraneObject.enterGrabbed(self, avId, craneId)
+
     def enterInitial(self):
+        self._hitCogIds.clear()
         self.resetToInitialPosition()
         self.showShadows()
 

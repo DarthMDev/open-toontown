@@ -20,7 +20,7 @@ from otp.avatar import Emote
 from toontown.hood import ZoneUtil
 FO_DICT = {'s': 'tt_m_ara_cbe_fieldOfficeMoverShaker',
  'l': 'tt_m_ara_cbe_fieldOfficeLegalEagle',
- 'm': 'tt_m_ara_cbe_fieldOfficeMoverShaker',
+ 'm': 'tt_m_ara_cbe_fieldOfficeLegalEagle',
  'c': 'tt_m_ara_cbe_fieldOfficeMoverShaker'}
 
 class DistributedBuilding(DistributedObject.DistributedObject):
@@ -567,17 +567,65 @@ class DistributedBuilding(DistributedObject.DistributedObject):
         signTextNodePath.setPosHprScale(0.0, 0.0, -0.13 + textHeight * 0.1 / zScale, 0.0, 0.0, 0.0, 0.1 * 8.0 / 20.0, 0.1, 0.1 / zScale)
         signTextNodePath.setColor(1.0, 1.0, 1.0, 1.0)
         signTextNodePath.setAttrib(DepthOffsetAttrib.make(1))
-        frontNP = suitBuildingNP.find('**/*_front/+GeomNode;+s')
+        if chr(self.track) in ('l', 'm'):
+            frontNP = suitBuildingNP.find('**/*_front')
+        else:
+            frontNP = suitBuildingNP.find('**/*_front/+GeomNode;+s')
         if frontNP.isEmpty():
             frontNP = suitBuildingNP.find('**/*_front;+s')
         backgroundNP.wrtReparentTo(frontNP)
         frontNP.node().setEffect(DecalEffect.make())
         suitBuildingNP.setName('cb' + str(self.block) + ':_landmark__DNARoot')
         suitBuildingNP.setPosHprScale(nodePath, 15.463, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+        if chr(self.track) == 'm':
+            self._recolorCashbotFieldOfficePosters(suitBuildingNP)
+            self._attachCashbotFieldOfficePortraits(suitBuildingNP)
         suitBuildingNP.flattenMedium()
-        suitBuildingNP.setColorScale(0.6, 0.6, 0.6, 1.0)
+        if chr(self.track) == 'm':
+            suitBuildingNP.setColorScale(0.47, 0.57, 0.48, 1.0)
+        else:
+            suitBuildingNP.setColorScale(0.6, 0.6, 0.6, 1.0)
         self.loadElevator(suitBuildingNP, cogdo=True)
         return suitBuildingNP
+
+    @staticmethod
+    def _recolorCashbotFieldOfficePosters(suitBuildingNP):
+        for gnp in suitBuildingNP.findAllMatches('**/+GeomNode'):
+            gn = gnp.node()
+            for i in range(gn.getNumGeoms()):
+                st = gn.getGeomState(i)
+                ta = st.getAttrib(TextureAttrib)
+                if ta and ta.getTexture() and 'cogdominium_palette_3cmla_1' in ta.getTexture().getName():
+                    newState = st.removeAttrib(TextureAttrib)
+                    newState = newState.setAttrib(ColorAttrib.makeFlat(VBase4(0.28, 0.45, 0.35, 1.0)), 1)
+                    gn.setGeomState(i, newState)
+
+    @staticmethod
+    def _attachCashbotFieldOfficePortraits(suitBuildingNP):
+        portraitsRoot = suitBuildingNP.attachNewNode('cashbotPortraits')
+        portraitsRoot.setColorScaleOff(1)
+        portraitsRoot.setColorScale(0.65, 0.65, 0.65, 1.0)
+
+        icons = loader.loadModel('phase_3/models/gui/cog_icons.bam')
+        moneyIcon = icons.find('**/MoneyIcon')
+        mbModel = loader.loadModel('phase_3.5/models/char/suitC-heads.bam')
+        mbHead = mbModel.find('**/moneybags')
+
+        for cx, z0 in [(-13.43, 4.60), (13.75, 4.62)]:
+            if not moneyIcon.isEmpty():
+                icon = moneyIcon.copyTo(portraitsRoot)
+                icon.setPos(cx, -4.64, z0 + 2.3)
+                icon.setScale(2.7)
+
+            if not mbHead.isEmpty():
+                head = mbHead.copyTo(portraitsRoot)
+                head.setTwoSided(True)
+                head.setPos(cx, -4.68, z0 + 4.4)
+                head.setHpr(180, 0, 0)
+                head.setScale(2.0, 0.25, 2.0)
+
+        icons.removeNode()
+        mbModel.removeNode()
 
     def animToToon(self, timeStamp):
         self.stopTransition()

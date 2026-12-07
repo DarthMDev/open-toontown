@@ -729,10 +729,10 @@ class DistributedSuitPlannerAI(DistributedObjectAI.DistributedObjectAI, SuitPlan
         building.suitTakeOver(suitTrack, difficulty, buildingHeight)
 
     def chooseCogdoTrack(self):
-        raw = config.GetString('cogdo-tracks', 's,l')
-        allowed = [t.strip() for t in raw.split(',') if t.strip() in ('s', 'l')]
+        raw = config.GetString('cogdo-tracks', 's,l,m')
+        allowed = [t.strip() for t in raw.split(',') if t.strip() in ('s', 'l', 'm')]
         if not allowed:
-            allowed = ['s', 'l']
+            allowed = ['s', 'l', 'm']
         return random.choice(allowed)
 
     def cogdoTakeOver(self, blockNumber, suitTrack, difficulty, buildingHeight):

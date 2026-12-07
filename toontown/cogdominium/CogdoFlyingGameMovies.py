@@ -81,8 +81,15 @@ class CogdoFlyingGameIntro(CogdoGameMovie):
         self._cogDialogueSfx = audioMgr.createSfx('cogDialogue')
         self._toonDialogueSfx = audioMgr.createSfx('toonDialogue')
 
+        startPos = Point3(0, -30, 29)
+        startHpr = Point3(0, -6, 0)
+        endPos = self._exit.getPos(render) + Point3(0, -28, 1)
+        endHpr = Point3(0, 2, 0)
+
         def start():
             camera.wrtReparentTo(render)
+            camera.setPosHpr(render, startPos, startHpr)
+            self._level.update(0.0)
             self._startUpdateTask()
 
         def end():
@@ -92,7 +99,7 @@ class CogdoFlyingGameIntro(CogdoGameMovie):
         dialogue = TTLocalizer.CogdoFlyingIntroMovieDialogue
         waitDur = introDuration / len(dialogue)
         flyDur = introDuration - waitDur * 0.5
-        flyThroughIval = Parallel(camera.posInterval(flyDur, self._exit.getPos(render) + Point3(0, -22, 1), blendType='easeInOut'), camera.hprInterval(flyDur, Point3(0, 5, 0), blendType='easeInOut'))
+        flyThroughIval = Parallel(camera.posInterval(flyDur, endPos, startPos=startPos, blendType='easeInOut'), camera.hprInterval(flyDur, endHpr, startHpr=startHpr, blendType='easeInOut'))
         self._ival = Sequence(Func(start), Parallel(flyThroughIval, Sequence(Func(self.displayLine, 'cog', self._getRandomLine(dialogue[0])), Wait(waitDur), Func(self.displayLine, 'toon', self._getRandomLine(dialogue[1])), Wait(waitDur), Func(self.displayLine, 'cog', self._getRandomLine(dialogue[2])), Wait(waitDur))), Func(end))
 
     def _updateTask(self, task):

@@ -2,6 +2,7 @@ from direct.gui.DirectGui import *
 from direct.directnotify import DirectNotifyGlobal
 from panda3d.otp import NametagGlobals
 from panda3d.core import *
+from panda3d.physics import *
 from panda3d.direct import SmoothMover
 from direct.interval.IntervalGlobal import *
 from direct.distributed.ClockDelta import *
@@ -36,6 +37,9 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         self.craneGame = None
         self.index = None
         self.avId = 0
+        self.toon = None
+        self.grabTrack = None
+        self.lightning = []
         self.cableLength = 20
         self.numLinks = 3
         self.initialArmPosition = (0, 20, 0)
@@ -131,7 +135,8 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
 
     def disable(self):
         DistributedObject.DistributedObject.disable(self)
-        del self.craneGame.cranes[self.index]
+        if self.craneGame and self.index in self.craneGame.cranes:
+            del self.craneGame.cranes[self.index]
         self.cleanup()
 
     def cleanup(self):
@@ -217,7 +222,7 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
             self.stopWatchJoystick()
 
     def __activatePhysics(self):
-        if not self.physicsActivated:
+        if not self.physicsActivated and self.craneGame and getattr(self.craneGame, 'physicsMgr', None):
             for an, anp, cnp in self.activeLinks:
                 self.craneGame.physicsMgr.attachPhysicalNode(an)
                 base.cTrav.addCollider(cnp, self.handler)
@@ -227,9 +232,13 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
 
     def __deactivatePhysics(self):
         if self.physicsActivated:
-            for an, anp, cnp in self.activeLinks:
-                self.craneGame.physicsMgr.removePhysicalNode(an)
-                base.cTrav.removeCollider(cnp)
+            if self.craneGame and getattr(self.craneGame, 'physicsMgr', None):
+                for an, anp, cnp in self.activeLinks:
+                    self.craneGame.physicsMgr.removePhysicalNode(an)
+                    base.cTrav.removeCollider(cnp)
+            else:
+                for an, anp, cnp in self.activeLinks:
+                    base.cTrav.removeCollider(cnp)
 
             self.collisions.stash()
             self.physicsActivated = 0
@@ -577,10 +586,11 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         self.magnetSoundInterval.finish()
         self.magnetLoopSfx.stop()
         taskMgr.remove(self.flickerName)
-        for l in self.lightning:
-            l.detachNode()
+        if self.lightning:
+            for l in self.lightning:
+                l.detachNode()
 
-        self.lightning = None
+        self.lightning = []
         return
 
     def __flickerLightning(self, task):
@@ -810,8 +820,9 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         self.grabTrack.start()
 
     def exitControlled(self):
-        self.grabTrack.finish()
-        del self.grabTrack
+        if self.grabTrack:
+            self.grabTrack.finish()
+            self.grabTrack = None
         if self.toon and not self.toon.isDisabled():
             self.toon.loop('neutral')
             self.toon.startSmooth()

@@ -61,6 +61,7 @@ class CogdoFlyingGame(DirectObject):
         loc = self.level.startPlatform._model.find('**/door_loc')
         offset = loc.getPos(render)
         elevator.setPos(render, offset)
+        elevator.setH(render, 180)
 
     def load(self):
         self.accept(self.distGame.getRemoteActionEventName(), self.handleRemoteAction)
@@ -175,7 +176,7 @@ class CogdoFlyingGame(DirectObject):
 
         self.guiMgr.onstage()
         if not Globals.Dev.InfiniteTimeLimit:
-            self.guiMgr.startTimer(Globals.Gameplay.SecondsUntilGameOver, self._handleTimerExpired, keepHidden=True)
+            self.guiMgr.startTimer(Globals.Gameplay.SecondsUntilGameOver, self._handleTimerExpired, keepHidden=False)
 
     def exit(self):
         self.ignore(CogdoFlyingObstacle.EnterEventName)
@@ -314,10 +315,11 @@ class CogdoFlyingGame(DirectObject):
         player = self.toonId2Player.get(toonId)
         if player is not None and player.isBuffActive(pickupType):
             if pickupType in [Globals.Level.GatherableTypes.InvulPowerup]:
-                if self.guiMgr.isTimeRunningOut():
-                    self.audioMgr.playMusic('timeRunningOut')
-                else:
-                    self.audioMgr.playMusic('normal')
+                if player.toon.isLocal():
+                    if self.guiMgr.isTimeRunningOut():
+                        self.audioMgr.playMusic('timeRunningOut')
+                    else:
+                        self.audioMgr.playMusic('normal')
                 player.handleDebuffPowerup(pickupType, elapsedTime)
 
     def handleLocalToonEnterLegalEagle(self, eagle, collEntry):

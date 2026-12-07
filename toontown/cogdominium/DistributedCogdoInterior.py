@@ -21,10 +21,11 @@ from toontown.cogdominium import CogdoBarrelRoom, CogdoBarrelRoomConsts
 from toontown.distributed import DelayDelete
 from toontown.toonbase import TTLocalizer
 from .CogdoExecutiveSuiteMovies import CogdoExecutiveSuiteIntro
+from .CogdoBarrelRoomMovies import CogdoBarrelRoomIntro
 from .CogdoElevatorMovie import CogdoElevatorMovie
 PAINTING_DICT = {'s': 'tt_m_ara_crg_paintingMoverShaker',
  'l': 'tt_m_ara_crg_paintingLegalEagle',
- 'm': 'tt_m_ara_crg_paintingMoverShaker',
+ 'm': None,
  'c': 'tt_m_ara_crg_paintingMoverShaker'}
 
 class DistributedCogdoInterior(DistributedObject.DistributedObject):
@@ -119,7 +120,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
 
     def _setupBossFloorModel(self):
         self.floorModel = None
-        if self.FOType == 'l':
+        if self.FOType in ('l', 'm'):
             self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouseLawbot', okMissing=True)
         if not self.floorModel or self.floorModel.isEmpty():
             self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouse')
@@ -132,10 +133,11 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
         self.cageDoor.wrtReparentTo(self.cage)
         if self.FOType:
             paintingModelName = PAINTING_DICT.get(self.FOType)
-            for i in range(4):
-                paintingModel = loader.loadModel('phase_5/models/cogdominium/%s' % paintingModelName)
-                loc = self.floorModel.find('**/loc_painting%d' % (i + 1))
-                paintingModel.reparentTo(loc)
+            if paintingModelName:
+                for i in range(4):
+                    paintingModel = loader.loadModel('phase_5/models/cogdominium/%s' % paintingModelName)
+                    loc = self.floorModel.find('**/loc_painting%d' % (i + 1))
+                    paintingModel.reparentTo(loc)
         self.__makeShopOwnerNpc()
 
     def _ensureFloorLoaded(self):
@@ -177,7 +179,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
 
     def setFOType(self, typeId):
         self.FOType = chr(typeId)
-        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 1 if self.FOType == 'l' else 0)
+        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 1 if self.FOType in ('l', 'm') else 0)
 
     def __uniqueName(self, name):
         DistributedCogdoInterior.id += 1
@@ -303,6 +305,9 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
         self.suits = []
         self.reserveSuits = []
         self.joiningReserves = []
+        if getattr(self, '_ownedElevIn', None) is not None:
+            self._ownedElevIn.removeNode()
+            self._ownedElevIn = None
         if self.elevatorModelIn != None:
             self.elevatorModelIn.removeNode()
         if self.elevatorModelOut != None:
@@ -480,6 +485,9 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
     def __playElevator(self, ts, name, callback):
         SuitHs = []
         SuitPositions = []
+        if getattr(self, '_ownedElevIn', None) is not None:
+            self._ownedElevIn.removeNode()
+            self._ownedElevIn = None
         if self.floorModel:
             self.floorModel.removeNode()
             self.floorModel = None
@@ -499,6 +507,9 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
                 self.barrelRoom.hide()
             SuitHs = self.Cubicle_SuitHs
             SuitPositions = self.Cubicle_SuitPositions
+        if getattr(self, '_ownedElevIn', None) is not None:
+            self._ownedElevIn.removeNode()
+            self._ownedElevIn = None
         if self.floorModel:
             self.floorModel.reparentTo(render)
             if self.isBossFloor(self.currentFloor):
@@ -516,7 +527,8 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
                 elevIn = self.floorModel.find('**/elevator-in')
                 elevOut = self.floorModel.find('**/elevator-out')
         elif self._wantBarrelRoom and self.barrelRoom.isLoaded():
-            elevIn = self.barrelRoom.dummyElevInNode
+            elevIn = render.attachNewNode('cogdo-elevator-in')
+            self._ownedElevIn = elevIn
             elevOut = self.barrelRoom.model.find(CogdoBarrelRoomConsts.BarrelRoomElevatorOutPath)
             y = elevOut.getY(render)
             elevOut = elevOut.copyTo(render)
@@ -611,6 +623,9 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
                 self.accept(self.barrelRoomIntroDoneEvent, self.barrelRoomIntroDone)
                 self.activeIntervals[trackName] = self.barrelRoomIntroTrack
                 self.barrelRoomIntroTrack.start(ts)
+                self._movie = CogdoBarrelRoomIntro()
+                self._movie.load()
+                self._movie.play(ts)
             else:
                 self._showExitElevator()
 
@@ -621,6 +636,9 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
                 self.barrelRoomIntroTrack.finish()
                 DelayDelete.cleanupDelayDeletes(self.barrelRoomIntroTrack)
                 self.barrelRoomIntroTrack = None
+            if self._movie:
+                self._movie.end()
+                self.__cleanupPenthouseIntro()
         return
 
     def __handleLocalToonLeftBarrelRoom(self):

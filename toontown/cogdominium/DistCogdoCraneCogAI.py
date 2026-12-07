@@ -9,12 +9,20 @@ class DistCogdoCraneCogAI(DistributedObjectAI):
         self._dna = dna
         self._entranceId = entranceId
         self._spawnTime = spawnTime
+        self.defeated = False
+        self.triggeredMachine = False
 
     def getGameId(self):
         return self._gameId
+
+    def getEntranceId(self):
+        return self._entranceId
 
     def getDNAString(self):
         return self._dna.makeNetString()
 
     def getSpawnInfo(self):
         return (self._entranceId, globalClockDelta.localToNetworkTime(self._spawnTime))
+
+    def d_setDefeated(self):
+        self.sendUpdate('setDefeated', [])

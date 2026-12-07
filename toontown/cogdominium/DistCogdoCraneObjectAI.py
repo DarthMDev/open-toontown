@@ -4,6 +4,7 @@ from toontown.toonbase import ToontownGlobals
 from otp.otpbase import OTPGlobals
 from direct.fsm import FSM
 from direct.task import Task
+from toontown.cogdominium import CogdoCraneGameConsts as GameConsts
 
 class DistCogdoCraneObjectAI(DistributedSmoothNodeAI.DistributedSmoothNodeAI, FSM.FSM):
     wantsWatchDrift = 1
@@ -38,7 +39,7 @@ class DistCogdoCraneObjectAI(DistributedSmoothNodeAI.DistributedSmoothNodeAI, FS
             self.demand('Free')
             p = self.getPos()
             h = self.getH()
-            self.d_setPosHpr(p[0], p[1], 0, h, 0, 0)
+            self.d_setPosHpr(p[0], p[1], GameConsts.FloorZ, h, 0, 0)
 
         return Task.done
 
@@ -76,7 +77,7 @@ class DistCogdoCraneObjectAI(DistributedSmoothNodeAI.DistributedSmoothNodeAI, FS
     def requestFree(self, x, y, z, h):
         avId = self.air.getAvatarIdFromSender()
         if avId == self.avId:
-            self.setPosHpr(x, y, 0, h, 0, 0)
+            self.setPosHpr(x, y, GameConsts.FloorZ, h, 0, 0)
             self.demand('WaitFree')
 
     def hitBoss(self, impact):
@@ -89,7 +90,7 @@ class DistCogdoCraneObjectAI(DistributedSmoothNodeAI.DistributedSmoothNodeAI, FS
     def __getCraneAndObject(self, avId):
         if self.craneGame and self.craneGame._cranes != None:
             for crane in self.craneGame._cranes:
-                if crane.avId == avId:
+                if crane and crane.avId == avId:
                     return (crane.doId, crane.objectId)
 
         return (0, 0)

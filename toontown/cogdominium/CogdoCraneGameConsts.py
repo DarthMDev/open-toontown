@@ -57,3 +57,29 @@ MoneyBagPosHprs = [[77.2 - 84,
   0]]
 for i in range(len(MoneyBagPosHprs)):
     MoneyBagPosHprs[i][2] += 6
+
+TotalBarrels = 7
+IntroDurationSeconds = 18.0
+FinishDuration = 4.0
+SceneRootPos = (35.84, -115.46, 6.46)
+StompOMaticPos = (35.84, -115.46, 6.0)
+FloorZ = 6.0
+CogEntranceDistance = 42.0
+CogMachineDistance = 7.5
+MaxBagDistanceFromCenter = 55.0
+
+
+def getCogTarget(difficulty, numPlayers):
+    return min(16, 8 + int(round(difficulty * 4)) + max(0, numPlayers - 1) * 2)
+
+
+def getCogWalkSpeed(difficulty):
+    return 7.0 + difficulty * 3.0
+
+
+def getCogSpawnPeriod(difficulty, numPlayers):
+    return max(3.0, 6.5 - difficulty * 1.5 - max(0, numPlayers - 1) * 0.5)
+
+
+def getMaxActiveCogs(difficulty, numPlayers):
+    return min(6, 3 + (1 if difficulty >= 0.5 else 0) + (1 if numPlayers >= 3 else 0))
