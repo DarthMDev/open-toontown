@@ -181,4 +181,14 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        tb = traceback.format_exc()
+        print(tb)
+        print("::error title=The checks script crashed::" + tb.replace("%", "%25").replace("
+", "%0A")[-1500:])
+        sys.exit(1)
