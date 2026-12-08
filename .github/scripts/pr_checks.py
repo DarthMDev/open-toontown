@@ -37,6 +37,11 @@ rows = []          # (check name, "ok" | "FAILED" | "notice", detail)
 failed = False
 
 
+def _esc(text):
+    """Escape text for a GitHub workflow command (a newline would end the command)."""
+    return text.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+
+
 def add(name, status, detail=""):
     global failed
     rows.append((name, status, detail))
@@ -45,8 +50,7 @@ def add(name, status, detail=""):
     print("[%s] %s %s" % (status, name, detail))
     if os.environ.get("GITHUB_ACTIONS"):          # shows on the run page and on the pull request
         level = {"FAILED": "error", "notice": "warning"}.get(status, "notice")
-        msg = (name + ": " + detail).replace("%", "%25").replace("", "").replace("
-", "%0A")
+        msg = _esc(name + ": " + detail)
         print("::%s title=%s::%s" % (level, name, msg))
 
 
@@ -189,6 +193,5 @@ if __name__ == "__main__":
         import traceback
         tb = traceback.format_exc()
         print(tb)
-        print("::error title=The checks script crashed::" + tb.replace("%", "%25").replace("
-", "%0A")[-1500:])
+        print("::error title=The checks script crashed::" + _esc(tb)[-1500:])
         sys.exit(1)
