@@ -1,0 +1,40 @@
+name: Pull request checks
+
+# Compiles the code, works out the DC hash (and flags a change), and builds the browser code pack, the same way the nightly update does.
+# Needs no secrets and no game resources, so it also runs for pull requests from forks.
+
+on:
+  pull_request:
+    branches: [anywhere]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: The web repository (it holds the pack builder)
+        uses: actions/checkout@v4
+        with:
+          repository: lPuffyy/toontown-anywhere
+          ref: main
+          path: _web
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.9"        # the version the live server runs
+
+      - name: Install what the checks need
+        run: pip install panda3d==1.10.16 pytz   # the same Panda3D as the server
+
+      - name: Run the checks
+        run: |
+          BASE=""
+          if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="origin/${{ github.base_ref }}"; fi
+          python .github/scripts/pr_checks.py --fork . --web _web/web --base "$BASE"
