@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04            # not ubuntu-latest: newer images have no Python 3.9, the version the server runs
     steps:
       - uses: actions/checkout@v4
         with:
