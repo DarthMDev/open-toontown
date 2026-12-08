@@ -6,6 +6,8 @@ name: Pull request checks
 on:
   pull_request:
     branches: [anywhere]
+  push:
+    branches: ['ci/**']              # a branch named ci/<topic> in this repository runs the checks without a pull request
   workflow_dispatch:
 
 permissions:
@@ -35,6 +37,6 @@ jobs:
 
       - name: Run the checks
         run: |
-          BASE=""
+          BASE="origin/anywhere"
           if [ "${{ github.event_name }}" = "pull_request" ]; then BASE="origin/${{ github.base_ref }}"; fi
           python .github/scripts/pr_checks.py --fork . --web _web/web --base "$BASE"
