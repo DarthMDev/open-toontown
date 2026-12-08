@@ -43,6 +43,11 @@ def add(name, status, detail=""):
     if status == "FAILED":
         failed = True
     print("[%s] %s %s" % (status, name, detail))
+    if os.environ.get("GITHUB_ACTIONS"):          # shows on the run page and on the pull request
+        level = {"FAILED": "error", "notice": "warning"}.get(status, "notice")
+        msg = (name + ": " + detail).replace("%", "%25").replace("", "").replace("
+", "%0A")
+        print("::%s title=%s::%s" % (level, name, msg))
 
 
 def run(cmd, **kw):
