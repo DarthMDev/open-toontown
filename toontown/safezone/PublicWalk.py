@@ -12,6 +12,7 @@ class PublicWalk(Walk.Walk):
         self.parentFSM = parentFSM
         self.previousFOV = None
         self.isSprinting = False
+        self.slowWalk = 0
 
     def load(self):
         Walk.Walk.load(self)
@@ -22,6 +23,7 @@ class PublicWalk(Walk.Walk):
 
     def enter(self, slowWalk = 0):
         Walk.Walk.enter(self, slowWalk)
+        self.slowWalk = slowWalk
         self.isSprinting = False
         base.localAvatar.book.showButton()
         self.accept(StickerBookHotkey, self.__handleStickerBookEntry)
@@ -55,8 +57,8 @@ class PublicWalk(Walk.Walk):
     def startSprint(self):
         if not hasattr(base, 'localAvatar') or not base.localAvatar:
             return
-        if base.localAvatar.getHp() <= 0 or self.isSprinting:
-            return
+        if base.localAvatar.getHp() <= 0 or self.isSprinting or self.slowWalk:
+            return                         # no sprinting while sad, or where the walk is meant to be slow
         self.previousFOV = base.localAvatar.fov
         base.localAvatar.controlManager.setSpeeds(
             OTPGlobals.ToonForwardSprintSpeed,
