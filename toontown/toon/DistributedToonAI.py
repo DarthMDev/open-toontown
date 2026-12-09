@@ -622,10 +622,11 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def getShtickerBook(self):
         return ''
 
-    def sendFriendDetails(self):
+    def sendFriendDetails(self, friendIds=None):
         """Tell this toon's own client who its friends are (name, look, pet, and whether they are in this district now): the
         server has no 'get friends list' request, so the friends list window is filled from this."""
-        friendIds = [pair[0] for pair in self.friendsList]
+        if friendIds is None:
+            friendIds = list(dict.fromkeys(pair[0] for pair in self.friendsList))
         if not friendIds:
             self.sendUpdate('setFriendDetails', [[]])
             return

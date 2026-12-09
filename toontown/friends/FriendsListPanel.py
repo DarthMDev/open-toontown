@@ -667,20 +667,24 @@ class FriendsListPanel(DirectFrame, StateData.StateData):
 
     def __friendOnline(self, doId, commonChatFlags, whitelistChatFlags):
         if self.panelType == FLPOnline:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
 
     def __friendOffline(self, doId):
         if self.panelType == FLPOnline:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
 
     def __friendPlayers(self, doId):
         if self.panelType == FLPPlayers:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
 
     def __friendsListChanged(self, arg1 = None, arg2 = None):
         if self.panelType != FLPEnemies:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
 
     def __ignoreListChanged(self):
         if self.panelType == FLPEnemies:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
+
+    def __refreshCurrentList(self):
+        self.listScrollIndex[self.panelType] = self.scrollList.index
+        self.__updateScrollList()

@@ -7,11 +7,14 @@ CONSIDERING_OK = 1
 CONSIDERING_NOT_AVAILABLE = 0
 CONSIDERING_ALREADY_FRIENDS = 2
 CONSIDERING_SELF = 3
+CONSIDERING_INVITEE_FULL = 13
+CONSIDERING_INVITER_FULL = 14
 # what the invitee answers (FriendInvitee) and what the inviter is told in the end (FriendInviter.__friendResponse)
 RESPONSE_NO = 0
 RESPONSE_YES = 1
 RESPONSE_RETRACTED = 2          # the invitee closed the window without answering
 RESPONSE_TOO_MANY = 3           # the invitee's friends list is full
+RESPONSE_INVITER_FULL = 4
 
 
 class FriendManagerAI(DistributedObjectAI):
@@ -22,7 +25,7 @@ class FriendManagerAI(DistributedObjectAI):
     def __init__(self, air):
         DistributedObjectAI.__init__(self, air)
         self.nextContext = 1
-        self.invites = {}               # context -> {'inviter': avId, 'invitee': avId, 'asked': 0 or 1}
+        self.invites = {}               # context -> {'inviter': avId, 'invitee': avId}
 
     def delete(self):
         self.invites = {}
@@ -54,11 +57,15 @@ class FriendManagerAI(DistributedObjectAI):
                 del self.invites[context]
 
     def __makeFriends(self, a, b):
+        # Both authoritative lists change in the same district callback, before
+        # sending any updates. Keep the flags on any existing one-sided entry.
         for toon, other in ((a, b), (b, a)):
-            toon.extendFriendsList(other.getDoId(), 0)
+            if not self.__isFriend(toon, other.getDoId()):
+                toon.extendFriendsList(other.getDoId(), 0)
+        for toon, other in ((a, b), (b, a)):
             toon.d_setFriendsList(toon.getFriendsList())
             if hasattr(toon, 'sendFriendDetails'):
-                toon.sendFriendDetails()
+                toon.sendFriendDetails([other.getDoId()])
         try:
             self.air.toonPresence.sendUpdate('friendshipMade', [a.getDoId(), b.getDoId()])
         except Exception:
@@ -85,13 +92,17 @@ class FriendManagerAI(DistributedObjectAI):
             self.sendUpdateToAvatarId(inviterId, 'friendConsidering', [CONSIDERING_NOT_AVAILABLE, 0])
         elif self.__isFriend(inviter, inviteeId):
             self.sendUpdateToAvatarId(inviterId, 'friendConsidering', [CONSIDERING_ALREADY_FRIENDS, 0])
+        elif len(inviter.getFriendsList()) >= OTPGlobals.MaxFriends:
+            self.sendUpdateToAvatarId(inviterId, 'friendConsidering', [CONSIDERING_INVITER_FULL, 0])
+        elif not self.__isFriend(invitee, inviterId) and len(invitee.getFriendsList()) >= OTPGlobals.MaxFriends:
+            self.sendUpdateToAvatarId(inviterId, 'friendConsidering', [CONSIDERING_INVITEE_FULL, 0])
         elif self.__invitationFor(inviteeId) is not None:
             # someone else is already asking this toon
             self.sendUpdateToAvatarId(inviterId, 'friendConsidering', [CONSIDERING_NOT_AVAILABLE, 0])
         else:
             context = self.nextContext
             self.nextContext += 1
-            self.invites[context] = {'inviter': inviterId, 'invitee': inviteeId, 'asked': 0}
+            self.invites[context] = {'inviter': inviterId, 'invitee': inviteeId}
             self.sendUpdateToAvatarId(inviteeId, 'inviteeFriendQuery',
                                       [inviterId, inviter.getName(), inviter.dna.makeNetString(), context])
             self.notify.debug('friendQuery: %s asks %s (context %s)' % (inviterId, inviteeId, context))
@@ -101,7 +112,7 @@ class FriendManagerAI(DistributedObjectAI):
         invite = self.invites.get(context)
         if invite is None or invite['inviter'] != sender:
             return
-        # the invitee's window is closed; it answers with inviteeAcknowledgeCancel, which clears the invitation
+        self.__forget(context)
         self.sendUpdateToAvatarId(invite['invitee'], 'inviteeCancelFriendQuery', [context])
 
     # ---- from the invitee
@@ -110,7 +121,6 @@ class FriendManagerAI(DistributedObjectAI):
         invite = self.invites.get(context)
         if invite is None or invite['invitee'] != sender:
             return
-        invite['asked'] = 1
         self.sendUpdateToAvatarId(invite['inviter'], 'friendConsidering', [yesNo, context])
         if yesNo != CONSIDERING_OK:
             self.__forget(context)
@@ -124,10 +134,16 @@ class FriendManagerAI(DistributedObjectAI):
         inviter = self.__toon(invite['inviter'])
         invitee = self.__toon(sender)
         if yesNoMaybe == RESPONSE_YES and inviter is not None and invitee is not None:
-            if len(invitee.getFriendsList()) >= OTPGlobals.MaxFriends:
+            # An earlier acceptance may have filled either list, or completed
+            # the same friendship through an invitation in the other direction.
+            inviterHasFriend = self.__isFriend(inviter, sender)
+            inviteeHasFriend = self.__isFriend(invitee, invite['inviter'])
+            if inviterHasFriend and inviteeHasFriend:
+                answer = RESPONSE_YES
+            elif not inviteeHasFriend and len(invitee.getFriendsList()) >= OTPGlobals.MaxFriends:
                 answer = RESPONSE_TOO_MANY
-            elif len(inviter.getFriendsList()) >= OTPGlobals.MaxFriends:
-                answer = RESPONSE_NO
+            elif not inviterHasFriend and len(inviter.getFriendsList()) >= OTPGlobals.MaxFriends:
+                answer = RESPONSE_INVITER_FULL
             else:
                 self.__makeFriends(inviter, invitee)
                 answer = RESPONSE_YES
