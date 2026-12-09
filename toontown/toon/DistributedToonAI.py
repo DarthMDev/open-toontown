@@ -2,6 +2,7 @@ import json
 import os
 import traceback
 from otp.ai.AIBaseGlobal import *
+from otp.distributed.OtpDoGlobals import OTP_DO_ID_ASTRON_LOGIN_MANAGER
 from panda3d.core import *
 from otp.otpbase import OTPGlobals
 from direct.directnotify import DirectNotifyGlobal
@@ -234,6 +235,16 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             if self.WantOldGMNameBan:
                 self._checkOldGMName()
             messenger.send('avatarEntered', [self])
+            almDclass = self.air.dclassesByName.get('AstronLoginManager')
+            if almDclass is not None:
+                dg = almDclass.aiFormatUpdate(
+                    'setAvatarDistrict',
+                    OTP_DO_ID_ASTRON_LOGIN_MANAGER,
+                    OTP_DO_ID_ASTRON_LOGIN_MANAGER,
+                    self.air.ourChannel,
+                    [self.doId, self.air.districtId],
+                )
+                self.air.send(dg)
             if os.path.exists('/ot/data/cog_takeover_messages.json'):
                 taskMgr.doMethodLater(8.0, self.__showTakeoverResult, self.uniqueName('takeoverResult'))
             if __astron__:

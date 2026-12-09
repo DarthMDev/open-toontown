@@ -715,6 +715,7 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         DistributedBossCog.DistributedBossCog.enterBattleOne(self)
         self.reparentTo(render)
         self.setPosHpr(*ToontownGlobals.SellbotBossBattleOnePosHpr)
+        self.loop('Ff_neutral')
         self.clearChat()
         self.cagedToon.clearChat()
         self.rampA.request('retract')
@@ -811,6 +812,7 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         localAvatar.inventory.setBattleCreditMultiplier(mult)
         self.reparentTo(render)
         self.setPosHpr(*ToontownGlobals.SellbotBossBattleTwoPosHpr)
+        self.loop('Ff_neutral')
         self.clearChat()
         self.cagedToon.clearChat()
         self.rampA.request('retract')
@@ -840,9 +842,14 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         self.clearChat()
         self.cagedToon.clearChat()
         self.reparentTo(render)
-        self.rampA.request('retract')
-        self.rampB.request('retract')
-        self.rampC.request('extend')
+        if self.rampC.getCurrentState().getName() == 'off':
+            self.rampA.request('retracted')
+            self.rampB.request('retracted')
+            self.rampC.request('extended')
+        else:
+            self.rampA.request('retract')
+            self.rampB.request('retract')
+            self.rampC.request('extend')
         self.setCageIndex(4)
         camera.reparentTo(render)
         camera.setPosHpr(self.cage, 0, -17, 3.3, 0, 0, 0)
@@ -871,9 +878,14 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         self.clearChat()
         self.cagedToon.clearChat()
         self.reparentTo(render)
-        self.rampA.request('retract')
-        self.rampB.request('retract')
-        self.rampC.request('extend')
+        if self.rampC.getCurrentState().getName() == 'off':
+            self.rampA.request('retracted')
+            self.rampB.request('retracted')
+            self.rampC.request('extended')
+        else:
+            self.rampA.request('retract')
+            self.rampB.request('retract')
+            self.rampC.request('extend')
         self.setCageIndex(4)
         self.happy = 0
         self.raised = 1
@@ -894,6 +906,11 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         self.resetMaxDamage()
         self.bossDamageToMovie = self.bossDamageMovie.getDuration() / self.bossMaxDamage
         self.bossDamageMovie.setT(self.bossDamage * self.bossDamageToMovie)
+        if self.rays and self.cqueue:
+            trav = CollisionTraverser('sellbotBossSnapToFloor')
+            trav.addCollider(self.rays, self.cqueue)
+            trav.traverse(render)
+            self.rollBoss(0, self.getPos(), Vec3(0, 0, 0))
         base.playMusic(self.battleThreeMusic, looping=1, volume=0.9)
 
     def __doneBattleThree(self):

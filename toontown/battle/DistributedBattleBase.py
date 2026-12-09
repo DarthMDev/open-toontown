@@ -1360,6 +1360,10 @@ class DistributedBattleBase(DistributedNode, BattleBase):
 
     def enterHasLocalToon(self):
         self.notify.debug('enterHasLocalToon()')
+        if base.localAvatar.getParent() != render:
+            base.localAvatar.b_setParent(ToontownGlobals.SPRender)
+        base.localAvatar.unstash()
+        base.localAvatar.show()
         if not self.bossBattle and base.localAvatar is not None:
             self.battleChat = BattleChat(self)
             base.localAvatar._battleChat = self.battleChat

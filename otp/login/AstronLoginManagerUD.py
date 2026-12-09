@@ -711,6 +711,9 @@ class AcknowledgeNameOperation(AvatarOperation):
         AvatarOperation.__init__(self, loginManager, sender)
         self.setCallback(self.__handleGetTargetAvatar)
         self.avId = None
+        self._verifiedActive = False
+        self._verifyingActive = False
+        self._verifyTaskName = None
 
     def start(self, avId):
         self.avId = avId
@@ -889,6 +892,9 @@ class LoadAvatarOperation(AvatarOperation):
         AvatarOperation.__init__(self, loginManager, sender)
         self.setCallback(self.__handleGetTargetAvatar)
         self.avId = None
+        self._verifiedActive = False
+        self._verifyingActive = False
+        self._verifyTaskName = None
 
     def start(self, avId):
         self.avId = avId
@@ -906,7 +912,52 @@ class LoadAvatarOperation(AvatarOperation):
             return
 
         self.avatar = fields
+        if (self.avId in self.loginManager.disconnectedAvatars
+                or self.avId in self.loginManager.avatarSessionTokens):
+            self.__verifyActiveAvatar()
+        else:
+            self._verifiedActive = False
+            self.__handleSetAvatar()
+
+    def __verifyActiveAvatar(self):
+        self._verifiedActive = False
+        self._verifyingActive = True
+        self._verifyTaskName = 'verify-active-av-%d-%d' % (self.sender, self.avId)
+        self.loginManager.air.getActivated(self.avId, self.__handleVerifyActive)
+        taskMgr.doMethodLater(0.5, self.__handleVerifyActiveTimeout, self._verifyTaskName)
+
+    def __stopVerifyActiveAvatar(self):
+        self._verifyingActive = False
+        if self._verifyTaskName:
+            taskMgr.remove(self._verifyTaskName)
+            self._verifyTaskName = None
+
+    def __handleVerifyActive(self, doId, activated):
+        if not self._verifyingActive:
+            return
+        self.__stopVerifyActiveAvatar()
+        if activated:
+            self._verifiedActive = True
+            self.__handleSetAvatar()
+        else:
+            self.loginManager.notify.warning('Avatar %s was marked active/ghosted but is not activated on DBSS; clearing stale state.' % self.avId)
+            self.loginManager.cancelGhostedAvatar(self.avId)
+            self.loginManager.avatarSessionTokens.pop(self.avId, None)
+            self.loginManager.avId2districtId.pop(self.avId, None)
+            self._verifiedActive = False
+            self.__handleSetAvatar()
+
+    def __handleVerifyActiveTimeout(self, task):
+        if not self._verifyingActive:
+            return task.done
+        self.__stopVerifyActiveAvatar()
+        self.loginManager.notify.warning('Avatar %s was marked active/ghosted but is absent from StateServer RAM; clearing stale state.' % self.avId)
+        self.loginManager.cancelGhostedAvatar(self.avId)
+        self.loginManager.avatarSessionTokens.pop(self.avId, None)
+        self.loginManager.avId2districtId.pop(self.avId, None)
+        self._verifiedActive = False
         self.__handleSetAvatar()
+        return task.done
 
     def __handleSetAvatar(self):
         # Get the client channel.
@@ -917,11 +968,11 @@ class LoadAvatarOperation(AvatarOperation):
         if ghostedAvId and ghostedAvId != self.avId:
             self.loginManager.finalizeGhostedAvatar(ghostedAvId, graceTimedOut=False)
 
-        isReconnecting = self.avId in self.loginManager.disconnectedAvatars
+        isReconnecting = self._verifiedActive and (self.avId in self.loginManager.disconnectedAvatars)
         if isReconnecting:
             self.loginManager.cancelGhostedAvatar(self.avId)
 
-        alreadyActive = isReconnecting or (self.avId in self.loginManager.avatarSessionTokens)
+        alreadyActive = self._verifiedActive
 
         # We will first assign a POST_REMOVE that will notify us if the
         # client disconnects unexpectedly so we can start the grace period.
@@ -986,6 +1037,7 @@ class UnloadAvatarOperation(GameOperation):
     def __handleUnloadAvatar(self):
         self.loginManager.avatarSessionTokens.pop(self.avId, None)
         self.loginManager.avatarAccounts.pop(self.avId, None)
+        self.loginManager.avId2districtId.pop(self.avId, None)
         channel = self.loginManager.GetAccountConnectionChannel(self.sender)
 
         datagram = PyDatagram()
@@ -1024,6 +1076,7 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
         self.cleanDisconnectAccounts = set()
         self.avatarSessionTokens = {}
         self.avatarAccounts = {}
+        self.avId2districtId = {}
         self._nextSessionToken = 0
         self.gracePeriod = simbase.config.GetFloat('disconnect-grace-period', 900.0)
         self.orphanSweepInterval = simbase.config.GetFloat('avatar-orphan-sweep-interval', 60.0)
@@ -1048,7 +1101,7 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
             taskMgr.remove('orphan-probe-timeout-%d' % avId)
         DistributedObjectGlobalUD.delete(self)
 
-    def closeConnection(self, connectionId, reason='', forOperations=False, isAccount=False):
+    def closeConnection(self, connectionId, reason='', forOperations=False, isAccount=False, code=122):
         if forOperations:
             if isAccount:
                 # Closes the account for duplicate operations.
@@ -1070,7 +1123,7 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
             datagram.addServerHeader(self.GetAccountConnectionChannel(connectionId), self.air.ourChannel, CLIENTAGENT_EJECT)
         else:
             datagram.addServerHeader(connectionId, self.air.ourChannel, CLIENTAGENT_EJECT)
-        datagram.addUint32(122)
+        datagram.addUint32(code)
         if forOperations and not reason:
             datagram.addString('An operation is already running: %s' % operation.__class__.__name__)
         else:
@@ -1199,9 +1252,40 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
         self.avatarSessionTokens[avId] = self._nextSessionToken
         return self._nextSessionToken
 
+    def setAvatarDistrict(self, avId, districtId):
+        self.avId2districtId[avId] = districtId
+
+    def handleDistrictDown(self, districtId):
+        self.notify.warning('District %s went down; cleaning up active avatars and disconnecting clients.' % districtId)
+        affectedAvIds = [
+            avId for avId in (
+                set(self.avId2districtId.keys())
+                | set(self.avatarSessionTokens.keys())
+                | set(self.disconnectedAvatars.keys())
+            )
+            if self.avId2districtId.get(avId) in (districtId, None)
+        ]
+        for avId in affectedAvIds:
+            self.cancelGhostedAvatar(avId)
+            self.avatarSessionTokens.pop(avId, None)
+            self.avId2districtId.pop(avId, None)
+            taskMgr.remove('orphan-probe-timeout-%d' % avId)
+            accountId = self.avatarAccounts.pop(avId, None)
+            if accountId:
+                channel = self.GetAccountConnectionChannel(accountId)
+            else:
+                channel = self.air.ourChannel
+            cleanupDatagram = PyDatagram()
+            cleanupDatagram.addServerHeader(avId, channel, STATESERVER_OBJECT_DELETE_RAM)
+            cleanupDatagram.addUint32(avId)
+            self.air.send(cleanupDatagram)
+            if accountId:
+                self.closeConnection(accountId, reason='The district you were playing on has been reset.', isAccount=True, code=153)
+
     def unloadAvatarFromServer(self, accountId, avId, graceTimedOut=False):
         self.avatarSessionTokens.pop(avId, None)
         self.avatarAccounts.pop(avId, None)
+        self.avId2districtId.pop(avId, None)
         taskMgr.remove('orphan-probe-timeout-%d' % avId)
         if graceTimedOut:
             self.sendAvatarGraceTimedOut(avId)

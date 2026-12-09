@@ -118,6 +118,17 @@ class ToontownAIRepository(ToontownInternalRepository):
         self.district.setName(self.districtName)
         self.district.generateWithRequiredAndId(self.districtId, self.getGameDoId(), OTP_ZONE_ID_DISTRICTS)
 
+        # Notify AstronLoginManagerUD if this district AI disconnects/crashes.
+        almDclass = self.dclassesByName['AstronLoginManager']
+        districtDownDg = almDclass.aiFormatUpdate(
+            'handleDistrictDown',
+            OTP_DO_ID_ASTRON_LOGIN_MANAGER,
+            OTP_DO_ID_ASTRON_LOGIN_MANAGER,
+            self.ourChannel,
+            [self.districtId],
+        )
+        self.addPostRemove(districtDownDg)
+
         # Claim ownership of that district...
         self.notify.info('Declaring ownership...')
         self.district.setAI(self.ourChannel)
