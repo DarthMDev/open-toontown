@@ -1,7 +1,7 @@
 name: Discord commit feed
 on:
   push:
-    branches: [anywhere]
+    branches: [anywhere, remaster]
 permissions:
   contents: read
   pull-requests: read
