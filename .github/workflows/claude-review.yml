@@ -24,7 +24,7 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: claude-review-${{ github.event.pull_request.number || inputs.pr }}
+  group: claude-review-${{ github.event.pull_request.number || github.event.inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -51,5 +51,5 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number || inputs.pr }}
+          PR: ${{ github.event.pull_request.number || github.event.inputs.pr }}
         run: python3 .github/scripts/claude_review.py
