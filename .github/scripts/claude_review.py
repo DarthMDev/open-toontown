@@ -44,7 +44,7 @@ user = ("Repository: %s\nPull request #%s by %s\nTitle: %s\n\n<description>\n%s\
 if cut:
     user += "\nThe diff was cut at %d characters; say that the review covers only the first part.\n" % MAX_DIFF
 
-body = json.dumps({"model": MODEL, "max_tokens": 3000, "system": system, "messages": [{"role": "user", "content": user}]}).encode()
+body = json.dumps({"model": MODEL, "max_tokens": 8000, "system": system, "messages": [{"role": "user", "content": user}]}).encode()
 req = urllib.request.Request("https://api.anthropic.com/v1/messages", data=body, method="POST", headers={
     "x-api-key": os.environ["ANTHROPIC_API_KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"})
 try:
@@ -56,6 +56,10 @@ text = "".join(b.get("text", "") for b in out.get("content", []) if b.get("type"
 if not text:
     fail("the API returned no text")
 use = out.get("usage", {})
+if out.get("stop_reason") == "max_tokens":
+    text += "
+
+> **Note:** this review hit the output limit and is cut off. Re-run it, or review the remaining files by hand."
 text += "\n\n<sub>%s, %s in / %s out tokens. Read-only: nothing was run.</sub>" % (MODEL, use.get("input_tokens"), use.get("output_tokens"))
 gh("/issues/%s/comments" % PR, data=json.dumps({"body": text}).encode())
 print("posted a review on #%s (%s in / %s out tokens)" % (PR, use.get("input_tokens"), use.get("output_tokens")))
