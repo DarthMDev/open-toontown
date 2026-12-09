@@ -199,7 +199,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         return self.shopOwnerNpcId
 
     def getSOSNpcId(self):
-        return self.SOSCard
+        return self.SOSCard or 0          # a required field cannot be None (chooseSOSCard gives None for a difficulty outside 0-5)
 
     def getFOType(self):
         return ord(self.bldg.track)
@@ -605,7 +605,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
 
     def exitGame(self):
         self.sendUpdate('setSOSNpcId', [
-            self.SOSCard])
+            self.SOSCard or 0])
         self.sendUpdate('setFOType', [
             ord(self.bldg.track)])
 

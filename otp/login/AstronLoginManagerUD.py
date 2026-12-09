@@ -924,7 +924,7 @@ class LoadAvatarOperation(AvatarOperation):
         self._verifyingActive = True
         self._verifyTaskName = 'verify-active-av-%d-%d' % (self.sender, self.avId)
         self.loginManager.air.getActivated(self.avId, self.__handleVerifyActive)
-        taskMgr.doMethodLater(0.5, self.__handleVerifyActiveTimeout, self._verifyTaskName)
+        taskMgr.doMethodLater(3.0, self.__handleVerifyActiveTimeout, self._verifyTaskName)    # a slow StateServer reply must not look like a stale avatar
 
     def __stopVerifyActiveAvatar(self):
         self._verifyingActive = False
@@ -1263,7 +1263,7 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
                 | set(self.avatarSessionTokens.keys())
                 | set(self.disconnectedAvatars.keys())
             )
-            if self.avId2districtId.get(avId) in (districtId, None)
+            if self.avId2districtId.get(avId) == districtId
         ]
         for avId in affectedAvIds:
             self.cancelGhostedAvatar(avId)
