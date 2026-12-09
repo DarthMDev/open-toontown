@@ -21,6 +21,7 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
         DistributedObjectGlobalUD.__init__(self, air)
         self.online = {}                    # avId -> set of that toon's friends' avIds (kept a moment after it leaves, see LEFT_GRACE)
         self.district = {}                  # avId -> name of the district the toon is in: the toons playing right now
+        self.typedWhispersEnabled = simbase.config.GetBool('want-typed-private-whispers', False)
         self.detailsAsked = {}              # avId of a client -> when it last asked for a toon's details
         taskMgr.doMethodLater(self.STATUS_EVERY, self.__writeStatus, 'toonPresenceStatus')
         self.initGroups()                   # the group tracker (ToonGroupsUD.py)
@@ -114,15 +115,24 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
     def relayWhisper(self, toAvId, kind, value, text):
         fromAvId = self.air.getAvatarIdFromSender()
         if kind == 0:
-            # typed text goes to any toon that is playing (the receiving toon decides whether it takes whispers from strangers),
-            # but only after the chat filter has seen it
-            if not fromAvId or fromAvId not in self.district or toAvId not in self.district:
+            if not self.typedWhispersEnabled or fromAvId == toAvId:
+                return
+            # Friendship comes from the districts. Check both directions so one
+            # stale list cannot authorize delivery after a friendship is removed.
+            if not (self.__friends(fromAvId, toAvId) and self.__friends(toAvId, fromAvId)):
+                return
+            login = self.air.astronLoginManager
+            # District presence can outlive a disconnected or unloaded Toon.
+            # Login owns the authenticated avatar sessions and puppet channels.
+            if (login.avatarAccounts.get(fromAvId) != self.air.getAccountIdFromSender()
+                    or fromAvId not in login.avatarSessionTokens or toAvId not in login.avatarSessionTokens
+                    or fromAvId in login.disconnectedAvatars or toAvId in login.disconnectedAvatars):
                 return
             allowed, clean, seconds = POLICY.check(fromAvId, text, 'whisper', toAvId)
             if allowed:
-                self.sendUpdateToAvatarId(toAvId, 'whisperFrom', [fromAvId, 0, value, clean])
+                self.sendUpdateToAvatarId(toAvId, 'whisperFrom', [fromAvId, 0, 0, clean])
             elif getattr(self.air, 'chatAgent', None) is not None:
-                self.air.chatAgent.notifyBlocked(fromAvId, seconds)
+                self.air.chatAgent.notifyWhisperBlocked(fromAvId, seconds)
         elif kind in (1, 2, 3) and self.__friends(fromAvId, toAvId):
             self.sendUpdateToAvatarId(toAvId, 'whisperFrom', [fromAvId, kind, value, text[:256]])
 

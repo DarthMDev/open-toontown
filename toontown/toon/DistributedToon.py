@@ -533,9 +533,8 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         return base.cr.isFriend(avId) or base.cr.playerFriendsManager.isAvatarOwnerPlayerFriend(avId)
 
     def setTalkWhisper(self, fromAV, fromAC, avatarName, chat, mods, flags):
-        if not localAvatar.acceptingNonFriendWhispers:
-            if not self.isAvFriend(fromAV):
-                return
+        if self is not getattr(base, 'localAvatar', None) or not base.cr.isAvatarFriend(fromAV):
+            return
         if base.cr.avatarFriendsManager.checkIgnored(fromAV):
             self.d_setWhisperIgnored(fromAV)
             return
@@ -544,12 +543,13 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             return
         if base.config.GetBool('ignore-whispers', 0):
             return
-        if base.localAvatar.sleepFlag == 1:
-            if not base.cr.identifyAvatar(fromAV) == base.localAvatar:
-                self.sendUpdate('setSleepAutoReply', [base.localAvatar.doId], fromAV)
-        newText, scrubbed = self.scrubTalk(chat, mods)
-        self.displayTalkWhisper(fromAV, avatarName, chat, mods)
-        base.talkAssistant.receiveWhisperTalk(fromAV, avatarName, fromAC, None, self.doId, self.getName(), newText)
+        sender = base.cr.identifyAvatar(fromAV)
+        if not self._isValidWhisperSource(sender):
+            return
+        avatarName = sender.getName()
+        newText, scrubbed = sender.scrubTalk(chat, mods)
+        self.displayTalkWhisper(fromAV, avatarName, newText)
+        base.talkAssistant.receiveWhisperTalk(fromAV, avatarName, fromAC, None, self.doId, self.getName(), newText, scrubbed)
         return
 
     def setSleepAutoReply(self, fromId):

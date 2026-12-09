@@ -13,6 +13,7 @@ from otp.chat import BadWords
 from otp.chat.TalkGlobals import *
 from otp.chat.ChatGlobals import *
 from panda3d.otp import CFSpeech, CFTimeout, CFThought
+from toontown.chat.ChatFilter import MAX_LENGTH
 ERROR_BAD_WORD = 'That word is not allowed.'
 ThoughtPrefix = '.'
 
@@ -298,27 +299,12 @@ class TalkAssistant(DirectObject.DirectObject):
         return True
 
     def checkWhisperTypedChatAvatar(self, avatarId):
-        remoteAvatar = base.cr.doId2do.get(avatarId)
-        if remoteAvatar:
-            if remoteAvatar.isUnderstandable():
-                return True
-        if base.localAvatar.commonChatFlags & OTPGlobals.SuperChat:
-            return True
-        remoteAvatarOrHandleOrInfo = base.cr.identifyAvatar(avatarId)
-        if remoteAvatarOrHandleOrInfo and hasattr(remoteAvatarOrHandleOrInfo, 'isUnderstandable'):
-            if remoteAvatarOrHandleOrInfo.isUnderstandable():
-                return True
-        info = base.cr.playerFriendsManager.findPlayerInfoFromAvId(avatarId)
-        if info:
-            if info.understandableYesNo:
-                return True
-        info = base.cr.avatarFriendsManager.getFriendInfo(avatarId)
-        if info:
-            if info.understandableYesNo:
-                return True
-        if base.cr.getFriendFlags(avatarId) & OTPGlobals.FriendChat:
-            return True
-        return False
+        return (bool(avatarId) and getattr(base.cr, 'typedWhispersEnabled', False)
+                and self.checkAnyTypedChat()
+                and base.cr.isAvatarFriend(avatarId)
+                and (avatarId in base.cr.doId2do or base.cr.isFriendOnline(avatarId))
+                and not base.cr.avatarFriendsManager.checkIgnored(avatarId)
+                and avatarId not in base.localAvatar.ignoreList)
 
     def checkWhisperSpeedChatAvatar(self, avatarId):
         return True
@@ -387,11 +373,6 @@ class TalkAssistant(DirectObject.DirectObject):
 
     def receiveWhisperTalk(self, avatarId, avatarName, accountId, accountName, toId, toName, message, scrubbed = 0):
         error = None
-        print('receiveWhisperTalk %s %s %s %s %s' % (avatarId,
-         avatarName,
-         accountId,
-         accountName,
-         message))
         if not avatarName and avatarId:
             avatarName = self.findAvatarName(avatarId)
         if not accountName and accountId:
@@ -664,13 +645,12 @@ class TalkAssistant(DirectObject.DirectObject):
         return error
 
     def sendWhisperTalk(self, message, receiverAvId):
-        error = None
-        message = self.whitelistText(self.plainText(message))
-        # every typed whisper goes through the server, which filters it (see ToonPresenceUD.relayWhisper)
-        receiver = base.cr.identifyAvatar(receiverAvId)
-        if receiver:
+        if self.checkWhisperTypedChatAvatar(receiverAvId):
+            # every typed whisper goes through the server, which filters it again (see ToonPresenceUD.relayWhisper)
+            message = self.whitelistText(self.plainText(message))[:MAX_LENGTH]
+            if not message.strip():
+                return
             base.cr.toonPresence.up_whisper(receiverAvId, 0, 0, message)
-        return error
 
     def sendAccountTalk(self, message, receiverAccount):
         error = None

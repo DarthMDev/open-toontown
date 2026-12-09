@@ -665,6 +665,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         if len(newList) != len(self.friendsList):
             self.friendsList = newList
             self.d_setFriendsList(newList)
+            self.notifyFriendsOnline(1)
 
     def notifyFriendsOnline(self, online):
         """Tell the UberDOG this toon arrived or left: it tells the toon's friends in every district, and keeps Go To working."""

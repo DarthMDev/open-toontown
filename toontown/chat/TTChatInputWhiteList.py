@@ -106,7 +106,7 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
             ChatInputWhiteListFrame.sendChat(self, self.chatEntry.get())
 
     def sendChatByData(self, text):
-        if self.trueFriendChat:
+        if self.trueFriendChat and not self.receiverId:
             for friendId, flags in base.localAvatar.friendsList:
                 if flags & ToontownGlobals.FriendChat:
                     self.sendWhisperByFriend(friendId, text)
@@ -177,10 +177,11 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
     def applyFilter(self, keyArgs, strict = False):
         text = self.chatEntry.get(plain=True)
         prefixes = []
-        if base.cr.magicWordManager and base.cr.wantMagicWords:
-            prefixes.append(base.cr.magicWordManager.chatPrefix)
-        if config.GetBool('exec-chat', 0):
-            prefixes.append('>')
+        if self.getCurrentOrNextState() not in ('AvatarWhisper', 'PlayerWhisper'):
+            if base.cr.magicWordManager and base.cr.wantMagicWords:
+                prefixes.append(base.cr.magicWordManager.chatPrefix)
+            if config.GetBool('exec-chat', 0):
+                prefixes.append('>')
         if len(text) > 0 and text[0] in prefixes:
             self.okayToSubmit = True
         else:

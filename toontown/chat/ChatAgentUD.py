@@ -2,7 +2,7 @@ import traceback
 
 from direct.directnotify import DirectNotifyGlobal
 from direct.distributed.DistributedObjectGlobalUD import DistributedObjectGlobalUD
-from toontown.chat.ChatFilter import POLICY
+from toontown.chat.ChatFilter import POLICY, blockedMessage
 
 
 class ChatAgentUD(DistributedObjectGlobalUD):
@@ -27,3 +27,11 @@ class ChatAgentUD(DistributedObjectGlobalUD):
 
     def notifyBlocked(self, avId, seconds):
         self.sendUpdateToAvatarId(avId, 'chatBlocked', [min(seconds, 65535)])
+
+    def notifyWhisperBlocked(self, avId, seconds):
+        # Public chat's chatBlocked also accounts for a pending public echo.
+        # Whispers have no public echo; notify only the sending Toon's owner.
+        dclass = self.air.dclassesByName['DistributedToonUD']
+        channel = self.GetPuppetConnectionChannel(avId)
+        self.air.send(dclass.aiFormatUpdate('setSystemMessage', avId, channel, self.air.ourChannel,
+                                            [0, blockedMessage(seconds)]))

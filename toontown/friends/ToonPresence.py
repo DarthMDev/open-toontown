@@ -174,7 +174,8 @@ class ToonPresence(DistributedObjectGlobal):
             return
         la = base.localAvatar
         if kind == 0:
-            la.setTalkWhisper(fromId, 0, '', text, [], 0)
+            if getattr(self.cr, 'typedWhispersEnabled', False):
+                la.setTalkWhisper(fromId, 0, '', text, [], 0)
         elif kind == 1:
             la.setWhisperSCFrom(fromId, value)
         elif kind == 2:

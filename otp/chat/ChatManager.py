@@ -174,7 +174,7 @@ class ChatManager(DirectObject.DirectObject):
         self.announceChat()
 
     def sendWhisperString(self, message, whisperAvatarId):
-        pass
+        base.talkAssistant.sendWhisperTalk(message, whisperAvatarId)
 
     def sendSCChatMessage(self, msgIndex):
         base.talkAssistant.sendOpenSpeedChat(1, msgIndex)
@@ -279,13 +279,7 @@ class ChatManager(DirectObject.DirectObject):
         if hasManager:
             if base.cr.playerFriendsManager.askAvatarOnline(avatarId):
                 online = 1
-        avatarUnderstandable = 0
         playerUnderstandable = 0
-        av = None
-        if avatarId:
-            av = self.cr.identifyAvatar(avatarId)
-        if av != None:
-            avatarUnderstandable = av.isUnderstandable()
         if playerId:
             if playerId in base.cr.playerFriendsManager.playerId2Info:
                 playerInfo = base.cr.playerFriendsManager.playerId2Info.get(playerId)
@@ -298,8 +292,10 @@ class ChatManager(DirectObject.DirectObject):
             chatName = avatarName
         else:
             chatName = playerName
-        normalButtonObscured, scButtonObscured = self.isObscured()
-        if (avatarUnderstandable or playerUnderstandable) and online and not normalButtonObscured:
+        canType = (base.talkAssistant.checkWhisperTypedChatAvatar(avatarId)
+                   if chatToToon else playerUnderstandable)
+        normalButtonObscured, _ = self.isObscured()
+        if canType and online and not normalButtonObscured:
             self.whisperButton['state'] = 'normal'
             self.enablewhisperButton()
         else:
@@ -313,18 +309,15 @@ class ChatManager(DirectObject.DirectObject):
             self.changeFrameText(OTPLocalizer.ChatManagerWhisperOffline % chatName)
         self.whisperFrame.show()
         self.refreshWhisperFrame()
-        if avatarUnderstandable or playerUnderstandable:
+        if canType and online and not normalButtonObscured:
             if playerId and not chatToToon:
                 if self.wantBackgroundFocus:
                     self.chatInputNormal.chatEntry['backgroundFocus'] = 1
                 self.acceptOnce('enterNormalChat', self.fsm.request, ['whisperChatPlayer', [avatarName, playerId]])
-            elif online and chatToToon:
+            elif chatToToon:
                 if self.wantBackgroundFocus:
                     self.chatInputNormal.chatEntry['backgroundFocus'] = 1
                 self.acceptOnce('enterNormalChat', self.fsm.request, ['whisperChat', [avatarName, avatarId]])
-        if ConfigVariableBool('force-typed-whisper-enabled', 0).value:
-            self.whisperButton['state'] = 'normal'
-            self.enablewhisperButton()
         return
 
     def disablewhisperButton(self):
@@ -365,6 +358,8 @@ class ChatManager(DirectObject.DirectObject):
         self.chatInputSpeedChat.hide()
 
     def enterWhisperChat(self, avatarName, avatarId):
+        if self.isObscured()[0] or not base.talkAssistant.checkWhisperTypedChatAvatar(avatarId):
+            return None
         result = self.chatInputNormal.activateByData(avatarId)
         return result
 

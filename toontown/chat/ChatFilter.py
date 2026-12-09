@@ -22,6 +22,13 @@ _CONTROL = re.compile('[\x00-\x1f\x7f]')       # includes \x01 \x02 (text format
 _SPACES = re.compile(' +')
 
 
+def blockedMessage(seconds):
+    if seconds > 0:
+        minutes = max(1, (seconds + 59) // 60)
+        return 'You have been muted for %d minute%s for using words that are not allowed.' % (minutes, '' if minutes == 1 else 's')
+    return 'Slow down! You are chatting too fast.'
+
+
 def sanitize(text):
     """Plain printable ASCII on one line, at most MAX_LENGTH long."""
     text = unicodedata.normalize('NFKD', str(text).translate(_PLAIN))

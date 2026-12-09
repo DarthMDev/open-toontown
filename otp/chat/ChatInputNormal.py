@@ -55,6 +55,8 @@ class ChatInputNormal(DirectObject.DirectObject):
         if self.wantHistory:
             self.accept('arrow_up-up', self.getPrevHistory)
             self.accept('arrow_down-up', self.getNextHistory)
+        if self.whisperAvatarId and not self.toPlayer:
+            return True
 
     def deactivate(self):
         self.chatEntry.set('')
@@ -69,6 +71,8 @@ class ChatInputNormal(DirectObject.DirectObject):
         return False
 
     def sendChat(self, text):
+        if self.chatFrame.isHidden():
+            return
         if self.checkForOverRide():
             self.chatEntry.enterText('')
             return

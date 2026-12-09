@@ -323,6 +323,8 @@ class LoginOperation(GameOperation):
             'chatCodeCreationRule': 'YES',
             'access': 'FULL',
             'WhiteListResponse': 'YES',
+            'typedWhispersEnabled': bool(getattr(getattr(self.loginManager.air, 'toonPresence', None),
+                                                 'typedWhispersEnabled', False)),
             'lastLoggedInStr': self.getLastLoggedInStr(),
             'accountDays': self.getAccountDays(),
             'serverTime': int(time.time()),

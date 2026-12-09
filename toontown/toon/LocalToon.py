@@ -497,13 +497,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
                 self.gmNameTagEnabled = 1
             self.d_updateGMNameTag()
 
-    def displayTalkWhisper(self, fromId, avatarName, rawString, mods):
-        sender = base.cr.identifyAvatar(fromId)
-        if sender:
-            chatString, scrubbed = sender.scrubTalk(rawString, mods)
-        else:
-            chatString, scrubbed = self.scrubTalk(rawString, mods)
-        sender = self
+    def displayTalkWhisper(self, fromId, avatarName, chatString):
         sfx = self.soundWhisper
         chatString = avatarName + ': ' + chatString
         whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal, private_chat=True)

@@ -424,7 +424,7 @@ class ToontownChatManager(ChatManager.ChatManager):
             if playerInfo.understandableYesNo:
                 self.fsm.request('whisperChatPlayer', [avatarName, playerId])
                 return
-        if avatarId:
+        if base.talkAssistant.checkWhisperTypedChatAvatar(avatarId):
             self.fsm.request('whisperChat', [avatarName, avatarId])
         return
 
