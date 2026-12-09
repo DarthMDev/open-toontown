@@ -22,6 +22,7 @@ CRANE_MUSIC_FILES = {
     'hurry': 'phase_7/audio/bgm/encntr_suit_winning_indoor.ogg',
 }
 
+
 class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
     notify = directNotify.newCategory('DistCogdoCraneGame')
 
@@ -29,18 +30,19 @@ class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
         DistCogdoLevelGame.__init__(self, cr)
         self.cranes = {}
         self.moneyBags = {}
-        self._barrelsLeft = GameConsts.TotalBarrels
+        self._laffBank = 0
         self._cogsDefeated = 0
-        self._cogTarget = 8
+        self._bestCombo = 0
+        self._waveNum = 0
+        self._phase = GameConsts.PhaseActive
+        self._bossState = GameConsts.BossNone
         self._gotInitialState = False
         self._guiMgr = None
         self._audioMgr = None
         self._introMovie = None
-        self._stompOMatic = None
-        self._shakeIval = None
         self._hurryMusic = False
         self._physicsTask = None
-        self.stompSfx = None
+        self._vfxIvals = []
         self.cogDefeatSfx = None
 
     def getTitle(self):
@@ -59,6 +61,7 @@ class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
     def disable(self):
         ToontownIntervals.cleanup('crane_present_timer')
         self._cleanupIntroMovie()
+        self._cleanupVfx()
         if self._audioMgr:
             self._audioMgr.destroy()
             self._audioMgr = None
@@ -71,50 +74,100 @@ class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
         DistCogdoLevelGame.disable(self)
         return
 
-    def setGameState(self, barrelsLeft, cogsDefeated, cogTarget):
-        prevBarrels = self._barrelsLeft
+    def _cleanupVfx(self):
+        for ival in self._vfxIvals:
+            ival.finish()
+        self._vfxIvals = []
+
+    def setGameState(self, laffBank, cogsDefeated, bestCombo, waveNum, phase):
+        prevLaff = self._laffBank
         prevCogs = self._cogsDefeated
-        self._barrelsLeft = barrelsLeft
+        prevPhase = self._phase
+        self._laffBank = laffBank
         self._cogsDefeated = cogsDefeated
-        self._cogTarget = cogTarget
-        lostBarrel = self._gotInitialState and barrelsLeft < prevBarrels
+        self._bestCombo = bestCombo
+        self._waveNum = waveNum
+        self._phase = phase
+
+        gainedLaff = self._gotInitialState and laffBank > prevLaff
         gainedCog = self._gotInitialState and cogsDefeated > prevCogs
         if self._guiMgr:
-            self._guiMgr.setBarrels(barrelsLeft, GameConsts.TotalBarrels, pulse=lostBarrel)
-            self._guiMgr.setCogs(cogsDefeated, cogTarget, pulse=gainedCog)
+            self._guiMgr.setLaffBank(laffBank, pulse=gainedLaff)
+            self._guiMgr.setCogsAndWave(cogsDefeated, waveNum, pulse=gainedCog)
 
-        if lostBarrel:
-            if self.stompSfx:
-                base.playSfx(self.stompSfx)
-            self._triggerStompOMaticFeedback()
+        if self._gotInitialState and phase == GameConsts.PhaseOvertime and prevPhase != GameConsts.PhaseOvertime:
+            if not self._hurryMusic and self._audioMgr:
+                self._hurryMusic = True
+                self._audioMgr.playMusic('hurry')
             if self._guiMgr:
                 self._guiMgr.setMessageTemporary(
-                    TTL.CogdoCraneBarrelStompedMessage,
-                    duration=2.5,
-                    color=(1.0, 0.85, 0.1, 1.0),
+                    TTL.CogdoCraneOvertimeMessage,
+                    duration=3.5,
+                    color=(1.0, 0.85, 0.15, 1.0),
                 )
-            if barrelsLeft <= 2 and not self._hurryMusic and self.fsm and self.fsm.getCurrentState().getName() == 'Game':
-                self._hurryMusic = True
-                if self._audioMgr:
-                    self._audioMgr.playMusic('hurry')
         self._gotInitialState = True
 
-    def _triggerStompOMaticFeedback(self):
-        if not self._stompOMatic:
+    def bagExploded(self, bagId, x, y, z):
+        if self.cogDefeatSfx:
+            base.playSfx(self.cogDefeatSfx)
+        if not getattr(self, 'geomRoot', None):
             return
-        if self._shakeIval:
-            self._shakeIval.finish()
-        self._shakeIval = Sequence(
+        ring = loader.loadModel('phase_3/models/props/drop_shadow')
+        if not ring or ring.isEmpty():
+            return
+        ring.reparentTo(self.geomRoot)
+        ring.setPos(x, y, GameConsts.FloorZ + 0.15)
+        ring.setScale(2.0)
+        ring.setTransparency(1)
+        ring.setDepthWrite(0)
+        ring.setColorScale(1.0, 0.72, 0.15, 0.9)
+        ival = Sequence(
             Parallel(
-                LerpScaleInterval(self._stompOMatic, 0.12, Point3(1.15, 1.15, 0.85)),
-                LerpColorScaleInterval(self._stompOMatic, 0.12, VBase4(1.0, 0.45, 0.45, 1.0)),
+                LerpScaleInterval(ring, 0.35, GameConsts.MoneyBagAoeRadius, startScale=2.0, blendType='easeOut'),
+                LerpColorScaleInterval(ring, 0.35, VBase4(1.0, 0.9, 0.35, 0.0), startColorScale=VBase4(1.0, 0.72, 0.15, 0.9)),
             ),
-            Parallel(
-                LerpScaleInterval(self._stompOMatic, 0.25, Point3(1.0, 1.0, 1.0), blendType='easeOut'),
-                LerpColorScaleInterval(self._stompOMatic, 0.25, VBase4(1.0, 1.0, 1.0, 1.0)),
-            ),
+            Func(ring.removeNode),
         )
-        self._shakeIval.start()
+        self._vfxIvals.append(ival)
+        ival.start()
+
+    def announceCombo(self, comboCount, laffAwarded, x, y):
+        if self._guiMgr and laffAwarded > 0:
+            self._guiMgr.showCombo(comboCount, laffAwarded)
+
+    def disruptCrane(self, craneIndex, hDelta):
+        crane = self.cranes.get(craneIndex)
+        if crane:
+            crane.applyDisruption(hDelta)
+            if crane.avId == localAvatar.doId and self._guiMgr:
+                self._guiMgr.setMessageTemporary(
+                    TTL.CogdoCraneCraneDisruptedMessage,
+                    duration=2.0,
+                    color=(1.0, 0.45, 0.25, 1.0),
+                )
+
+    def setBossStatus(self, bossDoId, hp, maxHp, bossState):
+        prevState = self._bossState
+        self._bossState = bossState
+        if self._guiMgr:
+            self._guiMgr.setBossStatus(hp, maxHp, bossState)
+            if bossState == GameConsts.BossCharging and prevState != GameConsts.BossCharging:
+                self._guiMgr.setMessageTemporary(
+                    TTL.CogdoCraneBossChargingBanner,
+                    duration=3.5,
+                    color=(1.0, 0.3, 0.2, 1.0),
+                )
+
+    def announceZap(self, craneIndex, avId):
+        crane = self.cranes.get(craneIndex)
+        if crane:
+            crane.playZapEffect()
+        if avId == localAvatar.doId and self._guiMgr:
+            self._guiMgr.setMessageTemporary(
+                TTL.CogdoCraneZapMessage,
+                duration=2.0,
+                color=(1.0, 0.35, 0.35, 1.0),
+            )
 
     def _cleanupIntroMovie(self):
         if self._introMovie is not None:
@@ -146,24 +199,16 @@ class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
         self.stick = loader.loadModel('phase_10/models/cogHQ/CBCraneStick.bam')
         self.cableTex = self.craneArm.findTexture('MagnetControl')
         self.moneyBag = loader.loadModel('phase_10/models/cashbotHQ/MoneyBag')
-        self.stompSfx = loader.loadSfx('phase_9/audio/sfx/CHQ_FACT_stomper_large.ogg')
         self.cogDefeatSfx = loader.loadSfx('phase_5/audio/sfx/AA_drop_safe.ogg')
         self.geomRoot = NodePath('geom')
         self.sceneRoot = self.geomRoot.attachNewNode('sceneRoot')
         self.sceneRoot.setPos(*GameConsts.SceneRootPos)
 
-        self._stompOMatic = loader.loadModel('phase_10/models/cashbotHQ/CashBotHQCshRegister.bam')
-        self._stompOMatic.reparentTo(self.geomRoot)
-        self._stompOMatic.setPos(*GameConsts.StompOMaticPos)
-        cn = CollisionNode('stompOMaticWall')
-        cn.addSolid(CollisionTube(0, 0, 0, 0, 0, 10, 6.5))
-        cn.setIntoCollideMask(OTPGlobals.WallBitmask | ToontownGlobals.PieBitmask)
-        self._stompOMatic.attachNewNode(cn)
-
         self._guiMgr = CogdoCraneGuiManager()
-        self._guiMgr.setBarrels(self._barrelsLeft, GameConsts.TotalBarrels)
-        self._guiMgr.setCogs(self._cogsDefeated, self._cogTarget)
+        self._guiMgr.setLaffBank(self._laffBank)
+        self._guiMgr.setCogsAndWave(self._cogsDefeated, self._waveNum)
         self._audioMgr = CogdoGameAudioManager(CRANE_MUSIC_FILES, {}, self.geomRoot)
+
         self.physicsMgr = PhysicsManager()
         integrator = LinearEulerIntegrator()
         self.physicsMgr.attachLinearIntegrator(integrator)
@@ -240,12 +285,7 @@ class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
 
     def exitLoaded(self):
         self._cleanupIntroMovie()
-        if self._shakeIval:
-            self._shakeIval.finish()
-            self._shakeIval = None
-        if self._stompOMatic:
-            self._stompOMatic.removeNode()
-            self._stompOMatic = None
+        self._cleanupVfx()
         if self._audioMgr:
             self._audioMgr.destroy()
             self._audioMgr = None
@@ -271,8 +311,8 @@ class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
         self.geomRoot.reparentTo(render)
 
     def placeEntranceElev(self, elev):
-        elev.setPos(-10.63, -113.64, 6.03)
-        elev.setHpr(90, 0, 0)
+        elev.setPos(36.5, -158.0, 6.03)
+        elev.setHpr(0, 0, 0)
 
     def enterGame(self):
         DistCogdoLevelGame.enterGame(self)
@@ -329,11 +369,18 @@ class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
         self.timer.countdown(timeLeft, self.timerExpired)
         self.timer.unstash()
         if self._guiMgr:
-            self._guiMgr.showResult(self._barrelsLeft > 0)
+            numPlayers = max(1, len(self.getToonIds()))
+            target = GameConsts.getTargetLaffBank(self.getDifficulty(), numPlayers)
+            score = min(1.0, self._laffBank / float(max(1, target)))
+            barrelsEarned = min(GameConsts.TotalBarrels, int(score * (GameConsts.TotalBarrels + 0.5)))
+            self._guiMgr.showFinishSummary(
+                self._laffBank, self._cogsDefeated, self._bestCombo, barrelsEarned, GameConsts.TotalBarrels
+            )
 
     def exitFinish(self):
         if self._guiMgr:
             self._guiMgr.hideHud()
+            self._guiMgr.hideFinishSummary()
             self._guiMgr.clearMessage()
         if self.timer:
             self.timer.stop()

@@ -57,8 +57,10 @@ class DistCogdoCraneObjectAI(DistributedSmoothNodeAI.DistributedSmoothNodeAI, FS
         if self.state != 'Grabbed' and self.state != 'Off':
             (craneId, objectId) = self.__getCraneAndObject(avId)
             if craneId != 0 and objectId == 0:
-                self.demand('Grabbed', avId, craneId)
-                return
+                crane = self.air.doId2do.get(craneId)
+                if crane and not getattr(crane, 'grabbedCogId', 0):
+                    self.demand('Grabbed', avId, craneId)
+                    return
 
         self.sendUpdateToAvatarId(avId, 'rejectGrab', [])
 

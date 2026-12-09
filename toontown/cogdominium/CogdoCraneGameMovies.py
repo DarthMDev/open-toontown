@@ -11,7 +11,7 @@ from .CogdoUtil import CogdoGameMovie
 
 
 class CogdoCraneGameIntro(CogdoGameMovie):
-    """ Cogdo intro cutscene with Money Bags and the Resistance Ranger."""
+    """TTO-style Cogdo intro cutscene with Money Bags and the Resistance Ranger."""
 
     def __init__(self, sceneRoot, rngSeed):
         CogdoGameMovie.__init__(self)
@@ -88,8 +88,8 @@ class CogdoCraneGameIntro(CogdoGameMovie):
         self._toonDialogueSfx = loader.loadSfx('phase_3.5/audio/dial/AV_dog_long.ogg')
         self._cogDialogueSfx = loader.loadSfx('phase_3.5/audio/dial/COG_VO_statement.ogg')
 
-        center = Point3(*GameConsts.SceneRootPos)
-        self._lookAtTarget = Point3(center.x, center.y, center.z + 3.5)
+        backDoor = Point3(GameConsts.BackDoorPos[0], GameConsts.BackDoorPos[1], 12.0)
+        self._lookAtTarget = backDoor
         dialogue = TTLocalizer.CogdoCraneIntroMovieDialogue
         waitDur = GameConsts.IntroDurationSeconds / float(len(dialogue))
 
@@ -102,20 +102,20 @@ class CogdoCraneGameIntro(CogdoGameMovie):
 
         camSweep1 = camera.posInterval(
             waitDur,
-            Point3(center.x - 14, center.y - 18, 16),
-            startPos=Point3(center.x - 24, center.y - 28, 22),
+            Point3(22.0, -108.0, 22.0),
+            startPos=Point3(36.5, -148.0, 28.0),
             blendType='easeInOut',
         )
         camSweep2 = camera.posInterval(
             waitDur,
-            Point3(center.x + 24, center.y + 18, 26),
-            startPos=Point3(center.x + 26, center.y - 26, 28),
+            Point3(58.0, -112.0, 24.0),
+            startPos=Point3(14.0, -112.0, 24.0),
             blendType='easeInOut',
         )
         camSweep3 = camera.posInterval(
             waitDur,
-            Point3(center.x - 10, center.y - 36, 30),
-            startPos=Point3(center.x, center.y - 42, 34),
+            Point3(36.5, -142.0, 32.0),
+            startPos=Point3(50.0, -135.0, 28.0),
             blendType='easeInOut',
         )
 

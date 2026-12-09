@@ -15,18 +15,19 @@ from toontown.toonbase import ToontownGlobals
 from toontown.toonbase import TTLocalizer
 from otp.otpbase import OTPGlobals
 from toontown.cogdominium import CogdoCraneGameConsts as GameConsts
+import math
 import random
 
 class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
     notify = DirectNotifyGlobal.directNotify.newCategory('DistCogdoCrane')
     firstMagnetBit = 21
     craneMinY = 8
-    craneMaxY = 25
-    armMinH = -45
-    armMaxH = 45
+    craneMaxY = 41
+    armMinH = -55
+    armMaxH = 55
     shadowOffset = 7
-    emptySlideSpeed = 10
-    emptyRotateSpeed = 20
+    emptySlideSpeed = 14
+    emptyRotateSpeed = 28
     lookAtPoint = Point3(0.3, 0, 0.1)
     lookAtUp = Vec3(0, -1, 0)
     neutralStickHinge = VBase3(0, 90, 0)
@@ -40,7 +41,7 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         self.toon = None
         self.grabTrack = None
         self.lightning = []
-        self.cableLength = 20
+        self.cableLength = 24
         self.numLinks = 3
         self.initialArmPosition = (0, 20, 0)
         self.slideSpeed = self.emptySlideSpeed
@@ -75,6 +76,11 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         self.cable.node().setFinal(1)
         self.crane.setPos(*self.initialArmPosition)
         self.heldObject = None
+        self.heldCog = None
+        self._pendingGrabCogId = None
+        self._pendingGrabTaskName = None
+        self._disruptIval = None
+        self._zapIval = None
         self.craneAdviceLabel = None
         self.magnetAdviceLabel = None
         self.atLimitSfx = base.loader.loadSfx('phase_4/audio/sfx/MG_cannon_adjust.ogg')
@@ -140,6 +146,17 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         self.cleanup()
 
     def cleanup(self):
+        if self._pendingGrabTaskName:
+            taskMgr.remove(self._pendingGrabTaskName)
+            self._pendingGrabTaskName = None
+        if self._disruptIval:
+            self._disruptIval.finish()
+            self._disruptIval = None
+        if self._zapIval:
+            self._zapIval.finish()
+            self._zapIval = None
+        self.heldCog = None
+        self._pendingGrabCogId = None
         if self.state != 'Off':
             self.demand('Off')
         self.craneGame = None
@@ -283,7 +300,7 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         cn = CollisionNode('sniffer')
         self.sniffer = magnetModel.attachNewNode(cn)
         self.sniffer.stash()
-        cs = CollisionSphere(0, 0, -10, 6)
+        cs = CollisionSphere(0, 0, -8, 7)
         cs.setTangible(0)
         cn.addSolid(cs)
         cn.setIntoCollideMask(BitMask32(0))
@@ -477,13 +494,14 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         if not self.magnetOn:
             self.__incrementChangeSeq()
             self.magnetOn = 1
-            if not self.heldObject:
+            if not self.heldObject and not self.heldCog and not self._pendingGrabCogId:
                 self.__activateSniffer()
 
     def __turnOffMagnet(self):
         if self.magnetOn:
             self.magnetOn = 0
             self.__deactivateSniffer()
+            self._cancelPendingCogGrab()
             self.releaseObject()
 
     def __upArrow(self, pressed):
@@ -602,13 +620,62 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
 
         return Task.cont
 
+    def _cancelPendingCogGrab(self):
+        if self._pendingGrabTaskName:
+            taskMgr.remove(self._pendingGrabTaskName)
+            self._pendingGrabTaskName = None
+        self._pendingGrabCogId = None
+
+    def _onPendingCogGrabTimeout(self, task):
+        self._pendingGrabTaskName = None
+        self._pendingGrabCogId = None
+        if self.magnetOn and self.heldObject is None and self.heldCog is None and self.state == 'Controlled':
+            self.__activateSniffer()
+        return Task.done
+
     def __sniffedSomething(self, entry):
+        if self.heldObject is not None or self.heldCog is not None or self._pendingGrabCogId is not None:
+            return
         np = entry.getIntoNodePath()
-        doId = int(np.getNetTag('object'))
-        obj = base.cr.doId2do.get(doId)
-        if obj and obj.state != 'LocalDropped' and (obj.state != 'Dropped' or obj.craneId != self.doId):
-            obj.d_requestGrab()
-            obj.demand('LocalGrabbed', localAvatar.doId, self.doId)
+        objTag = np.getNetTag('object')
+        if objTag:
+            doId = int(objTag)
+            obj = base.cr.doId2do.get(doId)
+            if obj and obj.state != 'LocalDropped' and (obj.state != 'Dropped' or obj.craneId != self.doId):
+                obj.d_requestGrab()
+                obj.demand('LocalGrabbed', localAvatar.doId, self.doId)
+            return
+        cogTag = np.getNetTag('craneCogDoId')
+        if cogTag:
+            cogDoId = int(cogTag)
+            cog = base.cr.doId2do.get(cogDoId)
+            if cog and cog.canBeGrabbed() and self.craneGame:
+                self.__deactivateSniffer()
+                self._pendingGrabCogId = cogDoId
+                if self._pendingGrabTaskName:
+                    taskMgr.remove(self._pendingGrabTaskName)
+                self._pendingGrabTaskName = self.uniqueName('pendingCogGrab')
+                taskMgr.doMethodLater(0.6, self._onPendingCogGrabTimeout, self._pendingGrabTaskName)
+                self.craneGame.sendUpdate('requestGrabCog', [cogDoId])
+
+    def attachHeldCog(self, cog):
+        self._cancelPendingCogGrab()
+        self.__deactivateSniffer()
+        self.heldCog = cog
+        if self.handler:
+            self.handler.setDynamicFrictionCoef(0.2)
+        self.slideSpeed = 12
+        self.rotateSpeed = 20
+        if self.avId == localAvatar.doId and not self.magnetOn:
+            self.releaseObject()
+
+    def detachHeldCog(self, cog):
+        if self.heldCog == cog:
+            self.heldCog = None
+            if self.handler:
+                self.handler.setDynamicFrictionCoef(GameConsts.Settings.EmptyFrictionCoef.get())
+            self.slideSpeed = self.emptySlideSpeed
+            self.rotateSpeed = self.emptyRotateSpeed
 
     def grabObject(self, obj):
         if self.state == 'Off':
@@ -651,6 +718,54 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
             obj.d_requestDrop()
             if obj.state == 'Grabbed':
                 obj.demand('LocalDropped', localAvatar.doId, self.doId)
+        elif self.heldCog:
+            cog = self.heldCog
+            pos = cog.getPos(render)
+            sx = max(GameConsts.ArenaMinX + 1.0, min(GameConsts.ArenaMaxX - 1.0, pos.x))
+            sy = max(GameConsts.ArenaMinY + 1.0, min(GameConsts.ArenaMaxY - 1.0, pos.y))
+            dx, dy = 0.0, 1.0
+            if self.bottomLink:
+                p1 = self.bottomLink.node().getPhysicsObject()
+                v = render.getRelativeVector(self.bottomLink, p1.getVelocity())
+                if math.hypot(v.x, v.y) > 4.0:
+                    mag = math.hypot(v.x, v.y)
+                    dx, dy = v.x / mag, v.y / mag
+                else:
+                    fwd = render.getRelativeVector(self.arm, Vec3(0, 1, 0))
+                    mag = math.hypot(fwd.x, fwd.y)
+                    if mag > 0.01:
+                        dx, dy = fwd.x / mag, fwd.y / mag
+            self.detachHeldCog(cog)
+            if self.craneGame:
+                self.craneGame.sendUpdate('requestThrowCog', [cog.doId, sx, sy, dx, dy])
+
+    def applyDisruption(self, hDelta):
+        if self.avId == localAvatar.doId and self.state == 'Controlled':
+            self.releaseObject()
+            h = max(self.armMinH, min(self.armMaxH, self.arm.getH() + hDelta))
+            self.arm.setH(h)
+            if self.atLimitSfx:
+                base.playSfx(self.atLimitSfx)
+        if self._disruptIval:
+            self._disruptIval.finish()
+        if self.controlModel:
+            self._disruptIval = Sequence(
+                self.controlModel.colorScaleInterval(0.1, VBase4(1.0, 0.35, 0.35, 1.0)),
+                self.controlModel.colorScaleInterval(0.25, VBase4(1.0, 1.0, 1.0, 1.0)),
+            )
+            self._disruptIval.start()
+
+    def playZapEffect(self):
+        if self.magnetOnSfx:
+            base.playSfx(self.magnetOnSfx)
+        if self._zapIval:
+            self._zapIval.finish()
+        if self.controlModel:
+            self._zapIval = Sequence(
+                self.controlModel.colorScaleInterval(0.08, VBase4(0.4, 1.0, 1.0, 1.0)),
+                self.controlModel.colorScaleInterval(0.25, VBase4(1.0, 1.0, 1.0, 1.0)),
+            )
+            self._zapIval.start()
 
     def __hitTrigger(self, event):
         pass
@@ -805,7 +920,7 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         if avId == localAvatar.doId:
             self.craneGame.toCraneMode()
             camera.reparentTo(self.hinge)
-            camera.setPosHpr(0, -20, -5, 0, -20, 0)
+            camera.setPosHpr(0, -16, -5, 0, -22, 0)
             self.tube.stash()
             localAvatar.setPosHpr(self.controls, 0, 0, 0, 0, 0, 0)
             localAvatar.sendCurrentPosition()
@@ -820,6 +935,9 @@ class DistCogdoCrane(DistributedObject.DistributedObject, FSM.FSM):
         self.grabTrack.start()
 
     def exitControlled(self):
+        self._cancelPendingCogGrab()
+        if self.heldCog:
+            self.detachHeldCog(self.heldCog)
         if self.grabTrack:
             self.grabTrack.finish()
             self.grabTrack = None

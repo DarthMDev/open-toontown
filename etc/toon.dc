@@ -1662,8 +1662,15 @@ dclass DistCogdoBoardroomGame : DistCogdoLevelGame {
 };
 
 dclass DistCogdoCraneGame : DistCogdoLevelGame {
-  setGameState(uint8, uint8, uint8) broadcast ram;
-  requestHitCog(uint32, uint32) airecv clsend;
+  setGameState(uint16, uint16, uint8, uint8, uint8) broadcast ram;
+  requestBagExplode(uint32, int16/10, int16/10, int16/10) airecv clsend;
+  bagExploded(uint32, int16/10, int16/10, int16/10) broadcast;
+  requestGrabCog(uint32) airecv clsend;
+  requestThrowCog(uint32, int16/10, int16/10, int16/100, int16/100) airecv clsend;
+  announceCombo(uint8, uint8, int16/10, int16/10) broadcast;
+  disruptCrane(uint8, int8) broadcast;
+  setBossStatus(uint32, uint8, uint8, uint8) broadcast ram;
+  announceZap(uint8, uint32) broadcast;
 };
 
 dclass DistCogdoCrane : DistributedObject {
@@ -1727,7 +1734,13 @@ dclass DistCogdoCraneCog : DistributedObject {
   setGameId(uint32) required broadcast ram;
   setDNAString(blob) required broadcast ram;
   setSpawnInfo(uint8, int16) required broadcast ram;
-  setDefeated() broadcast;
+  setPath(int16/10, int16/10, int16/10, int16/10, uint16/10, int16) broadcast ram;
+  setCowering(uint8, int16/10, int16/10) broadcast ram;
+  setGrabbed(uint32) broadcast ram;
+  setRolling(int16/10, int16/10, int16/10, int16/10, int16) broadcast ram;
+  setBossMode(uint8, uint8, uint8) broadcast ram;
+  setBossAction(uint8) broadcast;
+  setDefeated(uint8) broadcast;
 };
 
 dclass DistributedHQInterior : DistributedObject {

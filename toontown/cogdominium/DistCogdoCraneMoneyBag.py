@@ -6,25 +6,31 @@ from otp.otpbase import OTPGlobals
 from toontown.cogdominium.DistCogdoCraneObject import DistCogdoCraneObject
 from toontown.cogdominium import CogdoCraneGameConsts as GameConsts
 
+
 class DistCogdoCraneMoneyBag(DistCogdoCraneObject):
     notify = DirectNotifyGlobal.directNotify.newCategory('DistCogdoCraneMoneyBag')
     grabPos = (0, 0, GameConsts.Settings.MoneyBagGrabHeight.get())
     craneFrictionCoef = 0.2
-    craneSlideSpeed = 11
-    craneRotateSpeed = 16
+    craneSlideSpeed = 14
+    craneRotateSpeed = 20
     wantsWatchDrift = 1
 
     def __init__(self, cr):
         DistCogdoCraneObject.__init__(self, cr)
         NodePath.__init__(self, 'object')
         self.index = None
-        self._hitCogIds = set()
+        self._exploded = False
         self.flyToMagnetSfx = loader.loadSfx('phase_5/audio/sfx/TL_rake_throw_only.ogg')
         self.hitMagnetSfx = loader.loadSfx('phase_5/audio/sfx/AA_drop_safe.ogg')
-        self.toMagnetSoundInterval = Parallel(SoundInterval(self.flyToMagnetSfx, duration=ToontownGlobals.CashbotBossToMagnetTime, node=self), Sequence(Wait(ToontownGlobals.CashbotBossToMagnetTime - 0.02), SoundInterval(self.hitMagnetSfx, duration=1.0, node=self)))
+        self.toMagnetSoundInterval = Parallel(
+            SoundInterval(self.flyToMagnetSfx, duration=ToontownGlobals.CashbotBossToMagnetTime, node=self),
+            Sequence(
+                Wait(ToontownGlobals.CashbotBossToMagnetTime - 0.02),
+                SoundInterval(self.hitMagnetSfx, duration=1.0, node=self),
+            ),
+        )
         self.hitFloorSfx = loader.loadSfx('phase_5/audio/sfx/AA_drop_bigweight_miss.ogg')
         self.hitFloorSoundInterval = SoundInterval(self.hitFloorSfx, node=self)
-        return
 
     def announceGenerate(self):
         DistCogdoCraneObject.announceGenerate(self)
@@ -40,7 +46,8 @@ class DistCogdoCraneMoneyBag(DistCogdoCraneObject):
         self.resetToInitialPosition()
 
     def disable(self):
-        del self.craneGame.moneyBags[self.index]
+        if self.craneGame and self.index in self.craneGame.moneyBags:
+            del self.craneGame.moneyBags[self.index]
         DistCogdoCraneObject.disable(self)
 
     def hideShadows(self):
@@ -52,23 +59,31 @@ class DistCogdoCraneMoneyBag(DistCogdoCraneObject):
     def getMinImpact(self):
         return ToontownGlobals.CashbotBossSafeNewImpact
 
-    def doHitCraneCog(self, entry):
-        tag = entry.getIntoNodePath().getNetTag('craneCogDoId')
-        if not tag:
+    def _triggerExplode(self):
+        if self._exploded or self.avId != localAvatar.doId:
             return
-        cogDoId = int(tag)
-        if cogDoId in self._hitCogIds:
-            return
-        self._hitCogIds.add(cogDoId)
+        self._exploded = True
+        pos = self.getPos(render)
+        self.deactivatePhysics()
+        self.stopPosHprBroadcast()
+        self.hide()
         if self.craneGame:
-            self.hitBossSoundInterval.start()
-            self.craneGame.sendUpdate('requestHitCog', [cogDoId, self.doId])
+            self.craneGame.sendUpdate('requestBagExplode', [self.doId, pos.x, pos.y, pos.z])
+
+    def doHitFloor(self, entry):
+        self._triggerExplode()
+
+    def doHitWall(self, entry):
+        self._triggerExplode()
+
+    def doHitCraneCog(self, entry):
+        self._triggerExplode()
 
     def onStoppedDrifting(self):
         cx, cy = GameConsts.SceneRootPos[0], GameConsts.SceneRootPos[1]
         dx = self.getX() - cx
         dy = self.getY() - cy
-        if dx * dx + dy * dy > GameConsts.MaxBagDistanceFromCenter * GameConsts.MaxBagDistanceFromCenter or self.getZ() < GameConsts.FloorZ - 4.0:
+        if dx * dx + dy * dy > 65.0 * 65.0 or self.getZ() < GameConsts.FloorZ - 4.0:
             self.fellOut()
         else:
             DistCogdoCraneObject.onStoppedDrifting(self)
@@ -95,16 +110,20 @@ class DistCogdoCraneMoneyBag(DistCogdoCraneObject):
         self.sendUpdate('requestInitial')
 
     def enterLocalGrabbed(self, avId, craneId):
-        self._hitCogIds.clear()
+        self._exploded = False
+        self.show()
         DistCogdoCraneObject.enterLocalGrabbed(self, avId, craneId)
 
     def enterGrabbed(self, avId, craneId):
-        self._hitCogIds.clear()
+        self._exploded = False
+        self.show()
         DistCogdoCraneObject.enterGrabbed(self, avId, craneId)
 
     def enterInitial(self):
-        self._hitCogIds.clear()
+        self._exploded = False
+        self.deactivatePhysics()
         self.resetToInitialPosition()
+        self.show()
         self.showShadows()
 
     def exitInitial(self):
