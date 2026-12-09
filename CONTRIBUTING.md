@@ -5,8 +5,8 @@ with the environments and the release flow, is in that repository:
 **[CONTRIBUTING.md](https://github.com/lPuffyy/toontown-anywhere/blob/main/CONTRIBUTING.md)**. The parts that matter for this repository:
 
 - **Branch from `anywhere`** (the default branch) and open your pull request into `anywhere`. One topic per branch.
-- **Merging into `anywhere` is a release.** The live server pulls `anywhere` every night at 04:00 Central, after the change has been tried
-  on the dev server. Do not ask for a merge before it has been seen working on dev.
+- **A merge into `anywhere` is on its way to players.** The dev server updates itself within minutes of a merge, and the live server pulls
+  `anywhere` every night at 04:00 Central. Test your change before you open the pull request, and play it on dev the same day it merges.
 - **`etc/toon.dc` and `etc/otp.dc`**: any change alters the DC hash, which must match between the server and the client pack. Mention it in
   the pull request and keep DC changes in as few pull requests as you can.
 - **`otpy/`** replaces the compiled `libotp` and `libtoontown`. Behaviour that differs from the original C++ is a bug; say which behaviour
