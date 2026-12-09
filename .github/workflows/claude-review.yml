@@ -11,7 +11,7 @@ name: Claude review
 
 on:
   pull_request_target:
-    branches: [anywhere]
+    branches: [anywhere, remaster]
     types: [opened, synchronize, ready_for_review, reopened]
   workflow_dispatch:
     inputs:
