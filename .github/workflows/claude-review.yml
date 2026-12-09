@@ -63,12 +63,24 @@ jobs:
             --allowedTools "Read,Grep,Glob,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*)"
 
       - name: Show why a review failed
-        if: failure() && steps.review.outputs.execution_file != ''
+        if: failure() && steps.review.outcome == 'failure'
         env:
           EXEC_FILE: ${{ steps.review.outputs.execution_file }}
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
           python3 - <<'PY'
-          import json, os
+          import json, os, urllib.request, urllib.error
+          # one tiny direct call with the same key, to learn what the API itself says (never prints the key)
+          try:
+              req = urllib.request.Request("https://api.anthropic.com/v1/messages", method="POST",
+                  data=json.dumps({"model": "claude-sonnet-5-5", "max_tokens": 1, "messages": [{"role": "user", "content": "hi"}]}).encode(),
+                  headers={"x-api-key": os.environ["KEY"], "anthropic-version": "2023-06-01", "content-type": "application/json"})
+              urllib.request.urlopen(req, timeout=30)
+              print("::error title=API check::the key works for claude-sonnet-5-5; the problem is in the action run")
+          except urllib.error.HTTPError as e:
+              print("::error title=API check::HTTP %s %s" % (e.code, e.read().decode()[:400].replace(chr(10), " ")))
+          except Exception as e:
+              print("::error title=API check::%s" % e)
           try:
               d = json.load(open(os.environ["EXEC_FILE"]))
               r = [m for m in d if isinstance(m, dict) and m.get("type") == "result"]
