@@ -389,9 +389,11 @@ class DistCogdoMazeGameAI(DistCogdoGameAI, DistCogdoMazeGameBase):
     def enterGame(self):
         DistCogdoGameAI.enterGame(self)
         endTime = Globals.SecondsUntilTimeout - (globalClock.getRealTime() - self.getStartTime())
-        self._countdownTimerTask = taskMgr.doMethodLater(endTime - Globals.SecondsForTimeAlert, self.handleCountdownTimer, self.taskName(DistCogdoMazeGameAI.CountdownTimerTaskName), [])
+        self._scheduleGameTimer('_countdownTimerTask', endTime - Globals.SecondsForTimeAlert, self.handleCountdownTimer, self.taskName(DistCogdoMazeGameAI.CountdownTimerTaskName))
         self._startGameTimer()
-        self._timeoutTimerTask = taskMgr.doMethodLater(endTime, self.handleEndGameTimerExpired, self.taskName(DistCogdoMazeGameAI.TimeoutTimerTaskName), [])
+        self._scheduleGameTimer('_timeoutTimerTask', endTime, self.handleEndGameTimerExpired, self.taskName(DistCogdoMazeGameAI.TimeoutTimerTaskName))
+        self.updateTimerPresence()
+        self._sendGameTimer()
         if self.SkipCogdoGames:
             self.fsm.request('Finish')
 
@@ -419,19 +421,13 @@ class DistCogdoMazeGameAI(DistCogdoGameAI, DistCogdoMazeGameBase):
             toon.ban(reason)
 
     def _removeEndGameTimerTask(self):
-        if hasattr(self, '_gameTimerExpiredTask'):
-            taskMgr.remove(self._gameTimerExpiredTask)
-            del self._gameTimerExpiredTask
+        self._cancelGameTimer('_gameTimerExpiredTask')
 
     def _removeTimeoutTimerTask(self):
-        if hasattr(self, '_timeoutTimerTask'):
-            taskMgr.remove(self._timeoutTimerTask)
-            del self._timeoutTimerTask
+        self._cancelGameTimer('_timeoutTimerTask')
 
     def _removeCountdownTimerTask(self):
-        if hasattr(self, '_countdownTimerTask'):
-            taskMgr.remove(self._countdownTimerTask)
-            del self._countdownTimerTask
+        self._cancelGameTimer('_countdownTimerTask')
 
     def _startGameTimer(self):
         self.d_broadcastDoAction(Globals.GameActions.Countdown, networkTime = self.getCurrentNetworkTime())
@@ -441,7 +437,8 @@ class DistCogdoMazeGameAI(DistCogdoGameAI, DistCogdoMazeGameBase):
         self._removeCountdownTimerTask()
         self.doorIsOpen = True
         self.d_broadcastDoAction(Globals.GameActions.OpenDoor, networkTime = self.getCurrentNetworkTime())
-        self._gameTimerExpiredTask = taskMgr.doMethodLater(Globals.SecondsUntilGameEnds, self.handleEndGameTimerExpired, self.taskName(DistCogdoMazeGameAI.TimerExpiredTaskName), [])
+        self._scheduleGameTimer('_gameTimerExpiredTask', Globals.SecondsUntilGameEnds, self.handleEndGameTimerExpired, self.taskName(DistCogdoMazeGameAI.TimerExpiredTaskName))
+        self._sendGameTimer()
 
     def handleCountdownTimer(self):
         self.d_broadcastDoAction(Globals.GameActions.TimeAlert, networkTime = self.getCurrentNetworkTime())

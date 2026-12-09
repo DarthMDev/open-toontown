@@ -206,6 +206,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self.__removeToon(toonId)
         if self._game:
             self._game.handleToonDisconnected(toonId)
+            self._game.updateTimerPresence()
 
         if len(self.toons) == 0:
             self.timer.stop()
@@ -229,6 +230,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
 
         if self._game:
             self._game.handleToonWentSad(toonId)
+            self._game.updateTimerPresence()
 
         if len(self.toons) == 0:
             self.timer.stop()
@@ -252,6 +254,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self.accept(event, self.__handleUnexpectedExit, extraArgs = [
             toonId])
         self.accept('avatarDisconnected-%d' % toonId, self.__handleToonDisconnected)
+        self.accept('avatarReconnected-%d' % toonId, self.__handleToonReconnected)
         self.toons.append(toonId)
         self.responses[toonId] = 0
 
@@ -271,6 +274,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
 
         self.ignore(event)
         self.ignore('avatarDisconnected-%d' % toonId)
+        self.ignore('avatarReconnected-%d' % toonId)
         toon = self.air.doId2do.get(toonId)
         if toon:
             toon.clearInstanceInfo(self.doId if hasattr(self, 'doId') else None)
@@ -278,6 +282,8 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
     def __handleToonDisconnected(self, toonId):
         if toonId not in self.toons:
             return
+        if getattr(self, '_game', None):
+            self._game.updateTimerPresence()
         stateName = self.fsm.getCurrentState().getName()
         if stateName in ('WaitForAllToonsInside', 'Elevator', 'ReservesJoining'):
             if toonId in self.responses and self.responses[toonId] == 0:
@@ -289,6 +295,10 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
                         self.fsm.request('Game')
                     elif stateName == 'ReservesJoining':
                         self.b_setState('Battle')
+
+    def __handleToonReconnected(self, toonId):
+        if toonId in self.toons and getattr(self, '_game', None):
+            self._game.updateTimerPresence()
 
     def getCurrentFloor(self):
         return self.currentFloor

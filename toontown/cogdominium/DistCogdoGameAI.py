@@ -37,6 +37,8 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
         self.fsm.enterInitialState()
         self.difficultyOverride = None
         self.exteriorZoneOverride = None
+        self._gameTimers = {}
+        self._timerPausedAt = None
 
     def setExteriorZone(self, exteriorZone):
         self.exteriorZone = exteriorZone
@@ -76,6 +78,7 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
         DistributedObjectAI.requestDelete(self)
 
     def delete(self):
+        self._clearGameTimers()
         self._interior = None
         self.fsm = None
         self.loadFSM = None
@@ -218,6 +221,12 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
 
         if hasattr(self, '_introBarrier') and self._introBarrier:
             self._introBarrier.clear(senderId)
+        elif self.fsm.getCurrentState().getName() == 'Game':
+            # The returning client has just finished its intro; do not restart
+            # the server game or give it a new full-duration countdown.
+            self.sendUpdateToAvatarId(senderId, 'setGameStart', [
+                globalClockDelta.localToNetworkTime(self.getStartTime())])
+            self._sendGameTimer()
 
     def _handleIntroBarrierDone(self, avIds):
         self.fsm.request('Game')
@@ -228,7 +237,78 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
             globalClockDelta.localToNetworkTime(self.getStartTime())])
 
     def exitGame(self):
-        pass
+        self._clearGameTimers()
+
+    def _scheduleGameTimer(self, attr, delay, callback, name):
+        """Keep timer deadlines so disconnect grace does not consume play time."""
+        delay = max(0.0, delay)
+        self._cancelGameTimer(attr)
+        self._gameTimers[attr] = [delay, callback, name]
+        if self._timerPausedAt is None:
+            self._armGameTimer(attr)
+
+    def _armGameTimer(self, attr):
+        remaining, callback, name = self._gameTimers[attr]
+        self._gameTimers[attr][0] = globalClock.getFrameTime() + remaining
+
+        def expired():
+            self._gameTimers.pop(attr, None)
+            if hasattr(self, attr):
+                delattr(self, attr)
+            callback()
+
+        setattr(self, attr, taskMgr.doMethodLater(remaining, expired, name, []))
+
+    def _cancelGameTimer(self, attr):
+        self._gameTimers.pop(attr, None)
+        if hasattr(self, attr):
+            taskMgr.remove(getattr(self, attr))
+            delattr(self, attr)
+
+    def _clearGameTimers(self):
+        for attr in list(self._gameTimers):
+            self._cancelGameTimer(attr)
+        self._timerPausedAt = None
+
+    def updateTimerPresence(self):
+        if self.fsm.getCurrentState().getName() != 'Game':
+            return
+        toonIds = self.getToonIds()
+        # An empty interior is being torn down, rather than waiting to resume.
+        if not toonIds:
+            return
+        connected = any(toon is not None and not getattr(toon, 'isDisconnected', 0)
+                        for toon in (self.air.doId2do.get(toonId) for toonId in toonIds))
+        if not connected and self._timerPausedAt is None:
+            self._timerPausedAt = globalClock.getRealTime()
+            now = globalClock.getFrameTime()
+            for attr, timer in self._gameTimers.items():
+                timer[0] = max(0.0, timer[0] - now)
+                if hasattr(self, attr):
+                    taskMgr.remove(getattr(self, attr))
+                    delattr(self, attr)
+            self._sendGameTimer()
+        elif connected and self._timerPausedAt is not None:
+            self._startTime += globalClock.getRealTime() - self._timerPausedAt
+            self._timerPausedAt = None
+            for attr in list(self._gameTimers):
+                self._armGameTimer(attr)
+            self._sendGameTimer()
+
+    def _sendGameTimer(self):
+        # Flying has a 30-second server buffer after the player's clock expires.
+        attr = '_timeoutTimerTask' if '_timeoutTimerTask' in self._gameTimers else '_gameTimerExpiredTask'
+        timer = self._gameTimers.get(attr)
+        if timer is None:
+            return
+        remaining = timer[0]
+        if self._timerPausedAt is None:
+            remaining -= globalClock.getFrameTime()
+        remaining = max(0.0, remaining - self.GameTimerBuffer)
+        self.sendUpdate('setGameTimer', [int(self._timerPausedAt is not None), remaining,
+                                       globalClockDelta.getRealNetworkTime()])
+
+    GameTimerBuffer = 0.0
 
     def _handleGameFinished(self, overrideEndless = False):
         if overrideEndless or not (self.EndlessCogdoGames):

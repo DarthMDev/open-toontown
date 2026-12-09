@@ -113,6 +113,16 @@ class CogdoMazeGuiManager:
         if hasattr(self, 'timer') and self._timer is not None:
             self._timer.hide()
             self._timer.stop()
+
+    def syncTimer(self, paused, remaining, callback):
+        if self._timer is None:
+            self._initTimer()
+        self._timer.stop()
+        self._timer.taskTime = 0.0
+        self._timer.setTime(int(remaining))
+        self._timer.show()
+        if not paused:
+            self._timer.countdown(remaining, callback)
         return
 
     def setMessage(self, text, color = None, transition = 'fade'):
