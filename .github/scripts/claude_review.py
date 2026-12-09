@@ -57,9 +57,7 @@ if not text:
     fail("the API returned no text")
 use = out.get("usage", {})
 if out.get("stop_reason") == "max_tokens":
-    text += "
-
-> **Note:** this review hit the output limit and is cut off. Re-run it, or review the remaining files by hand."
+    text += chr(10) * 2 + "> **Note:** this review hit the output limit and is cut off. Re-run it, or review the remaining files by hand."
 text += "\n\n<sub>%s, %s in / %s out tokens. Read-only: nothing was run.</sub>" % (MODEL, use.get("input_tokens"), use.get("output_tokens"))
 gh("/issues/%s/comments" % PR, data=json.dumps({"body": text}).encode())
 print("posted a review on #%s (%s in / %s out tokens)" % (PR, use.get("input_tokens"), use.get("output_tokens")))
