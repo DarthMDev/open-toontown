@@ -301,7 +301,7 @@ class DistributedPlayer(DistributedAvatar.DistributedAvatar, PlayerBase.PlayerBa
             return
         chatString = SCDecoders.decodeSCStaticTextMsg(msgIndex)
         if chatString:
-            self.setChatAbsolute(chatString, CFSpeech | CFQuicktalker | CFTimeout, quiet=1)
+            self._displayPublicSpeedChat(chatString, quiet=1)
         base.talkAssistant.receiveOpenSpeedChat(TalkAssistant.SPEEDCHAT_NORMAL, msgIndex, self.doId)
 
     def b_setSCCustom(self, msgIndex):
@@ -319,8 +319,11 @@ class DistributedPlayer(DistributedAvatar.DistributedAvatar, PlayerBase.PlayerBa
             return
         chatString = SCDecoders.decodeSCCustomMsg(msgIndex)
         if chatString:
-            self.setChatAbsolute(chatString, CFSpeech | CFQuicktalker | CFTimeout)
+            self._displayPublicSpeedChat(chatString)
         base.talkAssistant.receiveOpenSpeedChat(TalkAssistant.SPEEDCHAT_CUSTOM, msgIndex, self.doId)
+
+    def _displayPublicSpeedChat(self, chatString, quiet=0):
+        self.setChatAbsolute(chatString, CFSpeech | CFQuicktalker | CFTimeout, quiet=quiet)
 
     def b_setSCEmote(self, emoteId):
         self.b_setEmoteState(emoteId, animMultiplier=self.animMultiplier)

@@ -13,6 +13,7 @@ from panda3d.otp import *
 import sys
 import os
 import math
+import builtins
 from toontown.toonbase import ToontownAccess
 from toontown.toonbase import TTLocalizer
 from toontown.toonbase import ToontownBattleGlobals
@@ -149,7 +150,40 @@ class ToonBase(OTPBase.OTPBase):
         self.oldX = max(1, base.win.getXSize())
         self.oldY = max(1, base.win.getYSize())
         self.aspectRatio = float(self.oldX) / self.oldY
+        self.cogLevelFontScale = 1.0
+        if getattr(builtins, 'ttaDevice', None) is not None:
+            self._updateTextSizes()
+            self.taskMgr.doMethodLater(0.2, self._updateTextSizes, 'device-text-sizes')
         return
+
+    def _updateTextSizes(self, task=None):
+        device = builtins.ttaDevice
+        value = device.get('toon_talk_text_size')
+        if value not in ('75', '100', '125', '150', '175', '200'):
+            value = '100'
+        NametagGlobals.toon_talk_scale = int(value) / 100.0
+
+        # The Device provider owns persistence. Read the saved value before
+        # the first Cog is created, but only import the client suit class once
+        # the repository exists. Its imports depend on ToonBaseGlobal.base.
+        self._updateCogLevelFontSize()
+        if task is not None:
+            return task.again
+
+    def _updateCogLevelFontSize(self):
+        # Visit existing Cogs only when their setting actually changes.
+        value = builtins.ttaDevice.get('cog_level_font_size')
+        if value not in ('100', '125', '150', '175', '200'):
+            value = '100'
+        scale = int(value) / 100.0
+        if scale != self.cogLevelFontScale:
+            self.cogLevelFontScale = scale
+            cr = getattr(self, 'cr', None)
+            if cr is not None:
+                from toontown.suit.DistributedSuitBase import DistributedSuitBase
+                for obj in cr.doId2do.values():
+                    if isinstance(obj, DistributedSuitBase):
+                        obj.nametag.setCogLevelScale(scale)
 
     def windowEvent(self, win):
         OTPBase.OTPBase.windowEvent(self, win)
