@@ -1,11 +1,16 @@
 from panda3d.core import *
+from toontown.toonbase.ToontownBattleGlobals import LURE_TRACK, THROW_TRACK, SQUIRT_TRACK, LAST_REGULAR_GAG_LEVEL
 CollectionTime = 30
-BarrelRoomIntroTimeout = 15.0
+BarrelRoomIntroTimeout = 11.0
 RewardUiTime = 5.0
 EndWithAllBarrelsCollected = False
 ShowRewardUI = False
 AllBarrelsCollectedTime = 5.0
 ToonUp = (2, 4)
+GagBarrelModel = 'phase_4/models/cogHQ/gagTank'
+GagBarrelScale = 0.5
+GagBarrelRewardPerGrab = 5
+GagBarrelLevel = LAST_REGULAR_GAG_LEVEL
 BarrelProps = [{'pos': (-10, -66, 0),
   'heading': 9},
  {'pos': (-7.8, -54.5, 0),
@@ -15,7 +20,8 @@ BarrelProps = [{'pos': (-10, -66, 0),
  {'pos': (-8.9, -33.5, 0),
   'heading': 142},
  {'pos': (-9.6, -19.8, 0),
-  'heading': 94},
+  'heading': 105,
+  'gagTrack': LURE_TRACK},
  {'pos': (7.8, -63.9, 0),
   'heading': 169},
  {'pos': (10, -44.5, 0),
@@ -23,9 +29,11 @@ BarrelProps = [{'pos': (-10, -66, 0),
  {'pos': (7.4, -36.6, 0),
   'heading': 127},
  {'pos': (10.6, -27.5, 0),
-  'heading': 141},
+  'heading': -90,
+  'gagTrack': THROW_TRACK},
  {'pos': (10, -14.4, 0),
-  'heading': 2}]
+  'heading': -75,
+  'gagTrack': SQUIRT_TRACK}]
 StomperProps = [{'path': '**/stomper_GRP_01/stomper_cylinder_01',
   'motion': 'up'},
  {'path': '**/stomper_GRP_02/stomper_cylinder_034',

@@ -664,7 +664,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         if self._wantBarrelRoom and not self.isBossFloor(self.currentFloor):
             score = self.getGameScore()
             self.barrelRoom.setScore(score if score else 1.0)
-            self.brBarrier = ToonBarrier.ToonBarrier('waitBrIntroDone', self.uniqueName('waitBrIntroDone'), self.toons, CogdoBarrelRoomConsts.BarrelRoomIntroTimeout, doneFunc = self.__brIntroDone)
+            self.brBarrier = ToonBarrier.ToonBarrier('waitBrIntroDone', self.uniqueName('waitBrIntroDone'), self.toons, CogdoBarrelRoomConsts.BarrelRoomIntroTimeout + 4.0, doneFunc = self.__brIntroDone)
         else:
             self.__brIntroDone()
 
@@ -904,6 +904,8 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
     def enterResting(self):
         self._cleanupGame()
         if self._wantBarrelRoom and not self.isBossFloor(self.currentFloor):
+            if self.barrelRoom:
+                self.barrelRoom.activateGagBarrels()
             self.intElevator = DistributedCogdoElevatorIntAI(self.air, self, self.toons)
             self.intElevator.generateWithRequired(self.zoneId)
         else:
@@ -955,6 +957,8 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self.fsm.request('Elevator')
 
     def exitResting(self):
+        if self.barrelRoom:
+            self.barrelRoom.deactivateGagBarrels()
         if getattr(self, 'intElevator', None):
             self.intElevator.requestDelete()
             self.intElevator = None
@@ -1000,6 +1004,18 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
     def chooseSOSCard(self, difficulty):
         if difficulty < 0 or difficulty > 5:
             return None
+
+        isLawbot = getattr(getattr(self, 'bldg', None), 'track', None) == 'l'
+        if isLawbot:
+            if difficulty <= 1:
+                minStars, maxStars = (1, 2)
+            elif difficulty <= 3:
+                minStars, maxStars = (2, 3)
+            elif difficulty == 4:
+                minStars, maxStars = (3, 4)
+            else:
+                minStars, maxStars = (4, 4)
+            return random.choice(NPCToons.npcFriendsMinMaxStars(minStars, maxStars))
 
         if difficulty <= 1:
             card = random.choice(NPCToons.npcFriendsMinMaxStars(0, 1))

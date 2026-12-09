@@ -626,9 +626,14 @@ class CogdoFlyingLocalPlayer(CogdoFlyingPlayer):
         elif toonPos[2] < 0.0 and self.state in ['FreeFly', 'FlyingUp'] and self.allowFuelDeath():
             self.postSpawnState = 'Running'
             self.game.distGame.b_toonDied(self.toon.doId)
-        if toonPos[2] > self._levelBounds[2][1]:
-            self.controlVelocity[2] = 0.0
-            self.fanVelocity[2] = 0.0
+        if toonPos[2] >= self._levelBounds[2][1]:
+            if self.controlVelocity[2] > 0.0:
+                self.controlVelocity[2] = 0.0
+            if self.fanVelocity[2] > 0.0:
+                self.fanVelocity[2] = 0.0
+            for fanVel in self.fanIndex2ToonVelocity.values():
+                if fanVel[2] > 0.0:
+                    fanVel[2] = 0.0
         toonPos = Vec3(clamp(toonPos[0], self._levelBounds[0][0], self._levelBounds[0][1]), clamp(toonPos[1], self._levelBounds[1][0], self._levelBounds[1][1]), clamp(toonPos[2], self._levelBounds[2][0], self._levelBounds[2][1]))
         if self.isHeadInCeiling and toonPos[2] > self.surfacePoint[2]:
             toonPos[2] = self.surfacePoint[2]
