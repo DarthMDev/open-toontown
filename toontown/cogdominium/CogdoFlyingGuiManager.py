@@ -94,10 +94,13 @@ class CogdoFlyingGuiManager:
         return
 
     def syncTimer(self, paused, remaining, callback):
+        if self._timer is None:
+            self._initTimer()
         self._timer.stop()
         self._timerDuration = remaining
         self._timer.taskTime = 0.0
         self._timer.setTime(int(remaining))
+        self._timer.show()
         if not paused:
             self._timer.countdown(remaining, callback)
 
