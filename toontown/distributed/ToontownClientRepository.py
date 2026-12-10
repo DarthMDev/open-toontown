@@ -427,14 +427,10 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
             localAvatar.setLocation(parentId, zoneId)
             localAvatar.generateInit()
             localAvatar.generate()
-            # Astron's owner generate includes every required field, including
-            # private fields without broadcast/ownrecv (e.g. previous access).
-            # Filtering them shifts the iterator and corrupts the DNA blob.
-            dclass.receiveUpdateAllRequired(localAvatar, di)
+            dclass.receiveUpdateBroadcastRequiredOwner(localAvatar, di)
             localAvatar.announceGenerate()
             localAvatar.postGenerateMessage()
             self.doId2do[avatarId] = localAvatar
-            dclass.receiveUpdateOther(localAvatar, di)
             localAvatar.initInterface()
             self.sendGetFriendsListRequest()
             self.loginFSM.request('playingGame')
