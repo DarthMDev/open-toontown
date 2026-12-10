@@ -9,9 +9,11 @@ Every typed message is also written to the chat log (CHAT_LOG, one JSON line eac
 was whispered to, what was typed, what was shown, and whether it was passed on, caught by the filter, or dropped for a mute or a
 flood). The older filter log keeps only the caught messages and mutes.
 """
+import gzip
 import json
 import os
 import re
+import shutil
 import time
 import unicodedata
 from collections import deque
@@ -58,8 +60,7 @@ class ChatPolicy:
     LOG_FILE = os.environ.get('CHAT_FILTER_LOG', '/ot/data/logs/chat-filter.log')
     LOG_MAX = 5 * 1024 * 1024
     CHAT_LOG_FILE = os.environ.get('CHAT_LOG', '/ot/data/logs/chat.log')
-    CHAT_LOG_MAX = 10 * 1024 * 1024  # then it is renamed chat.log.1 (older ones move up), keeping CHAT_LOG_KEEP old files
-    CHAT_LOG_KEEP = 5
+    CHAT_LOG_MAX = 10 * 1024 * 1024  # then it is compressed into the archive folder next to it (chat-archive/chat-<time>.log.gz), never deleted
 
     def __init__(self, logFile=None, chatLogFile=None):
         self.logFile = logFile if logFile is not None else self.LOG_FILE
@@ -112,6 +113,15 @@ class ChatPolicy:
         self.mutedUntil.pop(avId, None)
         self.strikes.pop(avId, None)
 
+    def __archiveChatLog(self, path):
+        """Compress the full chat log into chat-archive/ beside it and start a new one. Old archives are kept."""
+        folder = os.path.join(os.path.dirname(path), 'chat-archive')
+        os.makedirs(folder, exist_ok=True)
+        name = os.path.join(folder, 'chat-%s.log.gz' % time.strftime('%Y%m%d-%H%M%S', time.gmtime()))
+        with open(path, 'rb') as src, gzip.open(name, 'wb') as dst:
+            shutil.copyfileobj(src, dst)
+        os.remove(path)
+
     def __logChat(self, status, avId, kind, toAvId, said, shown):
         """One line in the chat log for every typed message the filter sees. status: ok, caught (bad words masked),
         muted (dropped, the toon is muted) or flood (dropped, too fast)."""
@@ -121,10 +131,7 @@ class ChatPolicy:
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
             if os.path.exists(path) and os.path.getsize(path) > self.CHAT_LOG_MAX:
-                for n in range(self.CHAT_LOG_KEEP, 1, -1):
-                    if os.path.exists('%s.%d' % (path, n - 1)):
-                        os.replace('%s.%d' % (path, n - 1), '%s.%d' % (path, n))
-                os.replace(path, path + '.1')
+                self.__archiveChatLog(path)
             with open(path, 'a', encoding='utf-8') as f:
                 f.write(json.dumps({'time': int(time.time()), 'avId': avId, 'kind': kind, 'to': toAvId, 'status': status,
                                     'said': said, 'shown': shown.replace('\x07', '*')}) + '\n')
