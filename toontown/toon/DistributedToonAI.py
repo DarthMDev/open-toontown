@@ -4310,6 +4310,15 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def setDisconnectedState(self, disconnected):
         disconnected = 1 if disconnected else 0
         if disconnected == self.isDisconnected:
+            if not disconnected:
+                # A replacement connection can take ownership before the old connection reports a disconnect.
+                # Its client still needs arrival and friend details, even though this toon never entered the grace period.
+                self._announceArrival()
+                try:
+                    self.sendFriendDetails()
+                    self.notifyFriendsOnline(1)
+                except Exception:
+                    self.notify.warning('friend details failed on owner replacement for %s: %s' % (self.doId, traceback.format_exc()))
             return
         self.isDisconnected = disconnected
         if disconnected:
