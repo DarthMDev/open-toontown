@@ -5,11 +5,15 @@ clients may no longer send typed chat to anyone themselves: it goes to the UberD
 (whispers), and both ask this module what may be passed on. A modified client therefore cannot get a word past it.
 
 Words caught are replaced with \\x07 characters (the clients show those as garbled words, see scrubTalk).
-Only messages the filter caught, and mutes, are written to the log (never ordinary chat).
+Every typed message is also written to the chat log (CHAT_LOG, one JSON line each: time, avatar id, open or whisper, who it
+was whispered to, what was typed, what was shown, and whether it was passed on, caught by the filter, or dropped for a mute or a
+flood). The older filter log keeps only the caught messages and mutes.
 """
+import gzip
 import json
 import os
 import re
+import shutil
 import time
 import unicodedata
 from collections import deque
@@ -55,9 +59,12 @@ class ChatPolicy:
     MUTE_MAX = 6 * 3600
     LOG_FILE = os.environ.get('CHAT_FILTER_LOG', '/ot/data/logs/chat-filter.log')
     LOG_MAX = 5 * 1024 * 1024
+    CHAT_LOG_FILE = os.environ.get('CHAT_LOG', '/ot/data/logs/chat.log')
+    CHAT_LOG_MAX = 10 * 1024 * 1024  # then it is compressed into the archive folder next to it (chat-archive/chat-<time>.log.gz), never deleted
 
-    def __init__(self, logFile=None):
+    def __init__(self, logFile=None, chatLogFile=None):
         self.logFile = logFile if logFile is not None else self.LOG_FILE
+        self.chatLogFile = chatLogFile if chatLogFile is not None else self.CHAT_LOG_FILE
         self.recent = {}             # avId -> times of its latest messages
         self.strikes = {}            # avId -> times of its latest caught messages
         self.mutedUntil = {}         # avId -> when its mute ends
@@ -69,17 +76,20 @@ class ChatPolicy:
         now = time.time() if now is None else now
         until = self.mutedUntil.get(avId, 0.0)
         if until > now:
+            self.__logChat('muted', avId, kind, toAvId, sanitize(text), '')
             return False, '', int(until - now) + 1
         times = self.recent.setdefault(avId, deque())
         while times and now - times[0] > self.FLOOD_SECONDS:
             times.popleft()
         if len(times) >= self.FLOOD_MESSAGES:
+            self.__logChat('flood', avId, kind, toAvId, sanitize(text), '')
             return False, '', 0
         times.append(now)
         clean = sanitize(text)
         if not clean:
             return False, '', 0
         masked, caught = maskBadWords(clean)
+        self.__logChat('caught' if caught else 'ok', avId, kind, toAvId, clean, masked)
         if caught:
             self.__log('caught', avId, kind, toAvId, clean, masked)
             hits = self.strikes.setdefault(avId, deque())
@@ -102,6 +112,31 @@ class ChatPolicy:
     def unmute(self, avId):
         self.mutedUntil.pop(avId, None)
         self.strikes.pop(avId, None)
+
+    def __archiveChatLog(self, path):
+        """Compress the full chat log into chat-archive/ beside it and start a new one. Old archives are kept."""
+        folder = os.path.join(os.path.dirname(path), 'chat-archive')
+        os.makedirs(folder, exist_ok=True)
+        name = os.path.join(folder, 'chat-%s.log.gz' % time.strftime('%Y%m%d-%H%M%S', time.gmtime()))
+        with open(path, 'rb') as src, gzip.open(name, 'wb') as dst:
+            shutil.copyfileobj(src, dst)
+        os.remove(path)
+
+    def __logChat(self, status, avId, kind, toAvId, said, shown):
+        """One line in the chat log for every typed message the filter sees. status: ok, caught (bad words masked),
+        muted (dropped, the toon is muted) or flood (dropped, too fast)."""
+        path = self.chatLogFile
+        if not path or not said:
+            return
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if os.path.exists(path) and os.path.getsize(path) > self.CHAT_LOG_MAX:
+                self.__archiveChatLog(path)
+            with open(path, 'a', encoding='utf-8') as f:
+                f.write(json.dumps({'time': int(time.time()), 'avId': avId, 'kind': kind, 'to': toAvId, 'status': status,
+                                    'said': said, 'shown': shown.replace('\x07', '*')}) + '\n')
+        except OSError:
+            pass
 
     def __log(self, event, avId, kind, toAvId, original, masked, seconds=0):
         if not self.logFile:
