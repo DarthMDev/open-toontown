@@ -104,3 +104,7 @@ skip-phone-quest true
 
 # fish bingo needs a server-side manager that this snapshot lacks
 want-fish-bingo 1
+# turn this off to fix ceo golfing so it actually affects him
+want-ceo-golf-classic-damage false
+
+
