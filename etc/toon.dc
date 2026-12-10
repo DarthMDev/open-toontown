@@ -1610,6 +1610,7 @@ dclass DistCogdoGame : DistributedObject {
   setToonDisconnect(uint32) broadcast;
   setAvatarReady() airecv clsend;
   setGameStart(int16) broadcast;
+  setGameTimer(uint8, float64, int16) broadcast ram;
   setGameFinish(int16) broadcast;
 };
 

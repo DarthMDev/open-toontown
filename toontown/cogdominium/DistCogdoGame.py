@@ -34,6 +34,7 @@ class DistCogdoGame(DistCogdoGameBase, DistributedObject):
         self.difficultyOverride = None
         self.exteriorZoneOverride = None
         self._pendingResumeState = None
+        self._gameTimerState = None
         self._gotInterior = StateVar(False)
         self._toonsInEntranceElev = StateVar(False)
         self._wantStashElevator = StateVar(False)
@@ -271,11 +272,25 @@ class DistCogdoGame(DistCogdoGameBase, DistributedObject):
     def getStartTime(self):
         return self._startTime
 
+    def setGameTimer(self, paused, remaining, timestamp):
+        self._gameTimerState = (paused, remaining, timestamp)
+        if self.fsm.getCurrentState().getName() == 'Game':
+            self._applyGameTimer()
+
+    def _applyGameTimer(self):
+        if self._gameTimerState is None:
+            return
+        paused, remaining, timestamp = self._gameTimerState
+        if not paused:
+            remaining -= max(0.0, globalClockDelta.localElapsedTime(timestamp))
+        self.game.guiMgr.syncTimer(bool(paused), max(0.0, remaining), self.game._handleTimerExpired)
+
     def enterGame(self):
         if SCHELLGAMES_DEV:
             self.acceptOnce('escape', messenger.send, ['magicWord', ['~endgame']])
 
     def exitGame(self):
+        self._gameTimerState = None
         if SCHELLGAMES_DEV:
             self.ignore('escape')
 

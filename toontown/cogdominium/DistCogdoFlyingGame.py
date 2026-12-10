@@ -148,6 +148,7 @@ class DistCogdoFlyingGame(DistCogdoGame):
     def enterGame(self):
         DistCogdoGame.enterGame(self)
         self.game.start()
+        self._applyGameTimer()
 
     def exitGame(self):
         self.game.exit()

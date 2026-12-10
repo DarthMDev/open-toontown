@@ -80,6 +80,7 @@ class DistCogdoMazeGame(DistCogdoGame, DistCogdoMazeGameBase):
     def enterGame(self):
         DistCogdoGame.enterGame(self)
         self.game.start()
+        self._applyGameTimer()
 
     def exitGame(self):
         DistCogdoGame.exitGame(self)

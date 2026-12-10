@@ -1010,16 +1010,9 @@ class LoadAvatarOperation(AvatarOperation):
         datagram.addChannel(self.sender << 32 | self.avId)  # accountId in high 32 bits, avatar in low.
         self.loginManager.air.send(datagram)
 
-        if alreadyActive:
-            self.loginManager.air.setOwner(self.avId, channel)
-            if isReconnecting:
-                self.loginManager.sendAvatarDisconnectedState(self.avId, 0)
-        else:
-            def _grantOwner(task, alm=self.loginManager, avId=self.avId, ch=channel, token=sessionToken):
-                if alm.avatarSessionTokens.get(avId) == token and avId not in alm.disconnectedAvatars:
-                    alm.air.setOwner(avId, ch)
-                return task.done
-            taskMgr.doMethodLater(0.05, _grantOwner, 'grant-owner-%d' % self.avId)
+        self.loginManager.grantOwnerWhenActive(
+            self.avId, channel, sessionToken, accessLevel,
+            activationSent=not alreadyActive)
 
         self._handleDone()
 
@@ -1207,7 +1200,7 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
         accId = self.air.getAccountIdFromSender()
         if currentAvId and avId:
             # An avatar has already been chosen!
-            self.closeConnection(accountId, reason='An avatar is already chosen!', isAccount=True)
+            self.closeConnection(accId, reason='An avatar is already chosen!', isAccount=True)
             return
         elif not currentAvId and not avId:
             # I don't think we need to do anything extra here
@@ -1221,10 +1214,48 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
             # Otherwise, the client wants to unload the avatar; run an UnloadAvatarOperation.
             self.runGameOperation(UnloadAvatarOperation, currentAvId)
 
+    def grantOwnerWhenActive(self, avId, channel, token, accessLevel, activationSent=False):
+        """Session bookkeeping can outlive an object deleted by an instance or
+        logout. Ask DBSS, and wait for real activation before granting ownership."""
+        state = {'activationSent': activationSent, 'attempts': 0}
+
+        def current():
+            return self.avatarSessionTokens.get(avId) == token and avId not in self.disconnectedAvatars
+
+        def check(task=None):
+            if current():
+                self.air.getActivated(avId, ready)
+            if task is not None:
+                return task.done
+
+        def ready(objectId, active):
+            if objectId != avId or not current():
+                return
+            if active:
+                # Same-account browser replacement must also emit a new owner generate.
+                self.air.setOwner(avId, 0)
+                self.air.setOwner(avId, channel)
+                self.sendAvatarDisconnectedState(avId, 0)
+                return
+            if not state['activationSent']:
+                self.air.sendActivate(avId, 0, 0, self.air.dclassesByName['DistributedToonUD'],
+                                      {'setAccessLevel': (accessLevel,)})
+                state['activationSent'] = True
+            state['attempts'] += 1
+            if state['attempts'] >= 100:
+                self.notify.warning('Avatar %s did not activate before owner grant' % avId)
+                self.closeConnection(self.avatarAccounts.get(avId, 0),
+                                     reason='Avatar activation timed out. Please sign in again.', isAccount=True)
+                return
+            taskMgr.doMethodLater(0.1, check, 'grant-owner-%d' % avId)
+
+        check()
+
     def requestCleanDisconnect(self):
         accountId = self.air.getAccountIdFromSender()
         if accountId:
             self.cleanDisconnectAccounts.add(accountId)
+            self.notify.info('Clean disconnect requested for account %s' % accountId)
 
     def sendAvatarDisconnectedState(self, avId, disconnected):
         avDclass = self.air.dclassesByName['DistributedToonUD']
@@ -1343,6 +1374,7 @@ class AstronLoginManagerUD(DistributedObjectGlobalUD):
             return
         if accountId in self.cleanDisconnectAccounts:
             self.cleanDisconnectAccounts.discard(accountId)
+            self.notify.info('Clean disconnect unloading avatar %s' % avId)
             self.unloadAvatarFromServer(accountId, avId, graceTimedOut=False)
             return
         if avId in self.disconnectedAvatars:
