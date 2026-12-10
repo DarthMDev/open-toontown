@@ -12,6 +12,7 @@ from otp.chat import ChatManager
 from .TTChatInputSpeedChat import TTChatInputSpeedChat
 from .TTChatInputNormal import TTChatInputNormal
 from .TTChatInputWhiteList import TTChatInputWhiteList
+from .ChatHistoryPanel import ChatHistoryPanel
 
 class HackedDirectRadioButton(DirectCheckButton):
 
@@ -38,6 +39,13 @@ class ToontownChatManager(ChatManager.ChatManager):
         self.openScSfx.setVolume(0.6)
         self.scButton = DirectButton(image=(gui.find('**/ChtBx_ChtBtn_UP'), gui.find('**/ChtBx_ChtBtn_DN'), gui.find('**/ChtBx_ChtBtn_RLVR')), pos=TTLocalizer.TCMscButtonPos, scale=1.179, relief=None, image_color=Vec4(0.75, 1, 0.6, 1), text=('', OTPLocalizer.GlobalSpeedChatName, OTPLocalizer.GlobalSpeedChatName), text_scale=TTLocalizer.TCMscButton, text_fg=Vec4(1, 1, 1, 1), text_shadow=Vec4(0, 0, 0, 1), text_pos=(0, -0.09), textMayChange=0, sortOrder=DGG.FOREGROUND_SORT_INDEX, command=self.__scButtonPressed, clickSound=self.openScSfx)
         self.scButton.hide()
+        self.historyPanel = ChatHistoryPanel()
+        self.historyButton = DirectButton(image=(gui.find('**/ChtBx_ChtBtn_UP'), gui.find('**/ChtBx_ChtBtn_DN'), gui.find('**/ChtBx_ChtBtn_RLVR')), pos=(TTLocalizer.TCMscButtonPos[0] + 0.135, 0, TTLocalizer.TCMscButtonPos[2]), scale=1.179, relief=None, image_color=Vec4(1, 0.85, 0.5, 1), text=('', 'History', 'History'), text_scale=0.05, text_fg=Vec4(1, 1, 1, 1), text_shadow=Vec4(0, 0, 0, 1), text_pos=(0, -0.09), textMayChange=0, sortOrder=DGG.FOREGROUND_SORT_INDEX, command=self.historyPanel.toggle)
+        self.historyButton.hide()
+        # The History button sits in the chat button row: it appears and disappears together with the Speed Chat button.
+        scShow, scHide = self.scButton.show, self.scButton.hide
+        self.scButton.show = lambda *args, **kw: (scShow(*args, **kw), self.historyButton.show())[0]
+        self.scButton.hide = lambda *args, **kw: (scHide(*args, **kw), self.historyButton.hide(), self.historyPanel.hide())[0]
         self.whisperFrame = DirectFrame(parent=aspect2dp, relief=None, image=DGG.getDefaultDialogGeom(), image_scale=(0.45, 0.45, 0.45), image_color=OTPGlobals.GlobalDialogColor, pos=(-0.4, 0, 0.754), text=OTPLocalizer.ChatManagerWhisperTo, text_wordwrap=7.0, text_scale=TTLocalizer.TCMwhisperFrame, text_fg=Vec4(0, 0, 0, 1), text_pos=(0, 0.14), textMayChange=1, sortOrder=DGG.FOREGROUND_SORT_INDEX)
         self.whisperFrame.hide()
         self.whisperButton = DirectButton(parent=self.whisperFrame, image=(gui.find('**/ChtBx_ChtBtn_UP'), gui.find('**/ChtBx_ChtBtn_DN'), gui.find('**/ChtBx_ChtBtn_RLVR')), pos=(-0.125, 0, -0.1), scale=1.179, relief=None, image_color=Vec4(1, 1, 1, 1), text=('',
@@ -74,6 +82,10 @@ class ToontownChatManager(ChatManager.ChatManager):
         del self.normalButton
         self.scButton.destroy()
         del self.scButton
+        self.historyButton.destroy()
+        del self.historyButton
+        self.historyPanel.destroy()
+        del self.historyPanel
         del self.openScSfx
         self.whisperFrame.destroy()
         del self.whisperFrame
