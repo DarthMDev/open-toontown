@@ -40,7 +40,11 @@ class ToontownChatManager(ChatManager.ChatManager):
         self.scButton = DirectButton(image=(gui.find('**/ChtBx_ChtBtn_UP'), gui.find('**/ChtBx_ChtBtn_DN'), gui.find('**/ChtBx_ChtBtn_RLVR')), pos=TTLocalizer.TCMscButtonPos, scale=1.179, relief=None, image_color=Vec4(0.75, 1, 0.6, 1), text=('', OTPLocalizer.GlobalSpeedChatName, OTPLocalizer.GlobalSpeedChatName), text_scale=TTLocalizer.TCMscButton, text_fg=Vec4(1, 1, 1, 1), text_shadow=Vec4(0, 0, 0, 1), text_pos=(0, -0.09), textMayChange=0, sortOrder=DGG.FOREGROUND_SORT_INDEX, command=self.__scButtonPressed, clickSound=self.openScSfx)
         self.scButton.hide()
         self.historyPanel = ChatHistoryPanel()
-        self.historyButton = DirectButton(image=(gui.find('**/ChtBx_ChtBtn_UP'), gui.find('**/ChtBx_ChtBtn_DN'), gui.find('**/ChtBx_ChtBtn_RLVR')), pos=(TTLocalizer.TCMscButtonPos[0] + 0.135, 0, TTLocalizer.TCMscButtonPos[2]), scale=1.179, relief=None, image_color=Vec4(1, 0.85, 0.5, 1), text=('', 'History', 'History'), text_scale=0.05, text_fg=Vec4(1, 1, 1, 1), text_shadow=Vec4(0, 0, 0, 1), text_pos=(0, -0.09), textMayChange=0, sortOrder=DGG.FOREGROUND_SORT_INDEX, command=self.historyPanel.toggle)
+        # Placed from the other two buttons, so it follows whatever layout they have (the phone build moves and enlarges them):
+        # same parent and size as Speed Chat, one step further along the row.
+        self.historyButton = DirectButton(parent=self.scButton.getParent(), image=(gui.find('**/ChtBx_ChtBtn_UP'), gui.find('**/ChtBx_ChtBtn_DN'), gui.find('**/ChtBx_ChtBtn_RLVR')), relief=None, image_color=Vec4(1, 0.85, 0.5, 1), text=('', 'History', 'History'), text_scale=TTLocalizer.TCMscButton, text_fg=Vec4(1, 1, 1, 1), text_shadow=Vec4(0, 0, 0, 1), text_pos=(0, -0.09), textMayChange=0, sortOrder=DGG.FOREGROUND_SORT_INDEX, command=self.historyPanel.toggle)
+        self.historyButton.setScale(self.scButton.getScale())
+        self.historyButton.setPos(self.scButton.getPos() * 2 - self.normalButton.getPos())
         self.historyButton.hide()
         # The History button sits in the chat button row: it appears and disappears together with the Speed Chat button.
         scShow, scHide = self.scButton.show, self.scButton.hide
