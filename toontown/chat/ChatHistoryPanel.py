@@ -16,10 +16,10 @@ class ChatHistoryPanel:
         gui = loader.loadModel('phase_3/models/gui/quit_button')
         img = (gui.find('**/QuitBtn_UP'), gui.find('**/QuitBtn_DN'), gui.find('**/QuitBtn_RLVR'))
         self.frame = DirectFrame(parent=aspect2dp, relief=None, image=DGG.getDefaultDialogGeom(), image_scale=(1.75, 1, 1.05),
-                                 image_color=OTPGlobals.GlobalDialogColor, pos=(0, 0, 0.05), scale=1.45, sortOrder=DGG.FOREGROUND_SORT_INDEX + 100)
+                                 image_color=OTPGlobals.GlobalDialogColor, pos=(0, 0, 0.14), scale=1.1, sortOrder=DGG.FOREGROUND_SORT_INDEX + 100)
         self.title = DirectLabel(parent=self.frame, relief=None, text='Chat history', text_scale=0.06, text_fg=(0, 0, 0, 1), pos=(0, 0, 0.44))
-        self.text = OnscreenText(parent=self.frame, text='', pos=(-0.82, 0.37), scale=0.043, fg=(0, 0, 0, 1), align=TextNode.ALeft,
-                                 wordwrap=36, mayChange=True)
+        self.text = OnscreenText(parent=self.frame, text='', pos=(-0.82, 0.36), scale=0.05, fg=(0, 0, 0, 1), align=TextNode.ALeft,
+                                 wordwrap=31, mayChange=True)
         self.older = DirectButton(parent=self.frame, image=img, image_scale=(0.6, 1, 0.9), relief=None, text='Older', text_scale=0.04,
                                   text_pos=(0, -0.012), pos=(-0.55, 0, -0.47), command=self.__turn, extraArgs=[1])
         self.newer = DirectButton(parent=self.frame, image=img, image_scale=(0.6, 1, 0.9), relief=None, text='Newer', text_scale=0.04,
