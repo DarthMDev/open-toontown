@@ -1,0 +1,45 @@
+name: Claude review sweep
+
+# Fallback for "Claude review": GitHub blocks the pull_request_target trigger on public repositories unless an Actions policy allows
+# it, so reviews were not starting on their own. This runs every 10 minutes from the default branch and reviews any open pull request
+# (into BASES, updated in the last 7 days) that has no review comment yet, at most 3 per run. Same rules as "Claude review": it never
+# checks out or runs the pull request's code, Claude has no tools, and it only posts one comment per pull request.
+# Needs the repository secret ANTHROPIC_API_KEY; without it the job skips itself. Run it by hand from Actions > Claude review sweep.
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: claude-review-sweep
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is the key set?
+        id: key
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "ANTHROPIC_API_KEY is not set, skipping"; echo "have=no" >> "$GITHUB_OUTPUT"; else echo "have=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Check out the default branch (never a pull request)
+        if: steps.key.outputs.have == 'yes'
+        uses: actions/checkout@v4
+
+      - name: Review what is waiting
+        if: steps.key.outputs.have == 'yes'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASES: anywhere,remaster
+        run: python3 .github/scripts/review_sweep.py
