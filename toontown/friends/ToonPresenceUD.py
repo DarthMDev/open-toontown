@@ -48,9 +48,8 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
     LEFT_GRACE = 30.0
 
     def avatarOnline(self, avId, friends, districtName):
-        if self.online.get(avId) == set(friends) and self.district.get(avId) == districtName:
-            return                       # already known (the districts repeat this every minute to keep the list true)
-        self.notify.info('toon %s is playing in %s' % (avId, districtName))
+        if self.online.get(avId) != set(friends) or self.district.get(avId) != districtName:
+            self.notify.info('toon %s is playing in %s' % (avId, districtName))
         # returning: this toon is already known (it just changed district, and the new district may report it before the old one reports it gone)
         returning = avId in self.online or taskMgr.hasTaskNamed(self.__leftTask(avId))
         taskMgr.remove(self.__leftTask(avId))
@@ -60,11 +59,17 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
         for friendId in friends:
             if friendId in self.district:
                 if returning and friendId in known:
-                    # no log on message for a toon that only changed district, but its own client may have lost who is online: say so quietly (2)
+                    # Either client may have missed an update while reconnecting. Resync both, including on the
+                    # district's periodic refresh, without repeating the log on message (2 means quiet).
+                    self.sendUpdateToAvatarId(friendId, 'friendOnline', [avId, 2])
                     self.sendUpdateToAvatarId(avId, 'friendOnline', [friendId, 2])
                 else:
                     self.sendUpdateToAvatarId(friendId, 'friendOnline', [avId, 1])
                     self.sendUpdateToAvatarId(avId, 'friendOnline', [friendId, 1])
+            elif friendId not in self.online:
+                # A friend's departure may have happened while this client was disconnected. Keep the district-change
+                # grace period for friends still in self.online, but clear friends already known to have left.
+                self.sendUpdateToAvatarId(avId, 'friendOnline', [friendId, 0])
 
     def avatarOffline(self, avId, districtName):
         if avId not in self.online or self.district.get(avId) != districtName:
