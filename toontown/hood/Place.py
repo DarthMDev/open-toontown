@@ -768,6 +768,25 @@ class Place(StateData, FriendsListManager):
         taskMgr.remove('resumeFacilityVisibility')
         taskMgr.doMethodLater(0.1, self._applyResumeFacilityVisibilityTask, 'resumeFacilityVisibility')
 
+    def _restoreResumePosition(self, posHpr):
+        # Saved coordinates are restored in render space, after cancelling any
+        # pending parent request left over from the previous connection.
+        base.localAvatar.b_setParent(ToontownGlobals.SPRender)
+        base.localAvatar.setPosHpr(render, *posHpr)
+        self._applyResumeFacilityVisibility()
+        from otp.level import LevelUtil
+        for key in ('factory', 'mint', 'stage', 'countryClub'):
+            facility = bboard.get(key)
+            if facility is None or facility.geom is None:
+                continue
+            if not LevelUtil.hasFloorBelow(facility.geom, base.localAvatar):
+                self.notify.warning('Invalid %s resume position %s; using entrance' % (key, posHpr))
+                if key == 'factory':
+                    facility.placeLocalToon()
+                else:
+                    facility.rooms[0].placeLocalToon()
+            break
+
     def _applyResumeFacilityVisibilityTask(self, task):
         self._applyResumeFacilityVisibility()
         return task.done
@@ -823,7 +842,7 @@ class Place(StateData, FriendsListManager):
                 import traceback
                 teleportNotify.warning('could not place the toon next to friend %s: %s' % (avId, traceback.format_exc()))
         elif 'resumePosHpr' in requestStatus and requestStatus['resumePosHpr']:
-            base.localAvatar.setPosHpr(*requestStatus['resumePosHpr'])
+            self._restoreResumePosition(requestStatus['resumePosHpr'])
 
         base.transitions.irisIn()
         self.nextState = requestStatus.get('nextState', 'walk')

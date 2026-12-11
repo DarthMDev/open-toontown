@@ -1,5 +1,28 @@
 import string
+from panda3d.core import CollisionNode, CollisionSegment, CollisionHandlerQueue, CollisionTraverser
 from . import LevelConstants
+
+def hasFloorBelow(geom, toon):
+    """Check a restored position against the facility's loaded floor collision."""
+    from toontown.toonbase import ToontownGlobals
+    pos = toon.getPos(geom)
+    # Allow jumping/falling positions and a little network rounding at floor
+    # height, but reject coordinates outside the map or below its floor.
+    node = CollisionNode('resumeFloorProbe')
+    node.setFromCollideMask(ToontownGlobals.FloorBitmask)
+    node.setIntoCollideMask(0)
+    node.addSolid(CollisionSegment(pos.x, pos.y, pos.z + 1,
+                                   pos.x, pos.y, pos.z - 50))
+    probe = geom.attachNewNode(node)
+    queue = CollisionHandlerQueue()
+    traverser = CollisionTraverser('resumeFloorProbe')
+    traverser.addCollider(probe, queue)
+    try:
+        traverser.traverse(geom)
+        return queue.getNumEntries() > 0
+    finally:
+        traverser.removeCollider(probe)
+        probe.removeNode()
 
 def getZoneNum2Node(levelModel, logFunc = lambda str: str):
 
