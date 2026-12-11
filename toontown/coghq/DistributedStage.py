@@ -103,7 +103,7 @@ class DistributedStage(DistributedObject.DistributedObject):
                 self.allRooms.append(hallway)
                 self.listenForFloorEvents(hallway)
 
-        resuming = self.rooms[0]._isResuming()
+        resuming = bool(self.rooms and self.rooms[0]._isResuming())
         if not resuming:
             self.placeToon()
 
@@ -141,13 +141,15 @@ class DistributedStage(DistributedObject.DistributedObject):
         base.transitions.irisIn()
         # Teleport-in restores the room and battle state on reconnect. The
         # normal startup callback would hide that room and force walking.
-        if not resuming:
-            taskMgr.doMethodLater(0.25, self._delayedInit, self.uniqueName('delayedInit'))
+        taskMgr.doMethodLater(0.25, self._delayedInit, self.uniqueName('delayedInit'),
+                              extraArgs=[resuming])
         return
 
-    def _delayedInit(self, taskFooler = 0):
-        self.camEnterRoom(0)
+    def _delayedInit(self, resuming=False):
         base.localAvatar.unpauseGlitchKiller()
+        if resuming:
+            return Task.done
+        self.camEnterRoom(0)
         try:
             fsm = base.cr.playGame.getPlace().fsm
             fsm.forceTransition('walk')

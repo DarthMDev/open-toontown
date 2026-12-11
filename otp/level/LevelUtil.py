@@ -1,5 +1,5 @@
 import string
-from panda3d.core import CollisionNode, CollisionSegment, CollisionHandlerQueue, CollisionTraverser
+from panda3d.core import CollisionNode, CollisionRay, CollisionHandlerQueue, CollisionTraverser
 from . import LevelConstants
 
 def hasFloorBelow(geom, toon):
@@ -11,8 +11,7 @@ def hasFloorBelow(geom, toon):
     node = CollisionNode('resumeFloorProbe')
     node.setFromCollideMask(ToontownGlobals.FloorBitmask)
     node.setIntoCollideMask(0)
-    node.addSolid(CollisionSegment(pos.x, pos.y, pos.z + 1,
-                                   pos.x, pos.y, pos.z - 50))
+    node.addSolid(CollisionRay(pos.x, pos.y, pos.z + 1, 0, 0, -1))
     probe = geom.attachNewNode(node)
     queue = CollisionHandlerQueue()
     traverser = CollisionTraverser('resumeFloorProbe')
