@@ -342,8 +342,9 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
         barrier.cleanup()
         avId = self.activeGolferId
         if self.golfCourse.checkGolferPlaying(avId):
-            if self.isCurBallInHole(avId) or self.hasCurGolferReachedMaxSwing():
-                self.golfCourse.setBallIn(avId)
+            holed = self.isCurBallInHole(avId)
+            if holed or self.hasCurGolferReachedMaxSwing():
+                self.golfCourse.setBallIn(avId, strokeCap=not holed)
         if self.isCurrentHole() and not self.golfCourse.isCurHoleDone():
             self.selectNextGolfer()
 

@@ -6,6 +6,7 @@ from panda3d.core import *
 from direct.fsm.FSM import FSM
 from toontown.ai.ToonBarrier import *
 from toontown.golf import GolfGlobals
+from toontown.golf.GolfJellybeanRewards import GolfJellybeanSettlement, VerifiedHole
 import functools
 import json
 import math
@@ -63,6 +64,7 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.newCourseBest = {}
         self.newCups = {}
         self.courseResultsProcessed = False
+        self.jellybeanSettlement = None
         self.drivingToons = []
         self.__barrier = None
         self.winnerByTieBreak = 0
@@ -304,6 +306,9 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
 
         def allAvatarsInCourse(self=self):
             self.notify.debug('GOLF COURSE: all avatars ready course')
+            if self.jellybeanSettlement is None:
+                self.jellybeanSettlement = GolfJellybeanSettlement(
+                    self.air, self.doId, self.holeIds, self.getStillPlayingAvIds())
             for avId in self.avIdList:
                 blankScoreList = [
                  0] * self.numHoles
@@ -427,6 +432,7 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.awardCourseBest()
         self.recordHoleInOne()
         self.recordCourseUnderPar()
+        self.settleCourseJellybeans()
         trophiesList = []
         for index in range(len(self.avIdList)):
             avId = self.avIdList[index]
@@ -550,13 +556,33 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         retval = self.numHoles - self.numHolesPlayed == 1
         return retval
 
-    def setBallIn(self, avId):
+    def setBallIn(self, avId, strokeCap=False):
         self.notify.debug('setBallIn %d' % avId)
         if self.state != 'PlayHole' or not self.checkGolferPlaying(avId):
             return
         self.avStateDict[avId] = BALLIN
         self.updateHistoryForBallIn(avId)
+        if self.jellybeanSettlement:
+            strokes = self.getCurHoleScore(avId)
+            result = VerifiedHole(avId, self.numHolesPlayed, strokes, strokeCap)
+            try:
+                self.jellybeanSettlement.settle_hole(result)
+            except Exception as error:
+                self.notify.warning('Golf %s hole jellybean settlement failed for %s: %s'
+                                    % (self.doId, avId, error))
         self.finishHoleIfDone()
+
+    def settleCourseJellybeans(self):
+        settlement = self.jellybeanSettlement
+        if not settlement or not self.isPlayingLastHole():
+            return
+        settlement.finalize(self.getStillPlayingAvIds())
+        for avId in settlement.final_scores:
+            try:
+                settlement.settle_course(avId)
+            except Exception as error:
+                self.notify.warning('Golf %s course jellybean settlement failed for %s: %s'
+                                    % (self.doId, avId, error))
 
     def finishHoleIfDone(self):
         if self.state != 'PlayHole' or not self.isCurHoleDone():
