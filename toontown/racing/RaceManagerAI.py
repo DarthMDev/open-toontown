@@ -690,33 +690,39 @@ class RaceManagerAI(DirectObject.DirectObject):
 
 
 class KartRecordDailyResetter(HolidayBaseAI.HolidayBaseAI):
-    notify = DirectNotifyGlobal.directNotify.newCategory('ResistanceEventMgrAI')
+    notify = DirectNotifyGlobal.directNotify.newCategory('KartRecordDailyResetter')
     PostName = 'kertRecordDailyReset'
 
     def __init__(self, air, holidayId):
         HolidayBaseAI.HolidayBaseAI.__init__(self, air, holidayId)
 
     def start(self):
-        bboard.post(KartRecordDailyResetter.PostName)
-        simbase.air.raceMgr.resetRecordPeriod(RaceGlobals.Daily)
+        bboard.post(KartRecordDailyResetter.PostName, True)
+        raceMgr = getattr(self.air, 'raceMgr', None)
+        if raceMgr is not None:
+            raceMgr.resetRecordPeriod(RaceGlobals.Daily)
 
     def stop(self):
-        bboard.remove(KartRecordDailyResetter.PostName)
+        if bboard.has(KartRecordDailyResetter.PostName):
+            bboard.remove(KartRecordDailyResetter.PostName)
 
 
 class KartRecordWeeklyResetter(HolidayBaseAI.HolidayBaseAI):
-    notify = DirectNotifyGlobal.directNotify.newCategory('ResistanceEventMgrAI')
+    notify = DirectNotifyGlobal.directNotify.newCategory('KartRecordWeeklyResetter')
     PostName = 'kartRecordWeeklyReset'
 
     def __init__(self, air, holidayId):
         HolidayBaseAI.HolidayBaseAI.__init__(self, air, holidayId)
 
     def start(self):
-        bboard.post(KartRecordWeeklyResetter.PostName)
-        simbase.air.raceMgr.resetRecordPeriod(RaceGlobals.Weekly)
+        bboard.post(KartRecordWeeklyResetter.PostName, True)
+        raceMgr = getattr(self.air, 'raceMgr', None)
+        if raceMgr is not None:
+            raceMgr.resetRecordPeriod(RaceGlobals.Weekly)
 
     def stop(self):
-        bboard.remove(KartRecordWeeklyResetter.PostName)
+        if bboard.has(KartRecordWeeklyResetter.PostName):
+            bboard.remove(KartRecordWeeklyResetter.PostName)
 
 
 class CircuitRaceHolidayMgr(HolidayBaseAI.HolidayBaseAI):
@@ -728,11 +734,22 @@ class CircuitRaceHolidayMgr(HolidayBaseAI.HolidayBaseAI):
         HolidayBaseAI.HolidayBaseAI.__init__(self, air, holidayId)
 
     def start(self):
-        bboard.post(CircuitRaceHolidayMgr.PostName, True)
-        simbase.air.newsManager.circuitRaceStart()
-        messenger.send(CircuitRaceHolidayMgr.StartStopMsg)
+        count = bboard.get(CircuitRaceHolidayMgr.PostName, 0) + 1
+        bboard.post(CircuitRaceHolidayMgr.PostName, count)
+        if count == 1:
+            news = getattr(self.air, 'newsManager', None)
+            if news is not None:
+                news.circuitRaceStart()
+            messenger.send(CircuitRaceHolidayMgr.StartStopMsg)
 
     def stop(self):
-        bboard.remove(CircuitRaceHolidayMgr.PostName)
-        simbase.air.newsManager.circuitRaceEnd()
-        messenger.send(CircuitRaceHolidayMgr.StartStopMsg)
+        count = bboard.get(CircuitRaceHolidayMgr.PostName, 0) - 1
+        if count <= 0:
+            if bboard.has(CircuitRaceHolidayMgr.PostName):
+                bboard.remove(CircuitRaceHolidayMgr.PostName)
+            news = getattr(self.air, 'newsManager', None)
+            if news is not None:
+                news.circuitRaceEnd()
+            messenger.send(CircuitRaceHolidayMgr.StartStopMsg)
+        else:
+            bboard.post(CircuitRaceHolidayMgr.PostName, count)

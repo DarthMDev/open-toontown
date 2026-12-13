@@ -44,6 +44,115 @@ STORY = {
     TG.MAILBOXES_BUFF_BATTLES: (D(2010, 6, 12, 12, 1), FOREVER, [D(2010, 6, 18, 0, 1)]),
     TG.TRASHCANS_BUFF_BATTLES: (D(2010, 6, 12, 12, 1), FOREVER, [D(2010, 6, 18, 0, 1)]),
 }
+STORY_INVASIONS = {
+    TG.DOWN_SIZER_INVASION: [(D(2010, 6, 13, 13, 30), D(2010, 6, 13, 17, 30))],
+    TG.MOVER_AND_SHAKER_INVASION: [(D(2010, 6, 13, 18, 30), D(2010, 6, 13, 22, 30))],
+    TG.DOUBLETALKER_INVASION: [
+        (D(2010, 6, 14, 2, 0), D(2010, 6, 14, 6, 0)),
+        (D(2010, 6, 14, 10, 0), D(2010, 6, 14, 14, 0)),
+        (D(2010, 6, 14, 18, 0), D(2010, 6, 14, 22, 0)),
+    ],
+    TG.YES_MAN_INVASION: [
+        (D(2010, 6, 15, 2, 0), D(2010, 6, 15, 6, 0)),
+        (D(2010, 6, 15, 10, 0), D(2010, 6, 15, 14, 0)),
+        (D(2010, 6, 15, 18, 0), D(2010, 6, 15, 22, 0)),
+    ],
+    TG.PENNY_PINCHER_INVASION: [
+        (D(2010, 6, 16, 2, 0), D(2010, 6, 16, 6, 0)),
+        (D(2010, 6, 16, 10, 0), D(2010, 6, 16, 14, 0)),
+        (D(2010, 6, 16, 18, 0), D(2010, 6, 16, 22, 0)),
+    ],
+    TG.TIGHTWAD_INVASION: [
+        (D(2010, 6, 17, 2, 0), D(2010, 6, 17, 6, 0)),
+        (D(2010, 6, 17, 10, 0), D(2010, 6, 17, 14, 0)),
+        (D(2010, 6, 17, 18, 0), D(2010, 6, 17, 22, 0)),
+    ],
+    TG.TELEMARKETER_INVASION: [
+        (D(2010, 6, 18, 2, 0), D(2010, 6, 18, 6, 0)),
+        (D(2010, 6, 18, 10, 0), D(2010, 6, 18, 14, 0)),
+        (D(2010, 6, 18, 18, 0), D(2010, 6, 18, 22, 0)),
+    ],
+    TG.HEADHUNTER_INVASION: [
+        (D(2010, 6, 19, 2, 0), D(2010, 6, 19, 4, 59)),
+        (D(2010, 6, 19, 10, 0), D(2010, 6, 19, 12, 59)),
+        (D(2010, 6, 19, 18, 0), D(2010, 6, 19, 20, 59)),
+    ],
+    TG.SPINDOCTOR_INVASION: [
+        (D(2010, 6, 19, 5, 0), D(2010, 6, 19, 8, 0)),
+        (D(2010, 6, 19, 13, 0), D(2010, 6, 19, 16, 0)),
+        (D(2010, 6, 19, 21, 0), D(2010, 6, 19, 23, 59)),
+    ],
+    TG.MONEYBAGS_INVASION: [
+        (D(2010, 6, 20, 2, 0), D(2010, 6, 20, 4, 59)),
+        (D(2010, 6, 20, 10, 0), D(2010, 6, 20, 12, 59)),
+        (D(2010, 6, 20, 18, 0), D(2010, 6, 20, 20, 59)),
+    ],
+    TG.TWOFACES_INVASION: [
+        (D(2010, 6, 20, 5, 0), D(2010, 6, 20, 8, 0)),
+        (D(2010, 6, 20, 13, 0), D(2010, 6, 20, 16, 0)),
+        (D(2010, 6, 20, 21, 0), D(2010, 6, 20, 23, 59)),
+    ],
+    TG.NAME_DROPPER_INVASION: [
+        (D(2010, 6, 21, 2, 0), D(2010, 6, 21, 6, 0)),
+        (D(2010, 6, 21, 10, 0), D(2010, 6, 21, 14, 0)),
+        (D(2010, 6, 21, 18, 0), D(2010, 6, 21, 22, 0)),
+    ],
+    TG.MICROMANAGER_INVASION: [
+        (D(2010, 6, 22, 2, 0), D(2010, 6, 22, 6, 0)),
+        (D(2010, 6, 22, 10, 0), D(2010, 6, 22, 14, 0)),
+        (D(2010, 6, 22, 18, 0), D(2010, 6, 22, 22, 0)),
+    ],
+    TG.NUMBER_CRUNCHER_INVASION: [
+        (D(2010, 6, 23, 2, 0), D(2010, 6, 23, 6, 0)),
+        (D(2010, 6, 23, 10, 0), D(2010, 6, 23, 14, 0)),
+        (D(2010, 6, 23, 18, 0), D(2010, 6, 23, 22, 0)),
+    ],
+    TG.AMBULANCE_CHASER_INVASION: [
+        (D(2010, 6, 24, 2, 0), D(2010, 6, 24, 6, 0)),
+        (D(2010, 6, 24, 10, 0), D(2010, 6, 24, 14, 0)),
+        (D(2010, 6, 24, 18, 0), D(2010, 6, 24, 22, 0)),
+    ],
+    TG.MINGLER_INVASION: [
+        (D(2010, 6, 25, 2, 0), D(2010, 6, 25, 4, 59)),
+        (D(2010, 6, 25, 10, 0), D(2010, 6, 25, 12, 59)),
+        (D(2010, 6, 25, 18, 0), D(2010, 6, 25, 20, 59)),
+    ],
+    TG.LOANSHARK_INVASION: [
+        (D(2010, 6, 25, 5, 0), D(2010, 6, 25, 8, 0)),
+        (D(2010, 6, 25, 13, 0), D(2010, 6, 25, 16, 0)),
+        (D(2010, 6, 25, 21, 0), D(2010, 6, 25, 23, 59)),
+    ],
+    TG.CORPORATE_RAIDER_INVASION: [
+        (D(2010, 6, 26, 2, 0), D(2010, 6, 26, 4, 59)),
+        (D(2010, 6, 26, 10, 0), D(2010, 6, 26, 12, 59)),
+        (D(2010, 6, 26, 18, 0), D(2010, 6, 26, 20, 59)),
+    ],
+    TG.LEGAL_EAGLE_INVASION: [
+        (D(2010, 6, 26, 5, 0), D(2010, 6, 26, 8, 0)),
+        (D(2010, 6, 26, 13, 0), D(2010, 6, 26, 16, 0)),
+        (D(2010, 6, 26, 21, 0), D(2010, 6, 26, 23, 59)),
+    ],
+    TG.MR_HOLLYWOOD_INVASION: [
+        (D(2010, 6, 27, 0, 0), D(2010, 6, 27, 2, 0)),
+        (D(2010, 6, 27, 8, 0), D(2010, 6, 27, 10, 0)),
+        (D(2010, 6, 27, 16, 0), D(2010, 6, 27, 18, 0)),
+    ],
+    TG.ROBBER_BARON_INVASION: [
+        (D(2010, 6, 27, 2, 1), D(2010, 6, 27, 4, 0)),
+        (D(2010, 6, 27, 10, 1), D(2010, 6, 27, 12, 0)),
+        (D(2010, 6, 27, 18, 1), D(2010, 6, 27, 20, 0)),
+    ],
+    TG.BIG_WIG_INVASION: [
+        (D(2010, 6, 27, 4, 1), D(2010, 6, 27, 6, 0)),
+        (D(2010, 6, 27, 12, 1), D(2010, 6, 27, 14, 0)),
+        (D(2010, 6, 27, 20, 1), D(2010, 6, 27, 22, 0)),
+    ],
+    TG.BIG_CHEESE_INVASION: [
+        (D(2010, 6, 27, 6, 1), D(2010, 6, 27, 8, 0)),
+        (D(2010, 6, 27, 14, 1), D(2010, 6, 27, 16, 0)),
+        (D(2010, 6, 27, 22, 1), D(2010, 6, 27, 23, 59)),
+    ],
+}
 PROP_BUFFS = (TG.HYDRANTS_BUFF_BATTLES, TG.MAILBOXES_BUFF_BATTLES, TG.TRASHCANS_BUFF_BATTLES)
 STORY_END = max(end for start, end, phases in STORY.values() if end != FOREVER)
 
@@ -78,7 +187,31 @@ def storyIds(now, storyStart):
         start, end, phases = storyTimes(holidayId, storyStart)
         if start <= now < end:
             ids.append(holidayId)
+    shift = storyStart - STORY_START
+    for holidayId, pairs in STORY_INVASIONS.items():
+        for start, end in pairs:
+            if start + shift <= now < end + shift:
+                ids.append(holidayId)
+                break
     return ids
+
+
+def storyCalendarEntries(storyStart):
+    """(oncely, multipleStart) calendar entries for Silly Meter climax invasions shifted to storyStart."""
+    if storyStart is None:
+        return [], []
+    shift = storyStart - STORY_START
+    oncely = []
+    multipleStart = []
+    def _tuple(dt):
+        return [dt.year, dt.month, dt.day, dt.hour, dt.minute, dt.second]
+    for holidayId, pairs in STORY_INVASIONS.items():
+        shifted = [(_tuple(s + shift), _tuple(e + shift)) for s, e in pairs]
+        if len(shifted) == 1:
+            oncely.append((holidayId, shifted[0][0], shifted[0][1]))
+        else:
+            multipleStart.append((holidayId, shifted))
+    return oncely, multipleStart
 
 
 def propsTimes(holidayId, now, storyStart, propsSetting):

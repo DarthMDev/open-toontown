@@ -128,8 +128,64 @@ class FireworkManagerAI(HolidayBaseAI.HolidayBaseAI):
         return zoneId in self.fireworkShows
 
 
+INVASION_CONFIG = {
+    ToontownGlobals.HALLOWEEN: ('b', False),
+    ToontownGlobals.SKELECOG_INVASION: ('random', True),
+    ToontownGlobals.MR_HOLLYWOOD_INVASION: ('mh', False),
+    ToontownGlobals.BOSSCOG_INVASION: ('dept:c', False),
+    ToontownGlobals.MARCH_INVASION: ('bs', False),
+    ToontownGlobals.DECEMBER_INVASION: ('cc', False),
+    ToontownGlobals.SELLBOT_SURPRISE_1: ('cc', False),
+    ToontownGlobals.SELLBOT_SURPRISE_2: ('nd', False),
+    ToontownGlobals.SELLBOT_SURPRISE_3: ('gh', False),
+    ToontownGlobals.SELLBOT_SURPRISE_4: ('ms', False),
+    ToontownGlobals.CASHBOT_CONUNDRUM_1: ('sc', False),
+    ToontownGlobals.CASHBOT_CONUNDRUM_2: ('pp', False),
+    ToontownGlobals.CASHBOT_CONUNDRUM_3: ('bc', False),
+    ToontownGlobals.CASHBOT_CONUNDRUM_4: ('nc', False),
+    ToontownGlobals.LAWBOT_GAMBIT_1: ('bf', False),
+    ToontownGlobals.LAWBOT_GAMBIT_2: ('dt', False),
+    ToontownGlobals.LAWBOT_GAMBIT_3: ('ac', False),
+    ToontownGlobals.LAWBOT_GAMBIT_4: ('bs', False),
+    ToontownGlobals.TROUBLE_BOSSBOTS_1: ('f', False),
+    ToontownGlobals.TROUBLE_BOSSBOTS_2: ('p', False),
+    ToontownGlobals.TROUBLE_BOSSBOTS_3: ('mm', False),
+    ToontownGlobals.TROUBLE_BOSSBOTS_4: ('ds', False),
+    ToontownGlobals.COLD_CALLER_INVASION: ('cc', False),
+    ToontownGlobals.BEAN_COUNTER_INVASION: ('bc', False),
+    ToontownGlobals.DOUBLE_TALKER_INVASION: ('dt', False),
+    ToontownGlobals.DOWNSIZER_INVASION: ('ds', False),
+    ToontownGlobals.YES_MAN_INVASION: ('ym', False),
+    ToontownGlobals.TIGHTWAD_INVASION: ('tw', False),
+    ToontownGlobals.TELEMARKETER_INVASION: ('tm', False),
+    ToontownGlobals.HEADHUNTER_INVASION: ('hh', False),
+    ToontownGlobals.SPINDOCTOR_INVASION: ('sd', False),
+    ToontownGlobals.MONEYBAGS_INVASION: ('mb', False),
+    ToontownGlobals.TWOFACES_INVASION: ('tf', False),
+    ToontownGlobals.MINGLER_INVASION: ('m', False),
+    ToontownGlobals.LOANSHARK_INVASION: ('ls', False),
+    ToontownGlobals.CORPORATE_RAIDER_INVASION: ('cr', False),
+    ToontownGlobals.ROBBER_BARON_INVASION: ('rb', False),
+    ToontownGlobals.LEGAL_EAGLE_INVASION: ('le', False),
+    ToontownGlobals.BIG_WIG_INVASION: ('bw', False),
+    ToontownGlobals.BIG_CHEESE_INVASION: ('tbc', False),
+    ToontownGlobals.DOWN_SIZER_INVASION: ('ds', False),
+    ToontownGlobals.MOVER_AND_SHAKER_INVASION: ('ms', False),
+    ToontownGlobals.DOUBLETALKER_INVASION: ('dt', False),
+    ToontownGlobals.PENNY_PINCHER_INVASION: ('pp', False),
+    ToontownGlobals.NAME_DROPPER_INVASION: ('nd', False),
+    ToontownGlobals.AMBULANCE_CHASER_INVASION: ('ac', False),
+    ToontownGlobals.MICROMANAGER_INVASION: ('mm', False),
+    ToontownGlobals.NUMBER_CRUNCHER_INVASION: ('nc', False),
+    ToontownGlobals.PRE_JULY_4_DOWNSIZER_INVASION: ('ds', False),
+    ToontownGlobals.PRE_JULY_4_BIGWIG_INVASION: ('bw', False),
+}
+
+HOLIDAY_INVASION_IDS = tuple(INVASION_CONFIG.keys())
+
+
 class HolidaySuitInvasionManagerAI(HolidayBaseAI.HolidayBaseAI):
-    """A holiday invasion: while it lasts, whenever this district has no invasion one starts (Halloween: skelecogs)."""
+    """A holiday invasion: while it lasts, whenever this district has no invasion the holiday's Cog invades."""
     notify = DirectNotifyGlobal.directNotify.newCategory('HolidaySuitInvasionManagerAI')
     CHECK_EVERY = 60.0
     NUM_SUITS = 1000
@@ -138,18 +194,50 @@ class HolidaySuitInvasionManagerAI(HolidayBaseAI.HolidayBaseAI):
         HolidayBaseAI.HolidayBaseAI.__init__(self, air, holidayId)
         self.taskName = 'holidayInvasion-%d' % holidayId
 
+    def resolveInvasion(self):
+        entry = INVASION_CONFIG.get(self.holidayId)
+        if entry is None:
+            self.notify.warning('Unrecognized invasion holidayId: %s' % self.holidayId)
+            return None, False
+        cogSpec, skeleton = entry
+        if cogSpec == 'random':
+            return random.choice(SuitDNA.suitHeadTypes), skeleton
+        if cogSpec.startswith('dept:'):
+            dept = cogSpec.split(':', 1)[1]
+            return SuitDNA.getRandomSuitByDept(dept), skeleton
+        return cogSpec, skeleton
+
+    def _wantInvasions(self):
+        cfg = getattr(self.air, 'config', None)
+        if cfg is None and 'simbase' in globals():
+            cfg = getattr(simbase, 'config', None)
+        if cfg is not None and hasattr(cfg, 'GetBool'):
+            return cfg.GetBool('want-invasions', 1)
+        return True
+
     def start(self):
+        if not self._wantInvasions():
+            return
+        mgr = getattr(self.air, 'suitInvasionManager', None)
+        if mgr is not None and mgr.getInvading():
+            self.notify.info('Stopping current invasion to make room for holiday %s' % self.holidayId)
+            mgr.stopInvasion()
         self.__check(None)
         taskMgr.doMethodLater(self.CHECK_EVERY, self.__check, self.taskName)
 
     def stop(self):
         taskMgr.remove(self.taskName)
+        mgr = getattr(self.air, 'suitInvasionManager', None)
+        if mgr is not None and mgr.getInvading():
+            self.notify.info('Stopping holiday invasion: %s' % self.holidayId)
+            mgr.stopInvasion()
 
     def __check(self, task):
         mgr = getattr(self.air, 'suitInvasionManager', None)
         if mgr is not None and not mgr.getInvading():
-            skeleton = self.holidayId in (ToontownGlobals.HALLOWEEN, ToontownGlobals.SKELECOG_INVASION)
-            mgr.startInvasion(random.choice(SuitDNA.suitHeadTypes), self.NUM_SUITS, skeleton)
+            cogType, skeleton = self.resolveInvasion()
+            if cogType is not None:
+                mgr.startInvasion(cogType, self.NUM_SUITS, skeleton)
         if task is not None:
             return task.again
 

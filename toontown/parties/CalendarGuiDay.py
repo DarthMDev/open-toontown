@@ -200,7 +200,7 @@ class CalendarGuiDay(DirectFrame):
         numItems = 0
         try:
             numItems = len(self.scrollList['items'])
-        except e:
+        except Exception:
             numItems = 0
 
         if numItems <= self.scrollList['numItemsVisible']:
@@ -388,7 +388,7 @@ class CalendarGuiDay(DirectFrame):
         startDate = datetime.date(self.myDate.year, holidayStart[0], holidayStart[1])
         endDate = datetime.date(self.myDate.year, holidayEnd[0], holidayEnd[1])
         if endDate < startDate:
-            endDate.year += 1
+            endDate = datetime.date(endDate.year + 1, endDate.month, endDate.day)
         if holidayId in TTLocalizer.HolidayNamesInCalendar:
             holidayName = TTLocalizer.HolidayNamesInCalendar[holidayId][0]
             holidayDesc = TTLocalizer.HolidayNamesInCalendar[holidayId][1]

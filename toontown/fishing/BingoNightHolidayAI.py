@@ -11,9 +11,13 @@ class BingoNightHolidayAI(HolidayBaseAI.HolidayBaseAI):
     def start(self):
         schedule = getattr(self.air, 'fishBingoSchedule', None)
         if schedule is not None:
+            count = getattr(schedule, 'holidayCount', 0) + 1
+            schedule.holidayCount = count
             schedule.holidayOn = True
 
     def stop(self):
         schedule = getattr(self.air, 'fishBingoSchedule', None)
         if schedule is not None:
-            schedule.holidayOn = False
+            count = max(0, getattr(schedule, 'holidayCount', 0) - 1)
+            schedule.holidayCount = count
+            schedule.holidayOn = count > 0
