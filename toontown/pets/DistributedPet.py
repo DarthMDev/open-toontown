@@ -35,6 +35,8 @@ class DistributedPet(DistributedSmoothNode.DistributedSmoothNode, Pet.Pet, PetBa
         DistributedSmoothNode.DistributedSmoothNode.__init__(self, cr)
         Pet.Pet.__init__(self)
         self.bFake = bFake
+        self.holidayModelReady = False
+        self.holidayDoodleLook = 0
         self.isLocalToon = 0
         self.inWater = 0
         self.__funcsToDelete = []
@@ -200,6 +202,11 @@ class DistributedPet(DistributedSmoothNode.DistributedSmoothNode, Pet.Pet, PetBa
     def getName(self):
         return Pet.Pet.getName(self)
 
+    def setHolidayDoodleLook(self, look):
+        self.holidayDoodleLook = look
+        if self.holidayModelReady:
+            self.setHolidayAppearance(look)
+
     def announceGenerate(self):
         DistributedPet.notify.debug('announceGenerate(), fake=%s' % self.bFake)
         DistributedSmoothNode.DistributedSmoothNode.announceGenerate(self)
@@ -221,6 +228,8 @@ class DistributedPet(DistributedSmoothNode.DistributedSmoothNode, Pet.Pet, PetBa
          self.colorScale,
          self.eyeColor,
          self.gender])
+        self.holidayModelReady = True
+        self.setHolidayAppearance(self.holidayDoodleLook)
         av = self.cr.doId2do.get(self.ownerId)
         if av:
             av.petDNA = self.style
@@ -246,6 +255,8 @@ class DistributedPet(DistributedSmoothNode.DistributedSmoothNode, Pet.Pet, PetBa
             self.accept(self.mood.getMoodChangeEvent(), self.moodComponentChanged)
 
     def disable(self):
+        self.holidayModelReady = False
+        self.setHolidayAppearance(0)
         DistributedPet.notify.debug('disable(), fake=%s' % self.bFake)
         if self.isLocalToon:
             base.localAvatar.enableSmartCameraViews()

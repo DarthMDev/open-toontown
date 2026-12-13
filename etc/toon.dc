@@ -432,6 +432,27 @@ struct FriendDetail {
   uint8 online;
 };
 
+struct HolidayEventProgress {
+  uint32 eventId;
+  uint32 golfCount;
+  uint32 raceCount;
+  uint16[] pendingRewardIds;
+  uint16[] deliveredRewardIds;
+};
+
+struct HolidayRewardStatus {
+  uint16 rewardId;
+  uint16 cardId;
+  uint8 state;
+};
+
+struct HolidayTierView {
+  uint8 tierId;
+  uint32 threshold;
+  uint8(0-1) canClaim;
+  HolidayRewardStatus[] rewards;
+};
+
 dclass DistributedToon : DistributedPlayer {
   setDNAString(blob) required broadcast ownrecv db;
   setGM(uint8 = 0) required broadcast ownrecv db;
@@ -620,6 +641,19 @@ dclass DistributedToon : DistributedPlayer {
   setResumeContext(string = "") required ownrecv ram;
   requestSameInstanceTeleport(uint32) ownsend airecv;
   sameInstanceTeleportResponse(uint32, uint8, string) ownrecv;
+  setHolidayEventProgress(HolidayEventProgress[] = []) required db;
+  setHolidayDoodleEntitlements(uint8(0-3) = 0) required ownrecv db;
+  setHolidayDoodleSelection(uint32 = 0, uint8(0-2) = 0) required db;
+  requestHolidayEventView() ownsend airecv;
+  requestHolidayTierClaim(uint32, uint8, uint32) ownsend airecv;
+  setHolidayEventView(uint32, uint8, uint32, uint32, uint32, uint32, uint32, HolidayTierView[]) ownrecv;
+  setHolidayClaimResult(uint32, uint8, uint32, HolidayRewardStatus[]) ownrecv;
+  requestDoodlePage(uint32, uint32, int8(-1-2)) ownsend airecv;
+  setDoodlePageData(uint32, uint8(0-3), uint32, string, int8[], uint16/10000(0-1) [], uint8(0-2)) ownrecv;
+  setHolidayIntroAcknowledgements(uint32[] = []) required db;
+  requestHolidayIntro() ownsend airecv;
+  setHolidayIntroOffer(uint32, uint32, uint32) ownrecv;
+  acknowledgeHolidayIntro(uint32, uint8(0-1)) ownsend airecv;
 };
 
 dclass DistributedPartyGate : DistributedObject {
@@ -2386,6 +2420,7 @@ dclass DistributedPet : DistributedSmoothNode {
   avatarInteract(uint32);
   setMovie(uint8, uint32, int16) broadcast ram;
   freeAvatar();
+  setHolidayDoodleLook(uint8(0-2) = 0) required broadcast ram;
 };
 
 dclass DistributedPetProxy : DistributedPet {

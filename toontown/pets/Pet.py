@@ -68,6 +68,19 @@ class Pet(Avatar.Avatar):
         self.teleportHole = None
         return
 
+    def setHolidayAppearance(self, look):
+        from toontown.ai.HollyJollyGlobals import COSTUME_LOOKS
+        from toontown.pets.HolidayDoodleAppearance import HolidayDoodleAppearance
+
+        appearance = getattr(self, 'holidayAppearance', None)
+        if appearance is None:
+            if not look:
+                return
+            self.holidayAppearance = appearance = HolidayDoodleAppearance(self)
+        name = COSTUME_LOOKS.get(look, '')
+        if appearance.look != name:
+            appearance.setLook(name)
+
     def isPet(self):
         return True
 
@@ -78,6 +91,7 @@ class Pet(Avatar.Avatar):
         self.animFSM.request('off')
 
     def delete(self):
+        self.setHolidayAppearance(0)
         self.stopAnimations()
         self.track = None
         self.soundBackflip = None

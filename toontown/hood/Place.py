@@ -239,6 +239,7 @@ class Place(StateData, FriendsListManager):
         base.localAvatar.questMap.acceptOnscreenHooks()
         self.walkStateData.fsm.request('walking')
         self.enablePeriodTimer()
+        messenger.send('holidayIntroWalkReady', [self])
 
     def exitWalk(self):
         self.exitFLM()

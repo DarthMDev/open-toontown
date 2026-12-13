@@ -6,9 +6,11 @@ from panda3d.core import *
 from direct.fsm.FSM import FSM
 from toontown.ai.ToonBarrier import *
 from toontown.golf import GolfGlobals
+from toontown.ai import HollyJollyAI
 import functools
 import json
 import math
+import time
 INITIAL = 0
 EXITED = 1
 EXPECTED = 2
@@ -63,6 +65,7 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.newCourseBest = {}
         self.newCups = {}
         self.courseResultsProcessed = False
+        self.activityHoles = {}
         self.drivingToons = []
         self.__barrier = None
         self.winnerByTieBreak = 0
@@ -556,6 +559,17 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
             return
         self.avStateDict[avId] = BALLIN
         self.updateHistoryForBallIn(avId)
+        # This player's round is accepted now, even if other golfers are still
+        # playing. A later departure cannot undo that accepted final hole.
+        holes = self.activityHoles.setdefault(avId, set())
+        holeIndex = self.numHolesPlayed
+        if holeIndex not in holes and not self.courseResultsProcessed:
+            holes.add(holeIndex)
+            if (self.isPlayingLastHole() and self.numHoles in (3, 6, 9)
+                    and len(holes) == self.numHoles and avId not in self.resumingGolfers):
+                toon = self.air.doId2do.get(avId)
+                if toon:
+                    HollyJollyAI.recordCompletion(toon, 'golf', time.time())
         self.finishHoleIfDone()
 
     def finishHoleIfDone(self):
