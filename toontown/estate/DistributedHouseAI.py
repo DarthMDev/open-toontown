@@ -244,10 +244,11 @@ class DistributedHouseAI(DistributedObjectAI):
         if room is None:
             room = self.__defaultItems()
         self.furnitureMgr = DistributedFurnitureManagerAI(self.air, self, self.interior)
-        self.furnitureMgr.generateWithRequired(self.interiorZone)
+        # Generation publishes these saved lists as required fields.
         self.furnitureMgr.attic = attic
         self.furnitureMgr.atticWallpaper = wallpaper
         self.furnitureMgr.atticWindows = windows
+        self.furnitureMgr.generateWithRequired(self.interiorZone)
         self.furnitureMgr.loadFurniture(room)
         if canRestoreTrunk:
             self.__restoreMissingTrunk(room, attic)
