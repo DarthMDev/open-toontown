@@ -29,6 +29,7 @@ class DistributedRacePadAI(DistributedKartPadAI, FSM):
         self.avIds = []
 
     def delete(self):
+        self.ignoreAll()
         taskMgr.remove(self.uniqueName('changeTrack'))
         taskMgr.remove(self.uniqueName('countdownTask'))
         taskMgr.remove(self.uniqueName('enterRaceTask'))
@@ -65,10 +66,18 @@ class DistributedRacePadAI(DistributedKartPadAI, FSM):
         return self.trackInfo
 
     def enterWaitEmpty(self):
+        self.accept(CircuitRaceHolidayMgr.StartStopMsg, self.handleCircuitHolidayStartStop)
         taskMgr.doMethodLater(RaceGlobals.TrackSignDuration, self.changeTrack, self.uniqueName('changeTrack'))
 
     def exitWaitEmpty(self):
+        self.ignore(CircuitRaceHolidayMgr.StartStopMsg)
         taskMgr.remove(self.uniqueName('changeTrack'))
+
+    def handleCircuitHolidayStartStop(self):
+        if self.state == 'WaitEmpty':
+            taskMgr.remove(self.uniqueName('changeTrack'))
+            self.changeTrack()
+            taskMgr.doMethodLater(RaceGlobals.TrackSignDuration, self.changeTrack, self.uniqueName('changeTrack'))
 
     def enterWaitCountdown(self):
         taskMgr.doMethodLater(KartGlobals.COUNTDOWN_TIME, self.considerAllAboard, self.uniqueName('countdownTask'))
@@ -83,7 +92,7 @@ class DistributedRacePadAI(DistributedKartPadAI, FSM):
         self.avIds = []
         taskMgr.remove(self.uniqueName('enterRaceTask'))
 
-    def changeTrack(self, task):
+    def changeTrack(self, task=None):
         trackInfo = RaceGlobals.getNextRaceInfo(self.trackInfo[0], self.genre, self.index)
         trackId, raceType = trackInfo[0], trackInfo[1]
         if raceType == RaceGlobals.ToonBattle and bboard.get(CircuitRaceHolidayMgr.PostName):
@@ -91,7 +100,8 @@ class DistributedRacePadAI(DistributedKartPadAI, FSM):
 
         self.b_setTrackInfo([trackId, raceType])
         self.laps = trackInfo[2]
-        return task.again
+        if task is not None:
+            return task.again
 
     def considerAllAboard(self, task=None):
         for startingBlock in self.startingBlocks:

@@ -1,6 +1,6 @@
 from direct.directnotify import DirectNotifyGlobal
-from toontown.toonbase import ToontownGlobals, TTLocalizer
 from toontown.ai import HolidayBaseAI
+
 
 class TrolleyHolidayMgrAI(HolidayBaseAI.HolidayBaseAI):
     notify = DirectNotifyGlobal.directNotify.newCategory('TrolleyHolidayMgrAI')
@@ -11,11 +11,22 @@ class TrolleyHolidayMgrAI(HolidayBaseAI.HolidayBaseAI):
         HolidayBaseAI.HolidayBaseAI.__init__(self, air, holidayId)
 
     def start(self):
-        bboard.post(TrolleyHolidayMgrAI.PostName, True)
-        simbase.air.newsManager.trolleyHolidayStart()
-        messenger.send(TrolleyHolidayMgrAI.StartStopMsg)
+        count = bboard.get(TrolleyHolidayMgrAI.PostName, 0) + 1
+        bboard.post(TrolleyHolidayMgrAI.PostName, count)
+        if count == 1:
+            news = getattr(self.air, 'newsManager', None)
+            if news is not None:
+                news.trolleyHolidayStart()
+            messenger.send(TrolleyHolidayMgrAI.StartStopMsg)
 
     def stop(self):
-        bboard.remove(TrolleyHolidayMgrAI.PostName)
-        simbase.air.newsManager.trolleyHolidayEnd()
-        messenger.send(TrolleyHolidayMgrAI.StartStopMsg)
+        count = bboard.get(TrolleyHolidayMgrAI.PostName, 0) - 1
+        if count <= 0:
+            if bboard.has(TrolleyHolidayMgrAI.PostName):
+                bboard.remove(TrolleyHolidayMgrAI.PostName)
+            news = getattr(self.air, 'newsManager', None)
+            if news is not None:
+                news.trolleyHolidayEnd()
+            messenger.send(TrolleyHolidayMgrAI.StartStopMsg)
+        else:
+            bboard.post(TrolleyHolidayMgrAI.PostName, count)
