@@ -68,3 +68,10 @@ class DistributedHouseInteriorAI(DistributedObjectAI):
             if w.placement == slot:
                 return w
         return None
+
+    def popWindowAt(self, slot):
+        # Catalog equality compares window types, so remove by wall slot.
+        for index, window in enumerate(self.windows):
+            if window.placement == slot:
+                return self.windows.pop(index)
+        return None

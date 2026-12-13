@@ -6,6 +6,7 @@ from toontown.estate.DistributedClosetAI import DistributedClosetAI
 from toontown.estate.DistributedTrunkAI import DistributedTrunkAI
 from toontown.estate.DistributedBankAI import DistributedBankAI
 from toontown.estate.DistributedPhoneAI import DistributedPhoneAI
+from toontown.toonbase import ToontownGlobals
 
 OK = 0
 BAD_INDEX = -1
@@ -208,10 +209,11 @@ class DistributedFurnitureManagerAI(DistributedObjectAI):
 
     def moveWindowToAtticMessage(self, slot, context):
         sender = self.air.getAvatarIdFromSender()
-        win = self.interior.windowAt(slot)
-        if not self.__isDirector() or win is None:
+        if not self.__isDirector():
             return self.sendUpdateToAvatarId(sender, 'moveWindowToAtticResponse', [BAD_INDEX, context])
-        self.interior.windows.remove(win)
+        win = self.interior.popWindowAt(slot)
+        if win is None:
+            return self.sendUpdateToAvatarId(sender, 'moveWindowToAtticResponse', [BAD_INDEX, context])
         win.placement = None
         self.atticWindows.append(win)
         self.__windowsUpdated()
@@ -221,16 +223,19 @@ class DistributedFurnitureManagerAI(DistributedObjectAI):
         sender = self.air.getAvatarIdFromSender()
         if not self.__isDirector() or index < 0 or index >= len(self.atticWindows):
             return self.sendUpdateToAvatarId(sender, 'moveWindowFromAtticResponse', [BAD_INDEX, context])
-        item = self.atticWindows.pop(index)
-        old = self.interior.windowAt(slot)
-        if old is not None:
-            self.interior.windows.remove(old)
+        item = self.atticWindows[index]
+        old = self.interior.popWindowAt(slot)
+        if old is None:
+            del self.atticWindows[index]
+            retcode = OK
+        else:
             old.placement = None
-            self.atticWindows.append(old)
+            self.atticWindows[index] = old
+            retcode = ToontownGlobals.FM_SwappedItem
         item.placement = slot
         self.interior.windows.append(item)
         self.__windowsUpdated()
-        self.sendUpdateToAvatarId(sender, 'moveWindowFromAtticResponse', [OK, context])
+        self.sendUpdateToAvatarId(sender, 'moveWindowFromAtticResponse', [retcode, context])
 
     def moveWindowMessage(self, fromSlot, toSlot, context):
         sender = self.air.getAvatarIdFromSender()
