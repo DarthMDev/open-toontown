@@ -107,31 +107,36 @@ class ArrowKeys(DirectObject):
             callback()
 
     def __upKeyPressed(self):
-        self.ignore(self.UP_KEY)
+        if self.__upPressed:
+            return
         self.accept(self.UP_KEY + '-up', self.__upKeyReleased)
         self.__upPressed = 1
         self.__doCallback(self.__pressHandlers[self.UP_INDEX])
 
     def __downKeyPressed(self):
-        self.ignore(self.DOWN_KEY)
+        if self.__downPressed:
+            return
         self.accept(self.DOWN_KEY + '-up', self.__downKeyReleased)
         self.__downPressed = 1
         self.__doCallback(self.__pressHandlers[self.DOWN_INDEX])
 
     def __leftKeyPressed(self):
-        self.ignore(self.LEFT_KEY)
+        if self.__leftPressed:
+            return
         self.accept(self.LEFT_KEY + '-up', self.__leftKeyReleased)
         self.__leftPressed = 1
         self.__doCallback(self.__pressHandlers[self.LEFT_INDEX])
 
     def __rightKeyPressed(self):
-        self.ignore(self.RIGHT_KEY)
+        if self.__rightPressed:
+            return
         self.accept(self.RIGHT_KEY + '-up', self.__rightKeyReleased)
         self.__rightPressed = 1
         self.__doCallback(self.__pressHandlers[self.RIGHT_INDEX])
 
     def __jumpKeyPressed(self):
-        self.ignore(self.JUMP_KEY)
+        if self.__jumpPressed:
+            return
         self.accept(self.JUMP_KEY + '-up', self.__jumpKeyReleased)
         self.__jumpPressed = 1
         self.__jumpPost = 1
@@ -139,31 +144,36 @@ class ArrowKeys(DirectObject):
 
     def __upKeyReleased(self):
         self.ignore(self.UP_KEY + '-up')
-        self.accept(self.UP_KEY, self.__upKeyPressed)
+        if not self.__upPressed:
+            return
         self.__upPressed = 0
         self.__doCallback(self.__releaseHandlers[self.UP_INDEX])
 
     def __downKeyReleased(self):
         self.ignore(self.DOWN_KEY + '-up')
-        self.accept(self.DOWN_KEY, self.__downKeyPressed)
+        if not self.__downPressed:
+            return
         self.__downPressed = 0
         self.__doCallback(self.__releaseHandlers[self.DOWN_INDEX])
 
     def __leftKeyReleased(self):
         self.ignore(self.LEFT_KEY + '-up')
-        self.accept(self.LEFT_KEY, self.__leftKeyPressed)
+        if not self.__leftPressed:
+            return
         self.__leftPressed = 0
         self.__doCallback(self.__releaseHandlers[self.LEFT_INDEX])
 
     def __rightKeyReleased(self):
         self.ignore(self.RIGHT_KEY + '-up')
-        self.accept(self.RIGHT_KEY, self.__rightKeyPressed)
+        if not self.__rightPressed:
+            return
         self.__rightPressed = 0
         self.__doCallback(self.__releaseHandlers[self.RIGHT_INDEX])
 
     def __jumpKeyReleased(self):
         self.ignore(self.JUMP_KEY + '-up')
-        self.accept(self.JUMP_KEY, self.__jumpKeyPressed)
+        if not self.__jumpPressed:
+            return
         self.__jumpPressed = 0
         self.__jumpPost = 0
         self.__doCallback(self.__releaseHandlers[self.JUMP_INDEX])
