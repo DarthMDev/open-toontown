@@ -43,6 +43,7 @@ class TrunkGUI(StateData.StateData):
         self.cancelEvent = cancelEvent
         self.genderChange = 0
         self.verify = None
+        self.hatEarEdits = {}
         return
 
     def load(self):
@@ -72,6 +73,14 @@ class TrunkGUI(StateData.StateData):
         self.hatFrame = addFrame(0.1, TTLocalizer.TrunkHatGUI)
         self.hatLButton = addButton(self.hatFrame, halfButtonScale, halfButtonHoverScale, -0.2, self.swapHat, -1)
         self.hatRButton = addButton(self.hatFrame, halfButtonInvertScale, halfButtonInvertHoverScale, 0.2, self.swapHat, 1)
+        self.hideEarsButton = DirectCheckButton(
+            parent=self.parentFrame, pos=(0, 0, .26), frameSize=(-.216, .216, -.05, .05),
+            frameColor=(.96, .91, .70, 1), text=TTLocalizer.TrunkHideEars,
+            text_font=ToontownGlobals.getInterfaceFont(), text_scale=.06, text_pos=(.032, -.018),
+            indicator_pos=(-.153, 0, -.005), indicator_text_scale=.064,
+            command=self.changeHatEarPreview,
+        )
+        self.hideEarsButton.hide()
         self.glassesFrame = addFrame(-0.15, TTLocalizer.TrunkGlassesGUI)
         self.glassesLButton = addButton(self.glassesFrame, halfButtonScale, halfButtonHoverScale, -0.2, self.swapGlasses, -1)
         self.glassesRButton = addButton(self.glassesFrame, halfButtonInvertScale, halfButtonInvertHoverScale, 0.2, self.swapGlasses, 1)
@@ -212,6 +221,7 @@ class TrunkGUI(StateData.StateData):
         self.acceptOnce('MAT-newToonCreated', self.shuffleButton.cleanHistory)
 
     def exit(self):
+        self.clearHatEarPreview()
         try:
             del self.toon
         except:
@@ -311,9 +321,40 @@ class TrunkGUI(StateData.StateData):
         hat = self.hats[self.hatChoice]
         self.updateChoiceLabel(self.hatFrame, TTLocalizer.TrunkHatGUI, hat)
         self.toon.setHat(hat[0], hat[1], hat[2])
+        self.updateHatEarPreview(hat)
         if self.swapHatEvent != None:
             messenger.send(self.swapHatEvent)
         messenger.send('wakeup')
+
+    def updateHatEarPreview(self, hat):
+        if self.isOwner and hat[0] and self.toon.hasHideableEars():
+            mode = self.hatEarEdits.get(hat, self.toon.getHatEarOverride(hat))
+            self.toon.previewHatEars((*hat, mode))
+            self.hideEarsButton['indicatorValue'] = int(ToonDNA.hatHidesEars(hat, mode))
+            self.hideEarsButton.show()
+        else:
+            self.toon.previewHatEars(None)
+            self.hideEarsButton.hide()
+
+    def changeHatEarPreview(self, hidden):
+        hat = self.hats[self.hatChoice]
+        if bool(hidden) == ToonDNA.hatHidesEars(hat, ToonDNA.HAT_EARS_DEFAULT):
+            mode = ToonDNA.HAT_EARS_DEFAULT
+        else:
+            mode = ToonDNA.HAT_EARS_HIDE if hidden else ToonDNA.HAT_EARS_SHOW
+        self.hatEarEdits[hat] = mode
+        self.updateHatEarPreview(hat)
+        messenger.send('wakeup')
+
+    def getPendingHatEarMode(self, hat):
+        if self.toon.hasHideableEars():
+            return self.hatEarEdits.get(hat)
+        return None
+
+    def clearHatEarPreview(self):
+        self.hatEarEdits.clear()
+        if getattr(self, 'toon', None):
+            self.toon.previewHatEars(None)
 
     def swapGlasses(self, offset):
         length = len(self.glasses)
@@ -386,6 +427,7 @@ class TrunkGUI(StateData.StateData):
         messenger.send(self.doneEvent)
 
     def resetClothes(self, style):
+        self.clearHatEarPreview()
         if self.toon:
             oldHat = style[ToonDNA.HAT]
             oldGlasses = style[ToonDNA.GLASSES]

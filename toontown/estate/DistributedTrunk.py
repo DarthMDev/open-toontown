@@ -49,6 +49,8 @@ class DistributedTrunk(DistributedCloset.DistributedCloset):
         self.isOwner = avId == ownerId
         self.ownerGender = gender
         if mode == ClosetGlobals.CLOSED:
+            if self.closetGUI:
+                self.closetGUI.clearHatEarPreview()
             self.fsm.request('closed')
             return
         elif mode == ClosetGlobals.OPEN:
@@ -275,6 +277,11 @@ class DistributedTrunk(DistributedCloset.DistributedCloset):
                 if self.closetGUI.shoesChoice != 0 or self.shoesDeleted:
                     which = which | ToonDNA.SHOES
             hat = self.av.getHat()
+            if self.closetGUI:
+                mode = self.closetGUI.getPendingHatEarMode(hat)
+                if mode is not None:
+                    self.sendUpdate('setHatEarPreview', [*hat, mode])
+                    which |= ToonDNA.HAT
             glasses = self.av.getGlasses()
             backpack = self.av.getBackpack()
             shoes = self.av.getShoes()

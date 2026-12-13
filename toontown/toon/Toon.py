@@ -499,6 +499,8 @@ class Toon(Avatar.Avatar, ToonHead):
         self.glassesNodes = []
         self.backpackNodes = []
         self.hat = (0, 0, 0)
+        self.hatEarMode = (*ToonDNA.NO_ACCESSORY, ToonDNA.HAT_EARS_DEFAULT)
+        self.hatEarPreview = None
         self.glasses = (0, 0, 0)
         self.backpack = (0, 0, 0)
         self.shoes = (0, 0, 0)
@@ -876,6 +878,7 @@ class Toon(Avatar.Avatar, ToonHead):
             self.loadAnims(HeadAnimDict[self.style.head], 'head', '1000')
             self.loadAnims(HeadAnimDict[self.style.head], 'head', '500')
             self.loadAnims(HeadAnimDict[self.style.head], 'head', '250')
+        self.applyHatEarVisibility()
 
     def swapToonHead(self, headStyle, copy = 1):
         self.stopLookAroundNow()
@@ -892,7 +895,7 @@ class Toon(Avatar.Avatar, ToonHead):
         self.resetHeight()
         self.eyelids.request('open')
         self.startLookAround()
-        if self.getHat()[0] == ToonDNA.REINDEER_ANTLERS:
+        if self.getHat()[0]:
             self.generateHat()
 
     def generateToonColor(self):
@@ -1063,6 +1066,22 @@ class Toon(Avatar.Avatar, ToonHead):
 
         return swappedTorso
 
+    def previewHatEars(self, choice):
+        self.hatEarPreview = choice
+        self.applyHatEarVisibility()
+
+    def applyHatEarVisibility(self):
+        hat = self.getHat()
+        mode = ToonDNA.HAT_EARS_DEFAULT
+        if self.hatEarPreview is not None and self.hatEarPreview[:3] == hat:
+            mode = self.hatEarPreview[3]
+        elif self.hatEarMode[:3] == hat:
+            mode = self.hatEarMode[3]
+        if ToonDNA.hatHidesEars(hat, mode):
+            self.hideEars()
+        else:
+            self.showEars()
+
     def generateHat(self, fromRTM = False):
         hat = self.getHat()
         if hat[0] >= len(ToonDNA.HatModels):
@@ -1078,8 +1097,7 @@ class Toon(Avatar.Avatar, ToonHead):
         if hat[0] != 0 and self.style:
             hatGeom = loader.loadModel(ToonDNA.HatModels[hat[0]], okMissing=True)
             if hatGeom:
-                if hat[0] == 54:
-                    self.hideEars()
+                self.applyHatEarVisibility()
                 if hat[1] != 0:
                     texName = ToonDNA.HatTextures[hat[1]]
                     tex = loader.loadTexture(texName, okMissing=True)

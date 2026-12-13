@@ -1715,6 +1715,15 @@ GLASSES = 2
 BACKPACK = 4
 SHOES = 8
 NO_ACCESSORY = (0, 0, 0)
+HAT_EARS_DEFAULT = 0
+HAT_EARS_SHOW = 1
+HAT_EARS_HIDE = 2
+EAR_HIDING_HAT = 54
+
+
+def hatHidesEars(hat, mode):
+    return bool(hat[0] and (mode == HAT_EARS_HIDE
+                           or (mode == HAT_EARS_DEFAULT and hat[0] == EAR_HIDING_HAT)))
 
 
 def countStoredAccessories(*inventories):

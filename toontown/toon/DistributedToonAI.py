@@ -97,6 +97,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         self.clothesTopsList = []
         self.clothesBottomsList = []
         self.hatList = []
+        self.hatEarOverrides = {}
         self.glassesList = []
         self.backpackList = []
         self.shoesList = []
@@ -271,6 +272,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 self.replaceItemInAccessoriesList(ToonDNA.SHOES, 0, 0, 0, self.shoes[0], self.shoes[1], self.shoes[2])
                 self.b_setShoesList(self.shoesList)
                 self.b_setShoes(0, 0, 0)
+        if self.isPlayerControlled():
+            self.d_setHatEarMode()
 
     if __astron__:
         def setLocation(self, parentId, zoneId):
@@ -446,6 +449,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def b_setHat(self, idx, textureIdx, colorIdx):
         self.d_setHat(idx, textureIdx, colorIdx)
         self.setHat(idx, textureIdx, colorIdx)
+        self.d_setHatEarMode()
 
     def d_setHat(self, idx, textureIdx, colorIdx):
         if not self.checkAccessorySanity(ToonDNA.HAT, idx, textureIdx, colorIdx):
@@ -459,6 +463,35 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
     def getHat(self):
         return self.hat
+
+    def setHatEarOverrides(self, overrides):
+        self.hatEarOverrides = {(model, texture, color): mode for model, texture, color, mode in overrides}
+
+    def getHatEarOverrides(self):
+        return [(*hat, mode) for hat, mode in sorted(self.hatEarOverrides.items())]
+
+    def updateHatEarOverride(self, hat, mode):
+        if self.hatEarOverrides.get(hat, ToonDNA.HAT_EARS_DEFAULT) == mode:
+            return
+        if mode == ToonDNA.HAT_EARS_DEFAULT:
+            self.hatEarOverrides.pop(hat, None)
+        else:
+            self.hatEarOverrides[hat] = mode
+        self.sendUpdate('setHatEarOverrides', [self.getHatEarOverrides()])
+        if hat == self.getHat():
+            self.d_setHatEarMode()
+
+    def setHatEarMode(self, model, texture, color, mode):
+        # Astron may supply the required appearance field when generating this
+        # instance. The private database field remains the source of truth.
+        pass
+
+    def getHatEarMode(self):
+        hat = self.getHat()
+        return (*hat, self.hatEarOverrides.get(hat, ToonDNA.HAT_EARS_DEFAULT))
+
+    def d_setHatEarMode(self):
+        self.sendUpdate('setHatEarMode', list(self.getHatEarMode()))
 
     def b_setGlasses(self, idx, textureIdx, colorIdx):
         self.d_setGlasses(idx, textureIdx, colorIdx)

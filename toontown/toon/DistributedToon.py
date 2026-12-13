@@ -151,6 +151,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.clothesTopsList = []
         self.clothesBottomsList = []
         self.hatList = []
+        self.hatEarOverrides = {}
         self.glassesList = []
         self.backpackList = []
         self.shoesList = []
@@ -309,6 +310,16 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
 
     def setHat(self, idx, textureIdx, colorIdx):
         Toon.Toon.setHat(self, idx, textureIdx, colorIdx)
+
+    def setHatEarOverrides(self, overrides):
+        self.hatEarOverrides = {(model, texture, color): mode for model, texture, color, mode in overrides}
+
+    def getHatEarOverride(self, hat):
+        return self.hatEarOverrides.get(hat, ToonDNA.HAT_EARS_DEFAULT)
+
+    def setHatEarMode(self, model, texture, color, mode):
+        self.hatEarMode = (model, texture, color, mode)
+        self.applyHatEarVisibility()
 
     def setGlasses(self, idx, textureIdx, colorIdx):
         Toon.Toon.setGlasses(self, idx, textureIdx, colorIdx)

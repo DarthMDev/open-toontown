@@ -432,6 +432,13 @@ struct FriendDetail {
   uint8 online;
 };
 
+struct HatEarOverride {
+  uint8 model;
+  uint8 texture;
+  uint8 color;
+  uint8 mode;
+};
+
 dclass DistributedToon : DistributedPlayer {
   setDNAString(blob) required broadcast ownrecv db;
   setGM(uint8 = 0) required broadcast ownrecv db;
@@ -472,6 +479,8 @@ dclass DistributedToon : DistributedPlayer {
   setGlasses(uint8 = 0, uint8 = 0, uint8 = 0) required broadcast db ownrecv;
   setBackpack(uint8 = 0, uint8 = 0, uint8 = 0) required broadcast db ownrecv;
   setShoes(uint8 = 0, uint8 = 0, uint8 = 0) required broadcast db ownrecv;
+  setHatEarOverrides(HatEarOverride[] = []) required ownrecv db;
+  setHatEarMode(uint8 model = 0, uint8 texture = 0, uint8 color = 0, uint8 mode = 0) required broadcast ownrecv;
   setGardenSpecials(gardenSpecial [] = []) required ownrecv db airecv;
   setEarnedExperience(uint16[]) ownrecv;
   setTunnelIn(int16, int16/10, int16/10, int16/10, int16/100, int32/100) ownsend broadcast;
@@ -2088,6 +2097,7 @@ dclass DistributedTrunk : DistributedCloset {
   removeItem(uint8, uint8, uint8, uint8) airecv clsend;
   setDNA(uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, int8, uint8) airecv clsend;
   setCustomerDNA(uint32, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8) broadcast ram;
+  setHatEarPreview(uint8 model, uint8 texture, uint8 color, uint8 mode) airecv clsend;
 };
 
 dclass DistributedPhone : DistributedFurnitureItem {

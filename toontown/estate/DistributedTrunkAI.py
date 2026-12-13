@@ -22,6 +22,7 @@ class DistributedTrunkAI(DistributedClosetAI):
     def __init__(self, air, furnitureMgr, catalogItem):
         DistributedClosetAI.__init__(self, air, furnitureMgr, catalogItem)
         self.previewSlots = 0
+        self.pendingHatEarPreview = None
 
     def _state(self, mode, av):
         lists = [list(getattr(av, self.KINDS[k][2])()) if av else [] for k in self.ORDER]
@@ -40,6 +41,7 @@ class DistributedTrunkAI(DistributedClosetAI):
                         getattr(av, 'd_' + wear[2:])(*getattr(av, getWorn)())
             self.ignore(self.air.getAvatarExitEvent(self.customerId))
         self.previewSlots = 0
+        self.pendingHatEarPreview = None
         self.customerId = 0
         self.sendUpdate('setState', [ClosetGlobals.CLOSED, 0, self.getOwnerId(), 'm', [], [], [], []])
 
@@ -71,6 +73,9 @@ class DistributedTrunkAI(DistributedClosetAI):
                     full = True
             if full:
                 av.d_setSystemMessage(0, TTLocalizer.TrunkUnequipFull)
+            pending = self.pendingHatEarPreview
+            if which & ToonDNA.HAT and pending and pending[:3] == chosen[ToonDNA.HAT] == av.getHat():
+                av.updateHatEarOverride(pending[:3], pending[3])
         self.d_setMovie(ClosetGlobals.CLOSET_MOVIE_COMPLETE, avId)
         self._finish()
         self.d_setMovie(ClosetGlobals.CLOSET_MOVIE_CLEAR, 0)
@@ -97,6 +102,17 @@ class DistributedTrunkAI(DistributedClosetAI):
         getattr(av, wear)(*want)
         return True
 
+    def setHatEarPreview(self, model, texture, color, mode):
+        avId = self.air.getAvatarIdFromSender()
+        if not avId or avId != self.customerId or avId != self.getOwnerId():
+            return
+        self.pendingHatEarPreview = None
+        av = self.air.doId2do.get(avId)
+        if (av and model and mode in (ToonDNA.HAT_EARS_DEFAULT, ToonDNA.HAT_EARS_SHOW, ToonDNA.HAT_EARS_HIDE)
+                and ToonDNA.isValidAccessory(model, texture, color, ToonDNA.HAT)
+                and av.hasAccessory(ToonDNA.HAT, model, texture, color)):
+            self.pendingHatEarPreview = (model, texture, color, mode)
+
     def removeItem(self, idx, texture, color, which):
         item = (idx, texture, color)
         if item == NONE:
@@ -115,4 +131,6 @@ class DistributedTrunkAI(DistributedClosetAI):
         else:
             if tuple(getattr(av, getWorn)()) == item:
                 getattr(av, wear)(*NONE)            # threw away the one being worn
+        if which == ToonDNA.HAT and not av.hasAccessory(ToonDNA.HAT, *item):
+            av.updateHatEarOverride(item, ToonDNA.HAT_EARS_DEFAULT)
         self._state(ClosetGlobals.OPEN, av)
