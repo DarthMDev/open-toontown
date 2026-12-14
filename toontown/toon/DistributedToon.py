@@ -120,9 +120,14 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.savedCheesyEffect = CENormal
         self.savedCheesyHoodId = 0
         self.savedCheesyExpireTime = 0
-        if hasattr(base, 'wantPets') and base.wantPets:
-            self.petTrickPhrases = []
-            self.petDNA = None
+        self.petTrickPhrases = []
+        self.petDNA = None
+        self.emoteAccess = []
+        self.maxClothes = 0
+        self.maxAccessories = 0
+        self.fishingRod = 0
+        self.gardenStarted = 0
+        self.nametagStyle = 0
         self.customMessages = []
         self.resistanceMessages = []
         self.cogSummonsEarned = []

@@ -2667,6 +2667,9 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def setGhostMode(self, flag):
         self.ghostMode = flag
 
+    def getGhostMode(self):
+        return self.ghostMode
+
     def setImmortalMode(self, flag):
         self.immortalMode = flag
 

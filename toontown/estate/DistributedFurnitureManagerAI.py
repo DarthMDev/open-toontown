@@ -114,7 +114,8 @@ class DistributedFurnitureManagerAI(DistributedObjectAI.DistributedObjectAI):
         if avatar:
             self.acceptOnce(self.air.getAvatarExitEvent(avId), self.__handleUnexpectedExit, extraArgs=[avId])
             # [CUSTOM - anywhere]: preserve staff ghost mode (ghostMode == 2) when rearranging furniture
-            if avatar.getGhostMode() == 0:
+            ghostMode = avatar.getGhostMode() if hasattr(avatar, 'getGhostMode') else getattr(avatar, 'ghostMode', 0)
+            if ghostMode == 0:
                 avatar.b_setGhostMode(1)
         else:
             self.notify.warning("%s got avatarEnter for unknown avatar %s" % (self.doId, avId))
@@ -127,7 +128,8 @@ class DistributedFurnitureManagerAI(DistributedObjectAI.DistributedObjectAI):
         self.ignore(self.air.getAvatarExitEvent(avId))
         if avatar:
             # [CUSTOM - anywhere]: only clear ghost mode if furniture mode set it (1), not staff ghost mode (2)
-            if avatar.getGhostMode() == 1:
+            ghostMode = avatar.getGhostMode() if hasattr(avatar, 'getGhostMode') else getattr(avatar, 'ghostMode', 0)
+            if ghostMode == 1:
                 avatar.b_setGhostMode(0)
         else:
             self.notify.warning("%s got avatarExit for unknown avatar %s" % (self.doId, avId))

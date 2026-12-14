@@ -701,6 +701,7 @@ class DistributedHouseAI(DistributedObjectAI.DistributedObjectAI):
             # Query the Astron DB for the offline owner's mailbox fields.
             self.air.dbInterface.queryObject(
                 self.air.dbId, self.ownerId, self.__gotOwnerAv,
+                dclass=self.air.dclassesByName['DistributedToonAI'],
                 fieldNames=('setDeliverySchedule', 'setMailboxContents', 'setMaxHp', 'setAwardMailboxContents'))
 
     def __gotOwnerAv(self, dclass, fields):

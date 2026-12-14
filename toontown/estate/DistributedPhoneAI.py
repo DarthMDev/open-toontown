@@ -223,6 +223,7 @@ class DistributedPhoneAI(DistributedFurnitureItemAI.DistributedFurnitureItemAI):
         self.notify.debug("Querying database for house %s." % (self.av.houseId))
         self.air.dbInterface.queryObject(
             self.air.dbId, self.av.houseId, self.__gotHouse,
+            dclass=self.air.dclassesByName['DistributedHouseAI'],
             fieldNames=('setAtticItems', 'setAtticWallpaper', 'setAtticWindows', 'setInteriorItems'))
 
     def __gotHouse(self, dclass, fields):
@@ -392,7 +393,7 @@ class DistributedPhoneAI(DistributedFurnitureItemAI.DistributedFurnitureItemAI):
                         return respond(ToontownGlobals.P_NotInCatalog)
                     self.__dispatchRemoteGift(av, targetDoID, item, found, price, respond)
 
-                self.air.dbInterface.queryObject(self.air.dbId, targetDoID, checkedFamily, fieldNames=('setDISLid',))
+                self.air.dbInterface.queryObject(self.air.dbId, targetDoID, checkedFamily)
                 return
 
             self.__dispatchRemoteGift(av, targetDoID, item, found, price, respond)
@@ -423,16 +424,6 @@ class DistributedPhoneAI(DistributedFurnitureItemAI.DistributedFurnitureItemAI):
     def __giftToOffline(self, av, targetId, item, found, price, respond):
         delivStore = CatalogItem.Customization | CatalogItem.DeliveryDate
         boxStore = CatalogItem.Customization
-        fieldNames = (
-            'setDISLid', 'setDNAString', 'setMailboxContents', 'setDeliverySchedule',
-            'setGiftSchedule', 'setAwardMailboxContents', 'setAwardSchedule',
-            'setCatalogNotify', 'setClothesTopsList', 'setClothesBottomsList',
-            'setHatList', 'setGlassesList', 'setBackpackList', 'setShoesList',
-            'setHat', 'setGlasses', 'setBackpack', 'setShoes',
-            'setEmoteAccess', 'setCustomMessages', 'setPetTrickPhrases',
-            'setFishingRod', 'setGardenSpecials', 'setGardenStarted',
-            'setNametagStyle', 'setMaxClothes', 'setMaxAccessories', 'setMaxBankMoney',
-        )
 
         def got(dclass, fields):
             try:
@@ -463,7 +454,7 @@ class DistributedPhoneAI(DistributedFurnitureItemAI.DistributedFurnitureItemAI):
                 self.notify.warning('offline gift failed: %s' % traceback.format_exc())
                 respond(ToontownGlobals.P_NotInCatalog)
 
-        self.air.dbInterface.queryObject(self.air.dbId, targetId, got, fieldNames=fieldNames)
+        self.air.dbInterface.queryObject(self.air.dbId, targetId, got)
             
         
 

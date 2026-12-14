@@ -1498,12 +1498,16 @@ class DistributedEstateAI(DistributedObjectAI.DistributedObjectAI):
                 air.dbInterface.queryObject(
                     air.dbId, estateId,
                     lambda edc, ef, eid=estateId: gotEstate(edc, ef, eid),
+                    dclass=air.dclassesByName['DistributedEstateAI'],
                     fieldNames=('setRentalType', 'setRentalTimeStamp'))
 
         av = air.doId2do.get(ownerId)
         accountId = getattr(av, 'DISLid', 0) if av is not None else 0
         if accountId:
-            air.dbInterface.queryObject(air.dbId, accountId, gotAccount, fieldNames=('ESTATE_ID',))
+            air.dbInterface.queryObject(
+                air.dbId, accountId, gotAccount,
+                dclass=air.dclassesByName['AstronAccountAI'],
+                fieldNames=('ESTATE_ID',))
             return
 
         def gotToon(dclass, fields):
@@ -1511,9 +1515,15 @@ class DistributedEstateAI(DistributedObjectAI.DistributedObjectAI):
                 return
             accId = fields.get('setDISLid', (0,))[0]
             if accId:
-                air.dbInterface.queryObject(air.dbId, accId, gotAccount, fieldNames=('ESTATE_ID',))
+                air.dbInterface.queryObject(
+                    air.dbId, accId, gotAccount,
+                    dclass=air.dclassesByName['AstronAccountAI'],
+                    fieldNames=('ESTATE_ID',))
 
-        air.dbInterface.queryObject(air.dbId, ownerId, gotToon, fieldNames=('setDISLid',))
+        air.dbInterface.queryObject(
+            air.dbId, ownerId, gotToon,
+            dclass=air.dclassesByName['DistributedToonAI'],
+            fieldNames=('setDISLid',))
 
     def giveCannonTime(self, seconds):
         timeleft = 0

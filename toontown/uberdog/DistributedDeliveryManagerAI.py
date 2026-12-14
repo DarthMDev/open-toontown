@@ -151,7 +151,10 @@ class DistributedDeliveryManagerAI(DistributedObjectGlobalAI):
                     'setCatalogNotify': (catalogNotify, ToontownGlobals.NewItems),
                 })
 
-        self.air.dbInterface.queryObject(self.air.dbId, avId, got, fieldNames=('setMailboxContents', 'setCatalogNotify'))
+        self.air.dbInterface.queryObject(
+            self.air.dbId, avId, got,
+            dclass=self.air.dclassesByName['DistributedToonAI'],
+            fieldNames=('setMailboxContents', 'setCatalogNotify'))
 
     def giveBeanBonus(self, avId, beanBonus):
         self.__deliverBeanMailboxItem(avId, beanBonus, ToontownGlobals.GIFT_RAT)
