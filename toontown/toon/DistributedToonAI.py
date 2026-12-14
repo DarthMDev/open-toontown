@@ -3875,6 +3875,10 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def getShovelSkill(self):
         return self.shovelSkill
 
+    def getBoxCapability(self):
+        # how many beans' worth of garden boxes this shovel can fill (the client has the same method); the catalog's garden-item check asks the server's toon
+        return GardenGlobals.getShovelPower(self.shovel, self.shovelSkill)
+
     def b_setWateringCan(self, wateringCanId):
         self.d_setWateringCan(wateringCanId)
         self.setWateringCan(wateringCanId)
