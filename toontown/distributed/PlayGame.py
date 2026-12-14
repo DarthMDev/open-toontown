@@ -159,6 +159,9 @@ class PlayGame(StateData.StateData):
         return
 
     def exit(self):
+        avatar = getattr(base, 'localAvatar', None)
+        if avatar is not None:
+            avatar.stopHolidayIntroduction()
         taskMgr.remove(self.golfResumeReturnTask)
         self.rejectedGolfResume = None
         base.cr.golfResumeCourseId = None

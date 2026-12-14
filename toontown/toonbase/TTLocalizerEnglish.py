@@ -1984,6 +1984,34 @@ PetPanelOwner = 'Show Owner'
 PetPanelDetail = 'Pet Details'
 PetPanelScratch = 'Scratch'
 PetDetailPanelTitle = 'Trick Training'
+DoodlePageTitle = 'Doodle'
+ChristmasFlippyName = 'Jolly Ranger'
+ChristmasIntroCloseBook = "Golf and competitive races earn progress. Claim your presents here! Now close your Shticker Book."
+ChristmasIntroLines = (
+    "Ho, ho, hello there, Toon! I'm the Jolly Ranger!",
+    'The Holly Jolly Games have arrived! Complete Golf rounds and competitive races to earn some exclusive holiday presents!',
+    'Let me show you where to find your presents! First, open your Shticker Book.',
+    'Now, click on the Events tab on the right side of your book.',
+    'Wonderful! Click Holiday Events to see your progress and rewards.',
+    "That's all there is to it! Hit the greens, hit the gas and spread some holiday cheer! Happy Holidays, Toon!",
+)
+DoodlePageNoPet = "You don't have a Doodle yet!\nVisit a Pet Shop to adopt one."
+DoodlePageLoading = 'Looking up your Doodle…'
+DoodlePageUnavailable = "Couldn't load your Doodle. Try again."
+DoodlePageSaving = 'Applying costume…'
+DoodlePageEquipped = 'Equipped: %s'
+DoodlePageOwned = 'Owned'
+DoodlePagePreviewLocked = 'Locked preview'
+DoodlePageCostumes = 'Costume collection'
+DoodlePageLooks = {0: 'Original', 1: 'Reindeer', 2: 'Elf'}
+DoodlePageApply = 'Apply'
+DoodlePageRetry = 'Retry'
+DoodlePageTraining = 'Trick training'
+DoodlePageTrainingHint = 'Tap a trick for a preview!'
+DoodlePageMaxed = 'Maxed'
+DoodlePageUnavailableTrick = 'Not learned'
+DoodlePageTrainingNote = 'The bar fills toward the next Laff point.\nPreviews do not train your Doodle.'
+
 PetTrickStrings = {0: 'Jump',
  1: 'Beg',
  2: 'Play dead',
@@ -3596,6 +3624,13 @@ PartyHasStartedAcceptedInvite = '%s party has started!  Click the host then "Go 
 PartyHasStartedNotAcceptedInvite = '%s party has started! You can still go to it by teleporting to the host.'
 EventsPageName = 'Events'
 EventsPageCalendarTabName = 'Calendar'
+EventsPageHolidayTabName = 'Holiday Events'
+HollyJollyCalendarHeadings = ('Holly Jolly Games\nBegins', 'Holly Jolly Games\nLast day to earn',
+                             'Holly Jolly Games\nLast day to claim')
+HollyJollyCalendarDescription = ('Celebrate the Holly Jolly Games! Complete Golf rounds and competitive races '
+                                'to earn exclusive holiday rewards. Visit Holiday Events in your Shticker Book '
+                                'to view your progress and claim your presents!')
+HollyJollyCalendarDates = 'Earn: %s through %s\nClaim by: %s\nDates inclusive (UTC).'
 EventsPageCalendarTabParty = 'Party'
 EventsPageToontownTimeIs = 'TOONTOWN TIME IS'
 EventsPageConfirmCancel = 'If you cancel, you will get a %d%% refund. Are you sure you want to cancel your party?'
@@ -5351,7 +5386,8 @@ HatStylesDescriptions = {'hbb1': 'Green Baseball Cap',
  'hhw2': 'Toonosaur Hat',
  'hob1': 'Jamboree Hat',
  'hbn1': 'Bird Hat by Brianna',
- 'holiday-antlers': 'Light-Up Reindeer Antlers'}
+ 'holiday-antlers': 'Light-Up Reindeer Antlers',
+ 'holiday-santa-cap': 'Santa Christmas Cap'}
 GlassesStylesDescriptions = {'grd1': 'Round Glasses',
  'gmb1': 'White Mini Blinds',
  'gnr1': 'Purple Narrow Glasses',
@@ -5407,7 +5443,9 @@ BackpackStylesDescriptions = {'bpb1': 'Blue Backpack',
  'bob1': 'Jamboree Pack',
  'bfg1': 'Gag Attack Pack',
  'bfl1': 'Cog Pack by Savanah',
- 'holiday-globe': 'Winter in a Globe'}
+ 'holiday-globe': 'Winter in a Globe',
+ 'holiday-surprise': 'Jack-in-the-Box Surprise Backpack',
+ 'holiday-gift-sack': 'Bag of Gifts Backpack'}
 ShoesStylesDescriptions = {'sat1': 'Green Athletic Shoes',
  'sat2': 'Red Athletic Shoes',
  'smb1': 'Green Toon Boots',

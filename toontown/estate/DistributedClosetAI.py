@@ -92,7 +92,7 @@ class DistributedClosetAI(DistributedFurnitureItemAI):
         # The Closet UI permits guests to preview the owner's clothes. Keep
         # that behavior while requiring the holiday items to exist in inventory.
         owner = self.air.doId2do.get(self.getOwnerId())
-        holidayTop = new.topTex == ToonDNA.MERRY_BRIGHT_SHIRT or new.sleeveTex == ToonDNA.MERRY_BRIGHT_SLEEVES
+        holidayTop = self._hasHolidayTop(new)
         if holidayTop:
             equipped = (av.dna.topTex, av.dna.topTexColor, av.dna.sleeveTex, av.dna.sleeveTexColor)
             tops = owner.getClothesTopsList() if owner else ()
@@ -106,15 +106,25 @@ class DistributedClosetAI(DistributedFurnitureItemAI):
                     and not any(tuple(bottoms[i:i + 2]) == bottom for i in range(0, len(bottoms), 2))):
                 return False
         self.holidayPreview = (self.holidayPreview or holidayTop or holidayBottom
-                               or av.dna.topTex == ToonDNA.MERRY_BRIGHT_SHIRT
-                               or av.dna.sleeveTex == ToonDNA.MERRY_BRIGHT_SLEEVES or self._hasHolidayBottom(av.dna))
+                               or self._hasHolidayTop(av.dna) or self._hasHolidayBottom(av.dna))
         return True
+
+    @staticmethod
+    def _hasHolidayTop(dna):
+        return (dna.topTex in (ToonDNA.MERRY_BRIGHT_SHIRT, ToonDNA.SANTA_SHIRT,
+                               ToonDNA.SNOWMAN_SHIRT, ToonDNA.SNOWFLAKE_SHIRT)
+                or dna.sleeveTex in (ToonDNA.MERRY_BRIGHT_SLEEVES, ToonDNA.SANTA_SLEEVES,
+                                     ToonDNA.SNOWMAN_SLEEVES, ToonDNA.SNOWFLAKE_SLEEVES))
 
     @staticmethod
     def _hasHolidayBottom(dna):
         if dna.gender == 'm':
-            return dna.botTex == ToonDNA.MERRY_BRIGHT_BOY_SHORTS
-        return dna.botTex in (ToonDNA.MERRY_BRIGHT_GIRL_SHORTS, ToonDNA.MERRY_BRIGHT_SKIRT)
+            return dna.botTex in (ToonDNA.MERRY_BRIGHT_BOY_SHORTS, ToonDNA.SANTA_BOY_SHORTS,
+                                  ToonDNA.SNOWMAN_BOY_SHORTS, ToonDNA.SNOWFLAKE_BOY_SHORTS)
+        return dna.botTex in (ToonDNA.MERRY_BRIGHT_GIRL_SHORTS, ToonDNA.MERRY_BRIGHT_SKIRT,
+                             ToonDNA.SANTA_GIRL_SHORTS, ToonDNA.SANTA_SKIRT,
+                              ToonDNA.SNOWMAN_GIRL_SHORTS, ToonDNA.SNOWMAN_SKIRT,
+                              ToonDNA.SNOWFLAKE_GIRL_SHORTS, ToonDNA.SNOWFLAKE_SKIRT)
 
     def __commit(self, av, blob, which):
         new = ToonDNA.ToonDNA()

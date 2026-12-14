@@ -148,6 +148,16 @@ class DistributedPetAI(DistributedSmoothNodeAI.DistributedSmoothNodeAI, PetLooke
     def getOwnerId(self):
         return self.ownerId
 
+    def setHolidayDoodleLook(self, look):
+        self.holidayDoodleLook = look
+
+    def getHolidayDoodleLook(self):
+        return getattr(self, 'holidayDoodleLook', 0)
+
+    def b_setHolidayDoodleLook(self, look):
+        self.setHolidayDoodleLook(look)
+        self.sendUpdate('setHolidayDoodleLook', [look])
+
     def b_setOwnerId(self, ownerId):
         self.d_setOwnerId(ownerId)
         self.setOwnerId(ownerId)

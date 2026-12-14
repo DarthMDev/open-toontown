@@ -1018,21 +1018,19 @@ class Toon(Avatar.Avatar, ToonHead):
 
             shirtFrames = sleeveFrames = bottomFrames = None
             white = ToonDNA.ClothesColors[ToonDNA.MERRY_BRIGHT_TINT]
-            if self.style.topTex == ToonDNA.MERRY_BRIGHT_SHIRT:
+            if self.style.topTex in (ToonDNA.MERRY_BRIGHT_SHIRT, ToonDNA.SNOWFLAKE_SHIRT):
                 shirtFrames = HolidayCosmetics.clothingFrames(ToonDNA.Shirts[self.style.topTex], shirtTex)
                 shirtColor = white
-            if self.style.sleeveTex == ToonDNA.MERRY_BRIGHT_SLEEVES:
+            if self.style.sleeveTex in (ToonDNA.MERRY_BRIGHT_SLEEVES, ToonDNA.SNOWFLAKE_SLEEVES):
                 sleeveFrames = HolidayCosmetics.clothingFrames(ToonDNA.Sleeves[self.style.sleeveTex], sleeveTex)
                 sleeveColor = white
             if self.style.getGender() == 'm':
-                holidayBottom = self.style.botTex == ToonDNA.MERRY_BRIGHT_BOY_SHORTS
-                bottomPath = ToonDNA.BoyShorts[ToonDNA.MERRY_BRIGHT_BOY_SHORTS]
+                holidayBottom = self.style.botTex in (ToonDNA.MERRY_BRIGHT_BOY_SHORTS, ToonDNA.SNOWFLAKE_BOY_SHORTS)
             else:
-                holidayBottom = self.style.botTex in (ToonDNA.MERRY_BRIGHT_GIRL_SHORTS, ToonDNA.MERRY_BRIGHT_SKIRT)
-                if holidayBottom:
-                    bottomPath = ToonDNA.GirlBottoms[self.style.botTex][0]
+                holidayBottom = self.style.botTex in (ToonDNA.MERRY_BRIGHT_GIRL_SHORTS, ToonDNA.MERRY_BRIGHT_SKIRT,
+                                                      ToonDNA.SNOWFLAKE_GIRL_SHORTS, ToonDNA.SNOWFLAKE_SKIRT)
             if holidayBottom:
-                bottomFrames = HolidayCosmetics.clothingFrames(bottomPath, bottomTex)
+                bottomFrames = HolidayCosmetics.clothingFrames(texName, bottomTex)
                 bottomColor = white
                 darkBottomColor = Vec4(.07, .11, .20, 1)
             else:
@@ -1118,6 +1116,8 @@ class Toon(Avatar.Avatar, ToonHead):
                         return
                 if hat[0] == ToonDNA.REINDEER_ANTLERS:
                     transOffset = HolidayCosmetics.antlerTransform(self.getPart('head', '1000'), self.style.head, transOffset)
+                elif hat[0] == ToonDNA.SANTA_CAP:
+                    transOffset = HolidayCosmetics.santaCapTransform(self.getPart('head', '1000'), self.style.head, transOffset)
                 hatGeom.setPos(transOffset[0][0], transOffset[0][1], transOffset[0][2])
                 hatGeom.setHpr(transOffset[1][0], transOffset[1][1], transOffset[1][2])
                 hatGeom.setScale(transOffset[2][0], transOffset[2][1], transOffset[2][2])
@@ -1208,8 +1208,10 @@ class Toon(Avatar.Avatar, ToonHead):
                     transOffset = AccessoryGlobals.BackpackTransTable.get(self.style.torso[:1])
                     if transOffset is None:
                         return
-                if backpack[0] == ToonDNA.WINTER_GLOBE:
+                if backpack[0] in (ToonDNA.WINTER_GLOBE, ToonDNA.CHRISTMAS_SURPRISE):
                     transOffset = HolidayCosmetics.globeTransform(self.style.torso[0])
+                elif backpack[0] == ToonDNA.BAG_OF_GIFTS:
+                    transOffset = HolidayCosmetics.giftSackTransform(self.style.torso[0], transOffset)
                 geom.setPos(transOffset[0][0], transOffset[0][1], transOffset[0][2])
                 geom.setHpr(transOffset[1][0], transOffset[1][1], transOffset[1][2])
                 geom.setScale(transOffset[2][0], transOffset[2][1], transOffset[2][2])
@@ -1218,8 +1220,11 @@ class Toon(Avatar.Avatar, ToonHead):
                     theNode = node.attachNewNode('backpackNode')
                     self.backpackNodes.append(theNode)
                     geom.instanceTo(theNode)
-                if self.backpackNodes and backpack[0] == ToonDNA.WINTER_GLOBE:
-                    self.setHolidayAnimation('backpack', HolidayCosmetics.globeAnimation(geom))
+                if self.backpackNodes:
+                    if backpack[0] == ToonDNA.WINTER_GLOBE:
+                        self.setHolidayAnimation('backpack', HolidayCosmetics.globeAnimation(geom))
+                    elif backpack[0] == ToonDNA.CHRISTMAS_SURPRISE:
+                        self.setHolidayAnimation('backpack', HolidayCosmetics.surpriseAnimation(geom))
 
         return
 

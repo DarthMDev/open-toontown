@@ -35,7 +35,7 @@ from toontown.shtiker import DisguisePage
 from toontown.shtiker import PhotoAlbumPage
 from toontown.shtiker import FishPage
 from toontown.shtiker import NPCFriendPage
-from toontown.shtiker import EventsPage
+from toontown.shtiker import DoodlePage, EventsPage
 from toontown.shtiker import TIPPage
 from toontown.quest import Quests
 from toontown.quest import QuestParser
@@ -246,6 +246,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         from otp.friends import FriendInfo
 
     def disable(self):
+        self.stopHolidayIntroduction()
         self.laffMeter.destroy()
         del self.laffMeter
         self.questMap.destroy()
@@ -293,6 +294,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
             self.LocalToon_deleted
         except:
             self.LocalToon_deleted = 1
+            self.stopHolidayIntroduction()
             Toon.unloadDialog()
             QuestParser.clear()
             DistributedToon.DistributedToon.delete(self)
@@ -332,6 +334,9 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         return
 
     def initInterface(self):
+        from toontown.toon.ChristmasIntroduction import ChristmasIntroduction
+
+        self.holidayIntroduction = ChristmasIntroduction(self)
         self.newsButtonMgr = NewsPageButtonManager.NewsPageButtonManager()
         self.newsButtonMgr.request('Hidden')
         self.book = ShtikerBook.ShtikerBook('bookDone')
@@ -1981,9 +1986,65 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
             self.acceptOnce('phaseComplete-4', self.addEventsPage)
             return
         self.eventsPage = EventsPage.EventsPage()
+        self.eventsPage.requestHolidayView = self.requestHolidayEventView
         self.eventsPage.load()
         self.book.addPage(self.eventsPage, pageName=TTLocalizer.EventsPageName)
+        self.doodlePage = DoodlePage.DoodlePage(self)
+        self.doodlePage.load()
+        self.book.addPage(self.doodlePage, pageName=TTLocalizer.DoodlePageTitle)
         return
+
+    def setDoodlePageData(self, *values):
+        page = getattr(self, 'doodlePage', None)
+        if page is not None:
+            page.receiveData(*values)
+
+    def requestHolidayEventView(self):
+        self.sendUpdate('requestHolidayEventView', [])
+
+    def setHolidayIntroOffer(self, eventId, earningEnd, serverTime):
+        intro = getattr(self, 'holidayIntroduction', None)
+        if intro is not None:
+            intro.receiveOffer(eventId, earningEnd, serverTime)
+
+    def stopHolidayIntroduction(self):
+        intro = getattr(self, 'holidayIntroduction', None)
+        if intro is not None:
+            intro.cleanup(restoreMovement=False)
+            self.holidayIntroduction = None
+
+    def requestHolidayTierClaim(self, eventId, tierId):
+        requestId = (getattr(self, 'holidayClaimRequest', 0) + 1) & 0xffffffff
+        self.holidayClaimRequest = requestId
+        self.sendUpdate('requestHolidayTierClaim', [eventId, tierId, requestId])
+
+    def setHolidayEventView(self, *values):
+        from toontown.shtiker.HolidayEventsPanel import buildHolidayView
+
+        page = getattr(self, 'eventsPage', None)
+        if page is not None:
+            page.setHolidayEventsView(buildHolidayView(*values), self.requestHolidayTierClaim)
+
+    def setHolidayClaimResult(self, eventId, tierId, requestId, outcomes):
+        from toontown.ai.HollyJollyGlobals import ItemState
+
+        if requestId != getattr(self, 'holidayClaimRequest', None):
+            return
+        statuses = {row[2] for row in outcomes}
+        reasons = {
+            ItemState.CLOSET_FULL: 'Closet full',
+            ItemState.TRUNK_FULL: 'Trunk full',
+            ItemState.NO_TRUNK: 'accessory Trunk needed',
+            ItemState.UNAVAILABLE: 'item unavailable',
+        }
+        blocked = [text for code, text in reasons.items() if code in statuses]
+        if not outcomes:
+            message = 'These holiday rewards cannot be claimed right now.'
+        elif blocked:
+            message = 'Some holiday items are still outstanding: ' + ', '.join(blocked) + '.'
+        else:
+            message = 'All rewards in this tier have been delivered or are already owned.'
+        self.setSystemMessage(0, message)
 
     def addNewsPage(self):
         self.newsPage = NewsPage.NewsPage()

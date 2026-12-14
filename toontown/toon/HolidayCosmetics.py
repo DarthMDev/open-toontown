@@ -79,6 +79,42 @@ def antlerAnimation(model):
     return update
 
 
+def santaCapTransform(head, style, stockTransform):
+    length = 'long' if style[1] == 'l' else 'short'
+    cranium = head.find('**/head' if style[0] == 'd' else '**/head-' + length)
+    if cranium.isEmpty():
+        pos, _, scale = stockTransform
+        return pos, (0, 0, 0), scale
+    low, high = cranium.getTightBounds(head)
+    width, depth, height = high - low
+    y = (low.y + high.y) * .5 + .02 * depth
+    brimWidth = .63
+    brimDepth = .76
+    seat, crown = .32, min(width * .56, height * .63)
+    if style[0] == 'd':
+        # Seat the rounder cap forward while keeping the rear of the crown covered.
+        y -= .08 * depth
+        brimDepth = .88
+        crown = max(crown, height * .70)
+    elif style[0] in ('m', 'r'):
+        # Keep the brim narrow at the ears, but cover the crown behind them.
+        y -= (.06 if style[0] == 'r' else .025) * depth
+        brimWidth, brimDepth = .55, .76
+        seat = .29
+    elif style[:2] == 'bl':
+        # The long bear crown projects behind the short-bear fit.
+        y -= .18 * depth
+        brimDepth = .87
+    return (0, y, high.z - seat * height), (0, 0, 0), (width * brimWidth * .94, depth * brimDepth, crown)
+
+
+def giftSackTransform(size, stockTransform):
+    pos, hpr, scale = stockTransform
+    # Enlarge the visible silhouette without doubling the depth off the back.
+    seat = {'s': .25, 'm': .17, 'l': .11}
+    return (pos[0], pos[1] + seat[size], pos[2] - .12), hpr, (2 * scale[0], 1.6 * scale[1], 2 * scale[2])
+
+
 def globeTransform(size):
     offsets = {'s': (.116, .238, -.155), 'm': (.015, .102, -.140), 'l': (-.054, .223, -.063)}
     pos, hpr, scale = AccessoryGlobals.BackpackTransTable[size]
@@ -109,6 +145,42 @@ def globeAnimation(model):
             flake.setPos(x + drift, .75 + y, ceiling + (floor - ceiling) * progress)
             size = min(1, progress * 16, (1 - progress) * 16)
             flake.setScale(.25 + .75 * size)
+
+    return update
+
+
+def _ease(value):
+    t = max(0, min(1, value))
+    return t * t * (3 - 2 * t)
+
+
+def surpriseAnimation(model):
+    """Loop the original preview's hinged lid and waving elf on the equipped model."""
+    lid = model.find('**/present-lid-hinge')
+    elf = model.find('**/surprise-elf')
+    arm = model.find('**/waving-elf-arm')
+    if not elf.isEmpty():
+        elf.hide()
+    if lid.isEmpty() or elf.isEmpty() or arm.isEmpty():
+        return None
+    elf.setY(.76)
+    nextFrame = 0
+
+    def update(elapsed):
+        nonlocal nextFrame
+        if elapsed < nextFrame:
+            return
+        nextFrame = elapsed + .04
+        t = elapsed % 6.4
+        opening = _ease((t - 1.85) / .48) * (1 - _ease((t - 4.62) / .52))
+        lid.setP(103 * opening)
+        pop = _ease((t - 2.13) / .45) * (1 - _ease((t - 4.22) / .36))
+        if pop:
+            elf.show()
+            elf.setZ(-.74 + pop * (1.37 + .045 * sin(tau * (t - 2.13) / .69)))
+            arm.setR(-8 + 23 * sin(tau * (t - 2.13) / .55) * pop)
+        else:
+            elf.hide()
 
     return update
 

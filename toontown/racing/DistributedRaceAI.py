@@ -5,6 +5,8 @@ from otp.otpbase.PythonUtil import nonRepeatingRandomList
 from toontown.racing import DistributedGagAI, DistributedProjectileAI
 from direct.task import Task
 import random
+import time
+from toontown.ai import HollyJollyAI
 from toontown.racing import Racer, RaceGlobals
 from toontown.racing.RaceJellybeanRewards import AcceptedFinish, RaceJellybeanSettlement
 from direct.distributed.ClockDelta import *
@@ -26,6 +28,7 @@ class DistributedRaceAI(DistributedObjectAI.DistributedObjectAI):
         self.flushPendingTask = None
         self.kickSlowRacersTask = None
         self.jellybeanStartTask = None
+        self.activityStarters = frozenset()
         self.jellybeanSettlement = None
         self.jellybeanFinishers = set()
         for avId in avIds:
@@ -240,16 +243,16 @@ class DistributedRaceAI(DistributedObjectAI.DistributedObjectAI):
             self.racers[i].baseTime = self.baseTime
 
         self.sendUpdate('startRace', [globalClockDelta.localToNetworkTime(self.baseTime)])
-        if (self.raceType == RaceGlobals.ToonBattle
-                and not self.jellybeanStartTask and not self.jellybeanSettlement):
+        if (self.raceType in (RaceGlobals.ToonBattle, RaceGlobals.Circuit)
+                and not self.jellybeanStartTask and not self.activityStarters):
             self.jellybeanStartTask = taskMgr.doMethodLater(
-                self.baseTime - globalClock.getFrameTime(), self.startJellybeanSettlement,
-                self.uniqueName('startJellybeanSettlement'))
+                self.baseTime - globalClock.getFrameTime(), self.captureCompetitiveStarters,
+                self.uniqueName('captureCompetitiveStarters'))
         qualTime = RaceGlobals.getQualifyingTime(self.trackId)
         timeout = qualTime + 60 + 3
         self.kickSlowRacersTask = taskMgr.doMethodLater(timeout, self.kickSlowRacers, 'kickSlowRacers')
 
-    def startJellybeanSettlement(self, task):
+    def captureCompetitiveStarters(self, task):
         self.jellybeanStartTask = None
         if self.isDeleted():
             return
@@ -258,8 +261,20 @@ class DistributedRaceAI(DistributedObjectAI.DistributedObjectAI):
         starters = [avId for avId in self.avIds if avId in self.racers
                     and avId not in self.kickedAvIds and not self.racers[avId].exited
                     and self.air.doId2do.get(avId) is self.racers[avId].avatar]
-        self.jellybeanSettlement = RaceJellybeanSettlement(
-            self.air, self.doId, self.trackId, self.raceType, starters)
+        self.activityStarters = frozenset(starters)
+        if self.raceType == RaceGlobals.ToonBattle:
+            self.jellybeanSettlement = RaceJellybeanSettlement(
+                self.air, self.doId, self.trackId, self.raceType, starters)
+
+    def recordHolidayFinish(self, racer):
+        if (racer.avId not in self.activityStarters or racer.exited or racer.avId in self.kickedAvIds
+                or not 0 < racer.totalTime <= RaceGlobals.getQualifyingTime(self.trackId)):
+            return
+        if self.raceType == RaceGlobals.ToonBattle and len(self.activityStarters) < 2:
+            return
+        toon = self.air.doId2do.get(racer.avId)
+        if toon is not None and toon is racer.avatar:
+            HollyJollyAI.recordCompletion(toon, 'race', time.time())
 
     def settleJellybeanFinish(self, racer, place, qualified):
         if (not self.jellybeanSettlement or racer.avId not in self.jellybeanFinishers
@@ -425,6 +440,9 @@ class DistributedRaceAI(DistributedObjectAI.DistributedObjectAI):
             me.setLapT(numLaps, t, timestamp)
             if me.maxLap == self.lapCount and not me.finished:
                 me.finished = True
+                # A qualified accepted finish survives a disconnect during the
+                # stock placement queue. Do not use settlement or tie padding.
+                self.recordHolidayFinish(me)
                 if (self.jellybeanSettlement and avId in self.jellybeanSettlement.starters
                         and not me.exited and avId not in self.kickedAvIds):
                     self.jellybeanFinishers.add(avId)

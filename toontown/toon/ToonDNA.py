@@ -329,6 +329,15 @@ Shirts = ['phase_3/maps/desat_shirt_1.jpg',
 MERRY_BRIGHT_MAPS = 'phase_4/maps/cosmetics/merry-bright-'
 MERRY_BRIGHT_SHIRT = len(Shirts)
 Shirts.append(MERRY_BRIGHT_MAPS + 'shirt-torso-soft.png')
+SANTA_MAPS = 'phase_4/maps/cosmetics/christmas-santas-little-toon-'
+SANTA_SHIRT = len(Shirts)
+Shirts.append(SANTA_MAPS + 'shirt-torso.png')
+SNOWMAN_MAPS = 'phase_4/maps/cosmetics/christmas-snowman-'
+SNOWFLAKE_MAPS = 'phase_4/maps/cosmetics/christmas-snowflake-'
+SNOWMAN_SHIRT = len(Shirts)
+Shirts.append(SNOWMAN_MAPS + 'shirt-torso.png')
+SNOWFLAKE_SHIRT = len(Shirts)
+Shirts.append(SNOWFLAKE_MAPS + 'shirt-torso-soft.png')
 BoyShirts = [(0, 0),
  (1, 1),
  (2, 2),
@@ -516,6 +525,12 @@ Sleeves = ['phase_3/maps/desat_sleeve_1.jpg',
  'phase_4/maps/tt_t_chr_avt_shirtSleeve_anniversary.jpg']
 MERRY_BRIGHT_SLEEVES = len(Sleeves)
 Sleeves.append(MERRY_BRIGHT_MAPS + 'shirt-sleeves-soft.png')
+SANTA_SLEEVES = len(Sleeves)
+Sleeves.append(SANTA_MAPS + 'shirt-sleeves.png')
+SNOWMAN_SLEEVES = len(Sleeves)
+Sleeves.append(SNOWMAN_MAPS + 'shirt-sleeves.png')
+SNOWFLAKE_SLEEVES = len(Sleeves)
+Sleeves.append(SNOWFLAKE_MAPS + 'shirt-sleeves-soft.png')
 BoyShorts = ['phase_3/maps/desat_shorts_1.jpg',
  'phase_3/maps/desat_shorts_2.jpg',
  'phase_3/maps/desat_shorts_4.jpg',
@@ -576,6 +591,12 @@ BoyShorts = ['phase_3/maps/desat_shorts_1.jpg',
  'phase_4/maps/tt_t_chr_avt_shorts_racing05.jpg']
 MERRY_BRIGHT_BOY_SHORTS = len(BoyShorts)
 BoyShorts.append(MERRY_BRIGHT_MAPS + 'shorts-soft.png')
+SANTA_BOY_SHORTS = len(BoyShorts)
+BoyShorts.append(SANTA_MAPS + 'shorts.png')
+SNOWMAN_BOY_SHORTS = len(BoyShorts)
+BoyShorts.append(SNOWMAN_MAPS + 'shorts.png')
+SNOWFLAKE_BOY_SHORTS = len(BoyShorts)
+BoyShorts.append(SNOWFLAKE_MAPS + 'shorts-soft.png')
 SHORTS = 0
 SKIRT = 1
 GirlBottoms = [('phase_3/maps/desat_skirt_1.jpg', SKIRT),
@@ -646,6 +667,17 @@ MERRY_BRIGHT_SKIRT = MERRY_BRIGHT_GIRL_SHORTS + 1
 GirlBottoms.extend(((MERRY_BRIGHT_MAPS + 'shorts-soft.png', SHORTS),
                     (MERRY_BRIGHT_MAPS + 'skirt-soft.png', SKIRT)))
 MERRY_BRIGHT_TINT = 27  # White; the approved textures supply the colors.
+SANTA_GIRL_SHORTS = len(GirlBottoms)
+SANTA_SKIRT = SANTA_GIRL_SHORTS + 1
+GirlBottoms.extend(((SANTA_MAPS + 'shorts.png', SHORTS), (SANTA_MAPS + 'skirt.png', SKIRT)))
+SANTA_TINT = 27
+SNOWMAN_GIRL_SHORTS = len(GirlBottoms)
+SNOWMAN_SKIRT = SNOWMAN_GIRL_SHORTS + 1
+GirlBottoms.extend(((SNOWMAN_MAPS + 'shorts.png', SHORTS), (SNOWMAN_MAPS + 'skirt.png', SKIRT)))
+SNOWFLAKE_GIRL_SHORTS = len(GirlBottoms)
+SNOWFLAKE_SKIRT = SNOWFLAKE_GIRL_SHORTS + 1
+GirlBottoms.extend(((SNOWFLAKE_MAPS + 'shorts-soft.png', SHORTS),
+                    (SNOWFLAKE_MAPS + 'skirt-soft.png', SKIRT)))
 ClothesColors = [VBase4(0.933594, 0.265625, 0.28125, 1.0),
  VBase4(0.863281, 0.40625, 0.417969, 1.0),
  VBase4(0.710938, 0.234375, 0.4375, 1.0),
@@ -2106,6 +2138,8 @@ HatModels = [None,
  'phase_4/models/accessories/tt_m_chr_avt_acc_hat_birdNest']
 REINDEER_ANTLERS = len(HatModels)
 HatModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-antlers.bam')
+SANTA_CAP = len(HatModels)
+HatModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-santa.bam')
 HatTextures = [None,
  'phase_4/maps/tt_t_chr_avt_acc_hat_ribbonRed.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_hat_ribbonPurple.jpg',
@@ -2180,6 +2214,10 @@ BackpackModels = [None,
  'phase_4/models/accessories/tt_m_chr_avt_acc_pac_flunky']
 WINTER_GLOBE = len(BackpackModels)
 BackpackModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-snowglobe.bam')
+CHRISTMAS_SURPRISE = len(BackpackModels)
+BackpackModels.append('phase_4/models/props/cosmetics/holiday-collection2-surprise.bam')
+BAG_OF_GIFTS = len(BackpackModels)
+BackpackModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-sack.bam')
 BackpackTextures = [None,
  'phase_4/maps/tt_t_chr_avt_acc_pac_backpackOrange.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_pac_backpackPurple.jpg',
@@ -2316,7 +2354,8 @@ HatStyles = {'none': [0, 0, 0],
  'hrb8': [3, 16, 0],
  'hrb9': [3, 18, 0],
  'hhw1': [53, 0, 0],
- 'holiday-antlers': [REINDEER_ANTLERS, 0, 0]}
+ 'holiday-antlers': [REINDEER_ANTLERS, 0, 0],
+ 'holiday-santa-cap': [SANTA_CAP, 0, 0]}
 GlassesStyles = {'none': [0, 0, 0],
  'grd1': [1, 0, 0],
  'gmb1': [2, 0, 0],
@@ -2374,12 +2413,14 @@ BackpackStyles = {'none': [0, 0, 0],
  'bob1': [22, 0, 0],
  'bfg1': [23, 0, 0],
  'bfl1': [24, 0, 0],
- 'holiday-globe': [WINTER_GLOBE, 0, 0]}
+ 'holiday-globe': [WINTER_GLOBE, 0, 0],
+ 'holiday-surprise': [CHRISTMAS_SURPRISE, 0, 0],
+ 'holiday-gift-sack': [BAG_OF_GIFTS, 0, 0]}
 
 
 def isUnofferedHolidayAccessory(which, model):
-    return ((which == HAT and model == REINDEER_ANTLERS)
-            or (which == BACKPACK and model == WINTER_GLOBE))
+    return ((which == HAT and model in (REINDEER_ANTLERS, SANTA_CAP))
+            or (which == BACKPACK and model in (WINTER_GLOBE, CHRISTMAS_SURPRISE, BAG_OF_GIFTS)))
 
 
 ShoesStyles = {'none': [0, 0, 0],

@@ -95,6 +95,7 @@ def __healJuggle(heal):
         if petProxy == None:
             return
         pet.setDNA(petProxy.style)
+        pet.setHolidayAppearance(getattr(petProxy, 'holidayDoodleLook', 0))
         pet.setName(petProxy.petName)
         gender = petProxy.gender
     else:

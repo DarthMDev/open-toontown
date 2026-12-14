@@ -5,6 +5,7 @@ from direct.gui.DirectGui import DirectFrame, DirectLabel, DirectButton, DirectS
 from toontown.toonbase import TTLocalizer
 from toontown.toonbase import ToontownGlobals
 from toontown.parties.CalendarGuiDay import CalendarGuiDay
+from toontown.toontowngui import TTDialog
 
 class CalendarGuiMonth(DirectFrame):
     notify = directNotify.newCategory('CalendarGuiMonth')
@@ -13,6 +14,9 @@ class CalendarGuiMonth(DirectFrame):
         self.startDate = startingDateTime
         self.curDate = startingDateTime
         self.dayClickCallback = dayClickCallback
+        self.holidayEventDates = ()
+        self.holidayNotices = {}
+        self.holidayDetails = None
         self.onlyFutureDaysClickable = onlyFutureDaysClickable
         self.onlyFutureMonthsClickable = onlyFutureMonthsClickable
         if self.onlyFutureDaysClickable:
@@ -157,10 +161,12 @@ class CalendarGuiMonth(DirectFrame):
         topLeftDate = self.getTopLeftDate()
         guiDayDate = topLeftDate
         for guiDay in self.guiDays:
-            guiDay.changeDate(self.curDate, guiDayDate)
+            guiDay.changeDate(self.curDate, guiDayDate, self.holidayNotices.get(guiDayDate.date(), ()),
+                              self.showHolidayDetails)
             guiDayDate += timedelta(days=1)
 
     def changeMonth(self, monthChange):
+        self.closeHolidayDetails()
         if monthChange != 0:
             newMonth = self.curDate.month + monthChange
             newYear = self.curDate.year
@@ -195,6 +201,7 @@ class CalendarGuiMonth(DirectFrame):
         self.changeMonth(1)
 
     def destroy(self):
+        self.closeHolidayDetails()
         self.ignoreAll()
         self.dayClickCallback = None
         self.monthLeftArrow.destroy()
@@ -225,6 +232,32 @@ class CalendarGuiMonth(DirectFrame):
             oneGuiDay.updateSelected(False)
 
     def filterChanged(self):
+        self.closeHolidayDetails()
         newFilter = self.filterList.getSelectedIndex()
         for guiDay in self.guiDays:
             guiDay.changeFilter(newFilter)
+
+    def setHolidayEventDates(self, dates):
+        if dates == self.holidayEventDates:
+            return
+        self.holidayEventDates = dates
+        self.holidayNotices.clear()
+        if dates:
+            heading = TTLocalizer.HollyJollyCalendarHeadings
+            deadlines = TTLocalizer.HollyJollyCalendarDates % tuple(day.strftime('%b %d, %Y') for day in dates)
+            for date, title in zip(dates, heading):
+                self.holidayNotices.setdefault(date, []).append((title, deadlines))
+        self.changeMonth(0)
+
+    def showHolidayDetails(self, title, deadlines):
+        self.closeHolidayDetails()
+        caption = title.replace('\n', ' ')
+        self.holidayDetails = TTDialog.TTDialog(
+            style=TTDialog.Acknowledge, dialogName=f'calendar-holiday-{self.guiId}',
+            text=f'{caption}\n\n{TTLocalizer.HollyJollyCalendarDescription}\n\n{deadlines}',
+            text_scale=.054, text_wordwrap=32, command=self.closeHolidayDetails)
+
+    def closeHolidayDetails(self, value=None):
+        if self.holidayDetails is not None:
+            self.holidayDetails.cleanup()
+            self.holidayDetails = None

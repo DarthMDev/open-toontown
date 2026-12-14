@@ -7,9 +7,11 @@ from direct.fsm.FSM import FSM
 from toontown.ai.ToonBarrier import *
 from toontown.golf import GolfGlobals
 from toontown.golf.GolfJellybeanRewards import GolfJellybeanSettlement, VerifiedHole
+from toontown.ai import HollyJollyAI
 import functools
 import json
 import math
+import time
 INITIAL = 0
 EXITED = 1
 EXPECTED = 2
@@ -65,6 +67,7 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.newCups = {}
         self.courseResultsProcessed = False
         self.jellybeanSettlement = None
+        self.activityHoles = {}
         self.drivingToons = []
         self.__barrier = None
         self.winnerByTieBreak = 0
@@ -570,6 +573,17 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
             except Exception as error:
                 self.notify.warning('Golf %s hole jellybean settlement failed for %s: %s'
                                     % (self.doId, avId, error))
+        # This player's round is accepted now, even if other golfers are still
+        # playing. A later departure cannot undo that accepted final hole.
+        holes = self.activityHoles.setdefault(avId, set())
+        holeIndex = self.numHolesPlayed
+        if holeIndex not in holes and not self.courseResultsProcessed:
+            holes.add(holeIndex)
+            if (self.isPlayingLastHole() and self.numHoles in (3, 6, 9)
+                    and len(holes) == self.numHoles and avId not in self.resumingGolfers):
+                toon = self.air.doId2do.get(avId)
+                if toon:
+                    HollyJollyAI.recordCompletion(toon, 'golf', time.time())
         self.finishHoleIfDone()
 
     def settleCourseJellybeans(self):

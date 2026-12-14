@@ -49,6 +49,9 @@ from toontown.toonbase import ToontownAccessAI
 from toontown.toonbase import TTLocalizer
 from toontown.catalog import CatalogAccessoryItem
 from toontown.minigame import MinigameCreatorAI
+from toontown.ai import HollyJollyAI
+from toontown.ai.HollyJollyGlobals import COSTUME_LOOKS
+from toontown.pets import DoodlePageData
 from functools import reduce
 if simbase.wantPets:
     from toontown.pets import PetLookerAI, PetObserve
@@ -80,6 +83,11 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         if simbase.wantPets:
             PetLookerAI.PetLookerAI.__init__(self)
         self.air = air
+        self.holidayEventProgress = {}
+        self.holidayIntroAcknowledgements = set()
+        self.holidayEventViewRequested = False
+        self.holidayDoodleEntitlements = 0
+        self.holidayDoodleSelection = (0, 0)
         self.isDisconnected = 0
         self.graceTimedOut = 0
         self.resumeContext = ''
@@ -233,6 +241,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         DistributedPlayerAI.DistributedPlayerAI.announceGenerate(self)
         DistributedSmoothNodeAI.DistributedSmoothNodeAI.announceGenerate(self)
         if self.isPlayerControlled():
+            self.holidayIntroAtArrival, _ = HollyJollyAI.activeIntroduction(HollyJollyAI.schedule(), time.time())
             if self.WantOldGMNameBan:
                 self._checkOldGMName()
             messenger.send('avatarEntered', [self])
@@ -861,6 +870,134 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         self.resetNPCFriendsDict()
         for npcId in desiredNpcFriends:
             self.attemptAddNPCFriend(npcId, 1)
+
+    def setHolidayEventProgress(self, rows):
+        self.holidayEventProgress = {
+            eventId: (golf, races, tuple(pending), tuple(delivered))
+            for eventId, golf, races, pending, delivered in rows
+        }
+
+    def saveHolidayEventProgress(self, eventId, golf, races, pending, delivered):
+        self.holidayEventProgress[eventId] = (golf, races, tuple(sorted(pending)), tuple(sorted(delivered)))
+        rows = [(key, *value) for key, value in sorted(self.holidayEventProgress.items())]
+        self.sendUpdate('setHolidayEventProgress', [rows])
+
+    def requestHolidayEventView(self):
+        if self.air.getAvatarIdFromSender() == self.doId:
+            self.holidayEventViewRequested = True
+            HollyJollyAI.sendView(self)
+
+    def setHolidayIntroAcknowledgements(self, events):
+        self.holidayIntroAcknowledgements = set(events)
+
+    def requestHolidayIntro(self):
+        if self.air.getAvatarIdFromSender() != self.doId:
+            return
+        now = time.time()
+        event, cutoff = HollyJollyAI.activeIntroduction(HollyJollyAI.schedule(), now)
+        if (event != getattr(self, 'holidayIntroAtArrival', 0) or not self.getTutorialAck()
+                or event in self.holidayIntroAcknowledgements):
+            event, cutoff = 0, 0
+        self.holidayIntroOffered = event
+        # Round up so a client never extends the earning window by rounding.
+        self.sendUpdate('setHolidayIntroOffer', [event, cutoff, int(now) + 1])
+
+    def acknowledgeHolidayIntro(self, eventId, skipped):
+        if self.air.getAvatarIdFromSender() != self.doId or not eventId:
+            return
+        event, _ = HollyJollyAI.activeIntroduction(HollyJollyAI.schedule(), time.time())
+        if (eventId != event or eventId != getattr(self, 'holidayIntroOffered', 0)
+                or eventId in self.holidayIntroAcknowledgements):
+            return
+        self.holidayIntroAcknowledgements.add(eventId)
+        self.holidayIntroOffered = 0
+        self.sendUpdate('setHolidayIntroAcknowledgements', [sorted(self.holidayIntroAcknowledgements)])
+        self.air.writeServerEvent('holidayIntroAcknowledged', self.doId, f'{eventId}|{int(skipped)}')
+
+    def requestHolidayTierClaim(self, eventId, tierId, requestId):
+        if self.air.getAvatarIdFromSender() == self.doId:
+            HollyJollyAI.claim(self, eventId, tierId, requestId)
+
+    def setHolidayDoodleEntitlements(self, entitlements):
+        self.holidayDoodleEntitlements = entitlements
+
+    def b_setHolidayDoodleEntitlements(self, entitlements):
+        self.setHolidayDoodleEntitlements(entitlements)
+        self.sendUpdate('setHolidayDoodleEntitlements', [entitlements])
+
+    def setHolidayDoodleSelection(self, petId, look):
+        self.holidayDoodleSelection = (petId, look)
+
+    def b_setHolidayDoodleSelection(self, petId, look):
+        self.setHolidayDoodleSelection(petId, look)
+        self.sendUpdate('setHolidayDoodleSelection', [petId, look])
+
+    def holidayDoodleLookFor(self, petId):
+        selectedPet, look = self.holidayDoodleSelection
+        if (petId and petId == selectedPet == self.getPetId()
+                and look in COSTUME_LOOKS and self.holidayDoodleEntitlements & look):
+            return look
+        return 0
+
+    def requestDoodlePage(self, requestId, petId, action):
+        if self.air.getAvatarIdFromSender() != self.doId:
+            return
+        currentPet = getattr(self, 'petId', 0)
+        status = DoodlePageData.Status
+
+        def unavailable(reason):
+            self.sendUpdate('setDoodlePageData', [requestId, reason, petId, '', [], [], 0])
+
+        if not currentPet:
+            unavailable(status.NO_PET)
+            return
+        if (petId != currentPet or action not in (DoodlePageData.VIEW, 0, *COSTUME_LOOKS)
+                or getattr(self, 'doodlePageQuery', False)):
+            unavailable(status.UNAVAILABLE)
+            return
+
+        def gotPet(dclass, fields):
+            if self.doodlePageQuery is not query:
+                return
+            self.doodlePageQuery = None
+            taskMgr.remove(query)
+            if self.air.doId2do.get(self.doId) is not self:
+                return
+            if (self.petId != petId or dclass is None or dclass.getName() != 'DistributedPet'
+                    or not fields or fields.get('setOwnerId') != (self.doId,)):
+                unavailable(status.UNAVAILABLE)
+                return
+            try:
+                name, = fields['setPetName']
+                dna = [fields[key][0] for key in DoodlePageData.DNA_FIELDS]
+            except (KeyError, IndexError, ValueError):
+                unavailable(status.UNAVAILABLE)
+                return
+            aptitudes, = fields.get('setTrickAptitudes', ([],))
+            result = status.READY
+            if action != DoodlePageData.VIEW:
+                if action and not self.holidayDoodleEntitlements & action:
+                    result = status.LOCKED
+                elif action != self.holidayDoodleLookFor(petId):
+                    self._selectHolidayDoodleCostume(petId, action)
+            self.sendUpdate('setDoodlePageData',
+                            [requestId, result, petId, name, dna, aptitudes[:7], self.holidayDoodleLookFor(petId)])
+
+        def expired(task):
+            self.doodlePageQuery = None
+            if self.air.doId2do.get(self.doId) is self:
+                unavailable(status.UNAVAILABLE)
+            return task.done
+
+        query = self.doodlePageQuery = taskMgr.doMethodLater(8, expired, self.uniqueName('doodle-page-query'))
+        self.air.dbInterface.queryObject(self.air.dbId, petId, gotPet)
+
+    def _selectHolidayDoodleCostume(self, petId, look):
+        self.b_setHolidayDoodleSelection(petId if look else 0, look)
+        pet = self.air.doId2do.get(petId)
+        if pet and hasattr(pet, 'b_setHolidayDoodleLook') and pet.getOwnerId() == self.doId:
+            pet.b_setHolidayDoodleLook(look)
+        self.air.writeServerEvent('doodleCostume', self.doId, f'{petId}|{look}')
 
     def d_setMaxAccessories(self, max):
         self.sendUpdate('setMaxAccessories', [self.maxAccessories])

@@ -82,6 +82,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.bFake = bFake
         self.isDisconnected = 0
         self.pendingResumeContext = None
+        self.holidayDoodleEntitlements = 0
         self.kart = None
         self._isGM = False
         self._gmType = None
@@ -1951,6 +1952,11 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         def getKartingPersonalBestAll(self):
             return self.kartingPersonalBest + self.kartingPersonalBest2
 
+    def setHolidayDoodleEntitlements(self, entitlements):
+        self.holidayDoodleEntitlements = entitlements
+        if self.isLocal():
+            messenger.send('doodleEntitlementsChanged')
+
     if hasattr(base, 'wantPets') and base.wantPets:
 
         def setPetId(self, petId):
@@ -1959,6 +1965,8 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
                 self.petDNA = None
             elif self.isLocal():
                 base.cr.addPetToFriendsMap()
+            if self.isLocal():
+                messenger.send('ownedDoodleChanged')
             return
 
         def getPetId(self):

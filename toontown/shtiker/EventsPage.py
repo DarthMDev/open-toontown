@@ -19,6 +19,7 @@ EventsPage_Host = 0
 EventsPage_Invited = 1
 EventsPage_Calendar = 2
 EventsPage_News = 3
+EventsPage_Holiday = 4
 
 class EventsPage(ShtikerPage.ShtikerPage):
     notify = DirectNotifyGlobal.directNotify.newCategory('EventsPage')
@@ -41,6 +42,11 @@ class EventsPage(ShtikerPage.ShtikerPage):
         self.articleIndexList = None
         self.hostedPartyInfo = None
         self.downloadArticlesInProgress = False
+        self.holidayDisplay = None
+        self.holidayView = None
+        self.holidayClaim = None
+        self.requestHolidayView = None
+        self.holidayRefreshTask = None
         return
 
     def load(self):
@@ -61,24 +67,75 @@ class EventsPage(ShtikerPage.ShtikerPage):
         normalColor = (1.0, 1.0, 1.0, 1.0)
         clickColor = (0.8, 0.8, 0.0, 1.0)
         rolloverColor = (0.15, 0.82, 1.0, 1.0)
-        diabledColor = (1.0, 0.98, 0.15, 1.0)
+        disabledColor = (1.0, 0.98, 0.15, 1.0)
         gui = loader.loadModel('phase_3.5/models/gui/fishingBook')
-        self.hostTab = DirectButton(parent=self, relief=None, text=TTLocalizer.EventsPageHostTabName, text_scale=TTLocalizer.EPhostTab, text_align=TextNode.ACenter, text_pos=(0.12, 0.0), image=gui.find('**/tabs/polySurface1'), image_pos=(0.55, 1, -0.91), image_hpr=(0, 0, -90), image_scale=(0.033, 0.033, 0.035), image_color=normalColor, image1_color=clickColor, image2_color=rolloverColor, image3_color=diabledColor, text_fg=Vec4(0.2, 0.1, 0, 1), command=self.setMode, extraArgs=[EventsPage_Host], pos=(0.92, 0, 0.55))
-        self.invitedTab = DirectButton(parent=self, relief=None, text=TTLocalizer.EventsPageInvitedTabName, text_scale=TTLocalizer.EPinvitedTab, text_pos=(0.12, 0.0), text_align=TextNode.ACenter, image=gui.find('**/tabs/polySurface2'), image_pos=(0.12, 1, -0.91), image_hpr=(0, 0, -90), image_scale=(0.033, 0.033, 0.035), image_color=normalColor, image1_color=clickColor, image2_color=rolloverColor, image3_color=diabledColor, text_fg=Vec4(0.2, 0.1, 0, 1), command=self.setMode, extraArgs=[EventsPage_Invited], pos=(0.92, 0, 0.1))
-        self.calendarTab = DirectButton(parent=self, relief=None, text=TTLocalizer.EventsPageCalendarTabName, text_scale=TTLocalizer.EPcalendarTab, text_pos=(0.12, 0.0), text_align=TextNode.ACenter, image=gui.find('**/tabs/polySurface2'), image_pos=(0.12, 1, -0.91), image_hpr=(0, 0, -90), image_scale=(0.033, 0.033, 0.035), image_color=normalColor, image1_color=clickColor, image2_color=rolloverColor, image3_color=diabledColor, text_fg=Vec4(0.2, 0.1, 0, 1), command=self.setMode, extraArgs=[EventsPage_Calendar], pos=(0.92, 0, 0.1))
-        self.newsTab = DirectButton(parent=self, relief=None, text=TTLocalizer.EventsPageNewsTabName, text_scale=TTLocalizer.EPnewsTab, text_pos=(0.12, 0.0), text_align=TextNode.ACenter, image=gui.find('**/tabs/polySurface2'), image_pos=(0.12, 1, -0.91), image_hpr=(0, 0, -90), image_scale=(0.033, 0.033, 0.035), image_color=normalColor, image1_color=clickColor, image2_color=rolloverColor, image3_color=diabledColor, text_fg=Vec4(0.2, 0.1, 0, 1), command=self.setMode, extraArgs=[EventsPage_News], pos=(0.92, 0, 0.1))
-        self.newsTab.hide()
-        if self.UseNewsTab:
-            self.newsTab.show()
-            self.calendarTab.setPos(-0.75, 0, 0.775)
-            self.hostTab.setPos(-0.33, 0, 0.775)
-            self.invitedTab.setPos(0.09, 0, 0.775)
-            self.newsTab.setPos(0.51, 0, 0.775)
-        else:
-            self.calendarTab.setPos(-0.55, 0, 0.775)
-            self.hostTab.setPos(-0.13, 0, 0.775)
-            self.invitedTab.setPos(0.28, 0, 0.775)
-        return
+        specs = [
+            ('calendarTab', TTLocalizer.EventsPageCalendarTabName, TTLocalizer.EPcalendarTab, EventsPage_Calendar),
+            ('hostTab', TTLocalizer.EventsPageHostTabName, TTLocalizer.EPhostTab, EventsPage_Host),
+            ('invitedTab', TTLocalizer.EventsPageInvitedTabName, TTLocalizer.EPinvitedTab, EventsPage_Invited),
+            ('holidayTab', TTLocalizer.EventsPageHolidayTabName, TTLocalizer.EPinvitedTab, EventsPage_Holiday),
+            ('newsTab', TTLocalizer.EventsPageNewsTabName, TTLocalizer.EPnewsTab, EventsPage_News),
+        ]
+        visible = specs if self.UseNewsTab else specs[:-1]
+        # Measure the stock font at its actual scale, then give longer labels
+        # more of the available row. Keep glyphs uniformly scaled in every state.
+        measure = TextNode('events-tab-label')
+        measure.setFont(DirectGuiGlobals.getDefaultFont())
+        textWidths = [measure.calcWidth(title) * fontScale for _, title, fontScale, _ in visible]
+        rowWidth, padding = 1.67, .055
+        scale = min(1, (rowWidth - len(visible) * padding) / sum(textWidths))
+        widths = [width * scale + padding for width in textWidths]
+        extra = (rowWidth - sum(widths)) / len(visible)
+        left = -rowWidth / 2
+        for (name, title, fontScale, mode), natural in zip(visible, widths):
+            pitch = natural + extra
+            widthScale = pitch / .42
+            isHosting = mode == EventsPage_Host
+            tab = DirectButton(
+                parent=self, relief=None, text=title, text_scale=fontScale * scale, text_align=TextNode.ACenter,
+                text_pos=(.12 * widthScale, 0), text_fg=Vec4(.2, .1, 0, 1),
+                image=gui.find('**/tabs/polySurface' + ('1' if isHosting else '2')),
+                image_pos=((.55 if isHosting else .12) * widthScale, 1, -.91),
+                image_hpr=(0, 0, -90), image_scale=(.033, .033, .035 * widthScale),
+                image_color=normalColor, image1_color=clickColor,
+                image2_color=rolloverColor, image3_color=disabledColor,
+                frameSize=(.12 * widthScale - pitch / 2 + .006, .12 * widthScale + pitch / 2 - .006,
+                           -.024, .084),
+                pos=(left + pitch / 2 - .12 * widthScale, 0, .775),
+                command=self.setMode, extraArgs=[mode])
+            # Draw the exposed stock tabs first; the paper covers their lower
+            # edge. This does not change their PGButton hit regions.
+            tab.setBin('background', 0)
+            setattr(self, name, tab)
+            left += pitch
+        if not self.UseNewsTab:
+            self.newsTab = DirectButton(parent=self)
+            self.newsTab.hide()
+        gui.removeNode()
+
+    def setHolidayEventsView(self, view, requestClaim=None):
+        """Bind the current owner view and an optional request-only callback."""
+        self.holidayView = view
+        self.holidayClaim = requestClaim
+        self.calendarGuiMonth.setHolidayEventDates(view.calendarDates if view is not None else ())
+        if self.holidayDisplay is not None:
+            self.holidayDisplay.setView(view, requestClaim)
+
+    def refreshHolidayView(self, task):
+        if self.requestHolidayView is not None:
+            self.requestHolidayView()
+        return task.again
+
+    def startHolidayRefresh(self):
+        if self.requestHolidayView is not None:
+            self.requestHolidayView()
+            self.holidayRefreshTask = taskMgr.doMethodLater(30, self.refreshHolidayView,
+                                                           f'holiday-events-{self.guiId}')
+
+    def stopHolidayRefresh(self):
+        if self.holidayRefreshTask is not None:
+            taskMgr.remove(self.holidayRefreshTask)
+            self.holidayRefreshTask = None
 
     def loadHostingTab(self):
         self.hostedPartyDisplay = self.attachNewNode('Hosting')
@@ -486,6 +543,15 @@ class EventsPage(ShtikerPage.ShtikerPage):
         self.hostTab.destroy()
         self.invitedTab.destroy()
         self.calendarTab.destroy()
+        self.holidayTab.destroy()
+        self.newsTab.destroy()
+        if self.holidayDisplay is not None:
+            self.holidayDisplay.destroy()
+            self.holidayDisplay = None
+        self.holidayClaim = None
+        self.holidayView = None
+        self.requestHolidayView = None
+        self.stopHolidayRefresh()
         self.calendarGuiMonth.destroy()
         self.toontownTimeGui.destroy()
         taskMgr.remove('EventsPageUpdateTask-doLater')
@@ -498,6 +564,10 @@ class EventsPage(ShtikerPage.ShtikerPage):
         ShtikerPage.ShtikerPage.enter(self)
 
     def exit(self):
+        self.stopHolidayRefresh()
+        self.calendarGuiMonth.closeHolidayDetails()
+        if self.holidayDisplay is not None:
+            self.holidayDisplay.closePreview()
         ShtikerPage.ShtikerPage.exit(self)
         self.unloadGuests()
         self.unloadActivities()
@@ -537,6 +607,12 @@ class EventsPage(ShtikerPage.ShtikerPage):
         return self.mode
 
     def updatePage(self):
+        self.stopHolidayRefresh()
+        self.calendarGuiMonth.closeHolidayDetails()
+        self.holidayTab['state'] = DirectGuiGlobals.NORMAL
+        if self.holidayDisplay is not None:
+            self.holidayDisplay.closePreview()
+            self.holidayDisplay.hide()
         if self.mode == EventsPage_Host:
             self.hostTab['state'] = DirectGuiGlobals.DISABLED
             self.invitedTab['state'] = DirectGuiGlobals.NORMAL
@@ -573,6 +649,7 @@ class EventsPage(ShtikerPage.ShtikerPage):
             self.calendarDisplay.show()
             self.newsDisplay.hide()
             self.calendarGuiMonth.changeMonth(0)
+            self.startHolidayRefresh()
         elif self.mode == EventsPage_News:
             self.titleLabel['text'] = ''
             self.hostTab['state'] = DirectGuiGlobals.NORMAL
@@ -585,6 +662,23 @@ class EventsPage(ShtikerPage.ShtikerPage):
             if not self.gotRssFeed:
                 pass
             self.newsDisplay.show()
+        elif self.mode == EventsPage_Holiday:
+            from .HolidayEventsPanel import HolidayEventsPanel
+
+            self.titleLabel['text'] = ''
+            self.hostTab['state'] = DirectGuiGlobals.NORMAL
+            self.invitedTab['state'] = DirectGuiGlobals.NORMAL
+            self.calendarTab['state'] = DirectGuiGlobals.NORMAL
+            self.newsTab['state'] = DirectGuiGlobals.NORMAL
+            self.holidayTab['state'] = DirectGuiGlobals.DISABLED
+            self.hostedPartyDisplay.hide()
+            self.invitationDisplay.hide()
+            self.calendarDisplay.hide()
+            self.newsDisplay.hide()
+            if self.holidayDisplay is None:
+                self.holidayDisplay = HolidayEventsPanel(self, self.holidayView, self.holidayClaim)
+            self.holidayDisplay.show()
+            self.startHolidayRefresh()
         return
 
     def __setPublicPrivateButton(self):
