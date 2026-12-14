@@ -31,6 +31,7 @@ class DistributedFishingSpotAI(DistributedObjectAI):
         self.avId = avId
         self.casting = False
         self.acceptOnce(self.air.getAvatarExitEvent(avId), self.__avatarGone)
+        self.acceptOnce('avatarDisconnected-%d' % avId, self.__avatarDisconnected)
         self.d_setOccupied(avId)
         self.d_setMovie(FishGlobals.EnterMovie)
         if self.pond.bingoMgr:
@@ -45,10 +46,25 @@ class DistributedFishingSpotAI(DistributedObjectAI):
     def __avatarGone(self):
         self.__leave(sendMovie=False)
 
+    def __avatarDisconnected(self, avId=None):
+        if avId is None:
+            avId = self.avId
+        if avId != self.avId or self.avId == 0:
+            return
+        av = self.air.doId2do.get(avId)
+        if av is not None and self.posHpr and not getattr(av, 'disconnectedWhileSad', False):
+            if hasattr(av, '_isSadOrGoingSad') and av._isSadOrGoingSad():
+                pass
+            else:
+                av.savedPosHpr = list(self.posHpr)
+                av.updateResumeContext()
+        self.__leave(sendMovie=False)
+
     def __leave(self, sendMovie):
         if self.avId == 0:
             return
         self.ignore(self.air.getAvatarExitEvent(self.avId))
+        self.ignore('avatarDisconnected-%d' % self.avId)
         if sendMovie:
             self.d_setMovie(FishGlobals.ExitMovie)
         if self.pond.bingoMgr:

@@ -89,6 +89,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         self.holidayDoodleEntitlements = 0
         self.holidayDoodleSelection = (0, 0)
         self.isDisconnected = 0
+        self.disconnectedWhileSad = False
         self.graceTimedOut = 0
         self.resumeContext = ''
         self.savedPosHpr = None
@@ -1355,6 +1356,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 self.hp -= hpLost
                 if self.hp <= 0:
                     self.hp = -1
+                    if self.isDisconnected:
+                        self._markDisconnectedSad()
                     messenger.send(self.getGoneSadMessage())
         if not self.hpOwnedByBattle:
             self.hp = min(self.hp, self.maxHp)
@@ -1371,6 +1374,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def setHp(self, hp):
         DistributedPlayerAI.DistributedPlayerAI.setHp(self, hp)
         if hp <= 0:
+            if self.isDisconnected:
+                self._markDisconnectedSad()
             messenger.send(self.getGoneSadMessage())
 
     def b_setTutorialAck(self, tutorialAck):
@@ -4518,9 +4523,13 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             return
         self.isDisconnected = disconnected
         if disconnected:
-            pos = self.getPos()
-            hpr = self.getHpr()
-            self.savedPosHpr = [pos.getX(), pos.getY(), pos.getZ(), hpr.getX(), hpr.getY(), hpr.getZ()]
+            if self._isSadOrGoingSad():
+                self._markDisconnectedSad()
+            else:
+                self.disconnectedWhileSad = False
+                pos = self.getPos()
+                hpr = self.getHpr()
+                self.savedPosHpr = [pos.getX(), pos.getY(), pos.getZ(), hpr.getX(), hpr.getY(), hpr.getZ()]
             self.b_setAnimState('Sleep', 1)
             self.updateResumeContext()
             messenger.send('avatarDisconnected-%d' % self.doId, [self.doId])
@@ -4530,6 +4539,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         else:
             taskMgr.remove(self.uniqueName('ghost-fallback-expire'))
             self.graceTimedOut = 0
+            self.disconnectedWhileSad = False
             self.b_setResumeContext('')
             self._announceArrival()
             try:
@@ -4575,7 +4585,25 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         if self.isDisconnected:
             self.b_setResumeContext('')
 
+    def _isSadOrGoingSad(self):
+        return self.hp <= 0 or getattr(self, 'animName', None) == 'Died'
+
+    def _markDisconnectedSad(self):
+        self.disconnectedWhileSad = True
+        self.savedPosHpr = None
+        defaultZone = getattr(self, 'defaultZone', 0)
+        if defaultZone:
+            safeZone = ZoneUtil.getSafeZoneId(defaultZone)
+            if safeZone != defaultZone:
+                self.setDefaultZone(safeZone)
+                self.sendUpdate('setDefaultZone', [safeZone])
+        self.b_setResumeContext('')
+
     def updateResumeContext(self):
+        if getattr(self, 'disconnectedWhileSad', False) or self._isSadOrGoingSad():
+            self.savedPosHpr = None
+            self.b_setResumeContext('')
+            return
         if self.currentInstanceInfo:
             ctx = {
                 'shardId': self.air.districtId,
@@ -4603,7 +4631,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 'extra': {},
                 'battleId': self.getBattleId(),
             }
-            if whereName != 'playground' and self.savedPosHpr:
+            if self.savedPosHpr:
                 ctx['posHpr'] = self.savedPosHpr
             self.b_setResumeContext(json.dumps(ctx))
             return
