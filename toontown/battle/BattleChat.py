@@ -71,9 +71,14 @@ class BattleChat:
         if active >= self.manager.getNumCells():
             return  # leave the original message pending while a slot is busy
         font = message.toon.nametag.getChatFont() or OTPGlobals.getInterfaceFont()
-        message.popup = WhisperPopup(
-            '%s: %s' % (message.toon.getName(), message.text),
-            font, WhisperPopup.WTNormal, public_chat=True)
+        try:
+            message.popup = WhisperPopup(
+                '%s: %s' % (message.toon.getName(), message.text),
+                font, WhisperPopup.WTNormal, public_chat=True)
+        except TypeError:
+            message.popup = WhisperPopup(
+                '%s: %s' % (message.toon.getName(), message.text),
+                font, WhisperPopup.WTNormal)
         message.popup.manage(self.manager)
         message.expires = max(message.expires, now + 4.0)
 
