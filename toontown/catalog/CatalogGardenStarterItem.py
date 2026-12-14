@@ -30,15 +30,16 @@ class CatalogGardenStarterItem(CatalogItem.CatalogItem):
         return TTLocalizer.GardenStarterTypeName
 
     def recordPurchase(self, avatar, optional):
-        print('rental-- record purchase')
+        self.notify.debug('starter garden -- record purchase')
         if avatar:
-            print('starter garden-- has avater')
-            estate = simbase.air.estateMgr.estate.get(avatar.doId)
+            self.notify.debug('starter garden -- has avatar')
+            estateMgr = getattr(simbase.air, 'estateMgr', None)
+            estate = estateMgr.getEstateForAvatar(avatar.doId) if hasattr(estateMgr, 'getEstateForAvatar') else (estateMgr.estate.get(avatar.doId) if estateMgr else None)
             if estate:
-                print('starter garden-- has estate')
+                self.notify.debug('starter garden -- has estate')
                 estate.placeStarterGarden(avatar.doId)
             else:
-                print('starter garden-- something not there')
+                self.notify.debug('starter garden -- estate not loaded')
         return ToontownGlobals.P_ItemAvailable
 
     def getPicture(self, avatar):

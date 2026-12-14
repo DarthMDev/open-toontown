@@ -316,6 +316,9 @@ class ToonBase(OTPBase.OTPBase):
             self.margins.removeNode()
         self.marginManager = MarginManager()
         self.margins = self.aspect2d.attachNewNode(self.marginManager, DirectGuiGlobals.MIDGROUND_SORT_INDEX + 1)
+        self.leftCells = []
+        self.bottomCells = []
+        self.rightCells = []
         self._buildMarginCells()
 
     def updateCloseConfirmSetting(self):

@@ -1,41 +1,37 @@
-from direct.directnotify import DirectNotifyGlobal
-from direct.distributed.DistributedObjectAI import DistributedObjectAI
-from toontown.catalog import CatalogItem, CatalogItemList, CatalogFurnitureItem
-from toontown.estate.DistributedFurnitureItemAI import DistributedFurnitureItemAI
-from toontown.estate.DistributedClosetAI import DistributedClosetAI
-from toontown.estate.DistributedTrunkAI import DistributedTrunkAI
-from toontown.estate.DistributedBankAI import DistributedBankAI
-from toontown.estate.DistributedPhoneAI import DistributedPhoneAI
+from direct.distributed import DistributedObjectAI
+from . import DistributedFurnitureItemAI
+from . import DistributedBankAI
+from . import DistributedClosetAI
+from . import DistributedPhoneAI
+from . import DistributedTrunkAI
+from toontown.catalog import CatalogFurnitureItem
+from toontown.catalog import CatalogSurfaceItem
+from toontown.catalog import CatalogWindowItem
+from toontown.catalog import CatalogItem
 from toontown.toonbase import ToontownGlobals
+from direct.directnotify.DirectNotifyGlobal import *
 
-OK = 0
-BAD_INDEX = -1
-NOT_FOUND = -2
-NO_PERMISSION = -3
-STORE = CatalogItem.Customization | CatalogItem.Location
+class DistributedFurnitureManagerAI(DistributedObjectAI.DistributedObjectAI):
 
+    notify = directNotify.newCategory('DistributedFurnitureManagerAI')
 
-def blobOf(items, store=CatalogItem.Customization):
-    return CatalogItemList.CatalogItemList(items, store=store).getBlob(store)
-
-
-class DistributedFurnitureManagerAI(DistributedObjectAI):
-    """Owns the furniture objects of one house interior, plus the attic, the wallpaper and window lists."""
-    notify = DirectNotifyGlobal.directNotify.newCategory('DistributedFurnitureManagerAI')
-
-    def __init__(self, air, house, interior):
-        DistributedObjectAI.__init__(self, air)
+    def __init__(self, air, house, isInterior):
         self.house = house
-        self.interior = interior
+        self.isInterior = isInterior
         self.director = 0
-        self.visitors = set()
-        self.room = {}                # object doId -> DistributedFurnitureItemAI
-        self.attic = []               # catalog items stored away
-        self.deleted = []
-        self.atticWallpaper = []
-        self.atticWindows = []
+        self.dfitems = []
+        DistributedObjectAI.DistributedObjectAI.__init__(self, air)
 
-    # ---- required fields -------------------------------------------------------------------------------------------
+    def delete(self):
+        for dfitem in self.dfitems:
+            dfitem.requestDelete()
+        self.dfitems = None
+        self.director = None
+        
+        self.notify.debug("delete()")
+        self.ignoreAll()
+        DistributedObjectAI.DistributedObjectAI.delete(self)
+
     def getOwnerId(self):
         return self.house.ownerId
 
@@ -43,216 +39,608 @@ class DistributedFurnitureManagerAI(DistributedObjectAI):
         return self.house.name
 
     def getInteriorId(self):
-        return self.interior.doId
+        return self.house.interior.doId
 
     def getAtticItems(self):
-        return blobOf(self.attic)
+        return self.house.getAtticItems()
+
+    def d_setAtticItems(self, items):
+        self.sendUpdate("setAtticItems", [items.getBlob(store = CatalogItem.Customization)])
+
+    def d_setAtticWallpaper(self, items):
+        self.sendUpdate("setAtticWallpaper", [items.getBlob(store = CatalogItem.Customization)])
 
     def getAtticWallpaper(self):
-        return blobOf(self.atticWallpaper)
+        return self.house.getAtticWallpaper()
+
+    def d_setAtticWindows(self, items):
+        self.sendUpdate("setAtticWindows", [items.getBlob(store = CatalogItem.Customization)])
 
     def getAtticWindows(self):
-        return blobOf(self.atticWindows)
+        return self.house.getAtticWindows()
 
     def getDeletedItems(self):
-        return blobOf(self.deleted)
+        deleted = self.house.reconsiderDeletedItems()
+        if deleted:
+            self.house.d_setDeletedItems(self.house.deletedItems)
+            
+        return self.house.deletedItems.getBlob(store = CatalogItem.Customization)
 
-    # ---- building the room -------------------------------------------------------------------------------------------
-    def loadFurniture(self, items):
-        for item in items:
-            self.__spawn(item)
+    def d_setDeletedItems(self, items):
+        self.sendUpdate("setDeletedItems", [items.getBlob(store = CatalogItem.Customization)])
 
-    def __spawn(self, item):
-        flags = item.getFlags()
-        if flags & CatalogFurnitureItem.FLTrunk:
-            obj = DistributedTrunkAI(self.air, self, item)
-        elif flags & CatalogFurnitureItem.FLCloset:
-            obj = DistributedClosetAI(self.air, self, item)
-        elif flags & CatalogFurnitureItem.FLBank:
-            obj = DistributedBankAI(self.air, self, item)
-        elif flags & CatalogFurnitureItem.FLPhone:
-            obj = DistributedPhoneAI(self.air, self, item)
-        else:
-            obj = DistributedFurnitureItemAI(self.air, self, item)
-        obj.generateWithRequired(self.zoneId)
-        obj.placeInRoom()
-        self.room[obj.doId] = obj
-        return obj
-
-    def itemMoved(self, obj):
-        self.house.saveInterior([o.catalogItem for o in self.room.values()])
-
-    def destroy(self):
-        for obj in list(self.room.values()):
-            obj.requestDelete()
-        self.room = {}
-        if not self.isDeleted():
-            self.requestDelete()
-
-    # ---- director (the one toon who may rearrange) -------------------------------------------------------------------
     def suggestDirector(self, avId):
-        sender = self.air.getAvatarIdFromSender()
-        if sender != self.house.ownerId:
+        # This method is sent by the client to request the right to
+        # manipulate the controls, for the requestor or for another.
+        # The AI decides whether to honor the request or ignore it.
+
+        if self.dfitems == None:
             return
-        if avId and avId != sender:
+
+        # validate the avId
+        avatar = simbase.air.doId2do.get(avId)
+        if (avId != 0) and (not avatar):
+            # Note: avId == 0 OK since that signals end of furniture arranging
+            self.air.writeServerEvent('suspicious', avId, 'FurnitureManager.suggestDirector invalid avId')
             return
-        self.director = avId
-        self.sendUpdate('setDirector', [avId])
+
+        # The request is honored if the sender is the owner or is the
+        # current director
+        senderId = self.air.getAvatarIdFromSender()
+        if senderId == self.house.ownerId or senderId == self.director:
+            self.b_setDirector(avId)
+
+    def b_setDirector(self, avId):
+        self.setDirector(avId)
+        self.d_setDirector(avId)
+
+    def d_setDirector(self, avId):
+        self.sendUpdate("setDirector", [avId])
+
+    def setDirector(self, avId):
+        if self.director != avId:
+            # Go through the dfitems list and stop accepting
+            # messages from the current director, if any.
+            for dfitem in self.dfitems:
+                dfitem.removeDirector()
+                
+            self.director = avId
 
     def avatarEnter(self):
-        self.visitors.add(self.air.getAvatarIdFromSender())
+        # Sent from the client when he enters furniture moving mode.
+        avId = self.air.getAvatarIdFromSender()
+        self.notify.debug("avatarEnter: %s, %s" % (self.doId, avId))
+        avatar = simbase.air.doId2do.get(avId)
+        if avatar:
+            self.acceptOnce(self.air.getAvatarExitEvent(avId), self.__handleUnexpectedExit, extraArgs=[avId])
+            # [CUSTOM - anywhere]: preserve staff ghost mode (ghostMode == 2) when rearranging furniture
+            ghostMode = avatar.getGhostMode() if hasattr(avatar, 'getGhostMode') else getattr(avatar, 'ghostMode', 0)
+            if ghostMode == 0:
+                avatar.b_setGhostMode(1)
+        else:
+            self.notify.warning("%s got avatarEnter for unknown avatar %s" % (self.doId, avId))
 
     def avatarExit(self):
+        # Sent from the client when he exits furniture moving mode.
         avId = self.air.getAvatarIdFromSender()
-        self.visitors.discard(avId)
-        if avId == self.director:
-            self.director = 0
-            self.sendUpdate('setDirector', [0])
+        self.notify.debug("avatarExit: %s, %s" % (self.doId, avId))
+        avatar = simbase.air.doId2do.get(avId)
+        self.ignore(self.air.getAvatarExitEvent(avId))
+        if avatar:
+            # [CUSTOM - anywhere]: only clear ghost mode if furniture mode set it (1), not staff ghost mode (2)
+            ghostMode = avatar.getGhostMode() if hasattr(avatar, 'getGhostMode') else getattr(avatar, 'ghostMode', 0)
+            if ghostMode == 1:
+                avatar.b_setGhostMode(0)
+        else:
+            self.notify.warning("%s got avatarExit for unknown avatar %s" % (self.doId, avId))
 
-    def __isDirector(self):
-        return self.air.getAvatarIdFromSender() == self.director and self.director != 0
+    def __handleUnexpectedExit(self, avId):
+        if self.director == avId:
+            self.b_setDirector(0)
 
-    def __update(self, field, value):
-        self.sendUpdate(field, [value])
-
-    # ---- furniture ---------------------------------------------------------------------------------------------------
     def moveItemToAtticMessage(self, doId, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector():
-            return self.sendUpdateToAvatarId(sender, 'moveItemToAtticResponse', [NO_PERMISSION, context])
-        obj = self.room.pop(doId, None)
-        if obj is None:
-            return self.sendUpdateToAvatarId(sender, 'moveItemToAtticResponse', [NOT_FOUND, context])
-        self.attic.append(obj.catalogItem)
-        obj.requestDelete()
-        self.__update('setAtticItems', blobOf(self.attic))
-        self.house.saveInterior([o.catalogItem for o in self.room.values()])
-        self.sendUpdateToAvatarId(sender, 'moveItemToAtticResponse', [OK, context])
+        avId = self.air.getAvatarIdFromSender()
+        retcode = self.__doMoveItemToAttic(avId, doId)
+        self.sendUpdateToAvatarId(avId, "moveItemToAtticResponse",
+                                  [retcode, context])
+
+    def isHouseFull(self):
+        numAtticItems = len(self.house.atticItems) + len(self.house.atticWallpaper) + len(self.house.atticWindows)
+        numHouseItems = numAtticItems + len(self.house.interiorItems)
+        return numHouseItems >= ToontownGlobals.MaxHouseItems
+
+    def __doMoveItemToAttic(self, avId, doId):
+        # A request by the client to move the indicated
+        # DistributedFurnitureItem into the attic.
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        dfitem = simbase.air.doId2do.get(doId)
+        if dfitem == None or dfitem not in self.dfitems:
+            self.notify.warning("Ignoring request for unknown dfitem %s." % (doId))
+            return ToontownGlobals.FM_InvalidIndex
+
+        item = dfitem.item
+        self.house.atticItems.append(item)
+
+        # Find the item in self.house.interiorItems.  We have to check for
+        # exact equivalence.
+        for i in range(len(self.house.interiorItems)):
+            if self.house.interiorItems[i] is item:
+                del self.house.interiorItems[i]
+                break
+
+        # Also remove it from self.dfitems.
+        self.dfitems.remove(dfitem)
+        item.dfitem = None
+
+        self.house.d_setAtticItems(self.house.atticItems)
+        self.house.d_setInteriorItems(self.house.interiorItems)
+        dfitem.requestDelete()
+
+        # Tell the client our new list of attic items.
+        self.d_setAtticItems(self.house.atticItems)
+        return ToontownGlobals.FM_MovedItem
+        
 
     def moveItemFromAtticMessage(self, index, x, y, z, h, p, r, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector():
-            return self.sendUpdateToAvatarId(sender, 'moveItemFromAtticResponse', [NO_PERMISSION, 0, context])
-        if index < 0 or index >= len(self.attic):
-            return self.sendUpdateToAvatarId(sender, 'moveItemFromAtticResponse', [BAD_INDEX, 0, context])
-        item = self.attic.pop(index)
-        item.posHpr = (x, y, z, h, p, r)
-        obj = self.__spawn(item)
-        self.__update('setAtticItems', blobOf(self.attic))
-        self.house.saveInterior([o.catalogItem for o in self.room.values()])
-        self.sendUpdateToAvatarId(sender, 'moveItemFromAtticResponse', [OK, obj.doId, context])
+        # A request by the client to move the indicated
+        # item out of the attic and to the given position.
+        avId = self.air.getAvatarIdFromSender()
+        retcode, objectId = self.__doMoveItemFromAttic(avId, index, (x, y, z, h, p, r))
+        self.sendUpdateToAvatarId(avId, "moveItemFromAtticResponse", [retcode, objectId, context])        
+
+    def __doMoveItemFromAttic(self, avId, index, posHpr):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return (ToontownGlobals.FM_NotDirector, 0)
+
+        if index < 0 or index >= len(self.house.atticItems):
+            self.notify.warning("Ignoring request for invalid index %s." % (index))
+            return (ToontownGlobals.FM_InvalidIndex, 0)
+
+        item = self.house.atticItems[index]
+        del self.house.atticItems[index]
+        item.posHpr = posHpr
+        self.house.interiorItems.append(item)
+        self.house.d_setInteriorItems(self.house.interiorItems)
+        self.house.d_setAtticItems(self.house.atticItems)
+        dfitem = self.manifestInteriorItem(item)
+        if not dfitem:
+            return (ToontownGlobals.FM_InvalidItem, 0)
+
+        self.d_setAtticItems(self.house.atticItems)
+        return (ToontownGlobals.FM_MovedItem, dfitem.doId)
 
     def deleteItemFromAtticMessage(self, blob, index, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector() or index < 0 or index >= len(self.attic):
-            return self.sendUpdateToAvatarId(sender, 'deleteItemFromAtticResponse', [BAD_INDEX, context])
-        self.deleted.append(self.attic.pop(index))
-        self.__update('setAtticItems', blobOf(self.attic))
-        self.__update('setDeletedItems', blobOf(self.deleted))
-        self.sendUpdateToAvatarId(sender, 'deleteItemFromAtticResponse', [OK, context])
+        # A request by the client to delete the indicated
+        # item from the attic altogether.
+        avId = self.air.getAvatarIdFromSender()
+        item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
+        retcode = self.__doDeleteItemFromAttic(avId, item, index)
+        self.sendUpdateToAvatarId(avId, "deleteItemFromAtticResponse", [retcode, context])        
+
+    def __doDeleteItemFromAttic(self, avId, item, index):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        # You must be the owner in order to delete objects.
+        if avId != self.house.ownerId:
+            self.notify.warning("Ignoring request to delete from non-owner %s." % (avId))
+            return ToontownGlobals.FM_NotOwner
+
+        if index < 0 or index >= len(self.house.atticItems):
+            self.notify.warning("Ignoring request for invalid index %s." % (index))
+            return ToontownGlobals.FM_InvalidIndex
+
+        if self.house.atticItems[index] != item:
+            self.notify.warning("Request to delete item %s does not match %s." % (index, item))
+            return ToontownGlobals.FM_InvalidIndex
+
+        if not item.isDeletable():
+            self.notify.warning("Ignoring request to delete special item %s." % (item))
+            return ToontownGlobals.FM_NondeletableItem
+
+        # Not really necessary, but there may be some subtle differences.
+        item = self.house.atticItems[index]
+
+        self.house.addToDeleted(item)
+
+        del self.house.atticItems[index]
+        self.house.d_setAtticItems(self.house.atticItems)
+        self.d_setAtticItems(self.house.atticItems)
+        self.d_setDeletedItems(self.house.deletedItems)
+        return ToontownGlobals.FM_DeletedItem
+        
 
     def deleteItemFromRoomMessage(self, blob, doId, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector():
-            return self.sendUpdateToAvatarId(sender, 'deleteItemFromRoomResponse', [NO_PERMISSION, context])
-        obj = self.room.pop(doId, None)
-        if obj is None:
-            return self.sendUpdateToAvatarId(sender, 'deleteItemFromRoomResponse', [NOT_FOUND, context])
-        self.deleted.append(obj.catalogItem)
-        obj.requestDelete()
-        self.__update('setDeletedItems', blobOf(self.deleted))
-        self.house.saveInterior([o.catalogItem for o in self.room.values()])
-        self.sendUpdateToAvatarId(sender, 'deleteItemFromRoomResponse', [OK, context])
+        # A request by the client to delete the indicated
+        # item directly from the room.
+        avId = self.air.getAvatarIdFromSender()
+        item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
+        retcode = self.__doDeleteItemFromRoom(avId, item, doId)
+        self.sendUpdateToAvatarId(avId, "deleteItemFromRoomResponse", [retcode, context])        
+        
+    def __doDeleteItemFromRoom(self, avId, item, doId):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
 
-    def recoverDeletedItemMessage(self, blob, index, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector() or index < 0 or index >= len(self.deleted):
-            return self.sendUpdateToAvatarId(sender, 'recoverDeletedItemResponse', [BAD_INDEX, context])
-        self.attic.append(self.deleted.pop(index))
-        self.__update('setAtticItems', blobOf(self.attic))
-        self.__update('setDeletedItems', blobOf(self.deleted))
-        self.sendUpdateToAvatarId(sender, 'recoverDeletedItemResponse', [OK, context])
+        # You must be the owner in order to delete objects.
+        if avId != self.house.ownerId:
+            self.notify.warning("Ignoring request to delete from non-owner %s." % (avId))
+            return ToontownGlobals.FM_NotOwner
 
-    # ---- wallpaper and windows ---------------------------------------------------------------------------------------
-    def __save(self):
-        self.house.saveInterior([o.catalogItem for o in self.room.values()])
+        dfitem = simbase.air.doId2do.get(doId)
+        if dfitem == None or dfitem not in self.dfitems:
+            self.notify.warning("Ignoring request for unknown dfitem %s." % (doId))
+            return ToontownGlobals.FM_InvalidIndex
 
-    def __wallpaperUpdated(self):
-        self.__update('setAtticWallpaper', blobOf(self.atticWallpaper))
-        self.__save()
+        if dfitem.item != item:
+            self.notify.warning("Request to delete item %s does not match %s." % (doId, item))
+            return ToontownGlobals.FM_InvalidIndex
 
-    def __windowsUpdated(self):
-        self.interior.d_updateWindows()
-        self.__update('setAtticWindows', blobOf(self.atticWindows))
-        self.__save()
+        if not item.isDeletable():
+            self.notify.warning("Ignoring request to delete special item %s." % (item))
+            return ToontownGlobals.FM_NondeletableItem
+
+        item = dfitem.item
+        # Find the item in self.house.interiorItems.  We have to check for
+        # exact equivalence.
+        for i in range(len(self.house.interiorItems)):
+            if self.house.interiorItems[i] is item:
+                del self.house.interiorItems[i]
+                break
+
+        # Also remove it from self.dfitems.
+        self.dfitems.remove(dfitem)
+        item.dfitem = None
+
+        self.house.addToDeleted(item)
+        self.house.d_setInteriorItems(self.house.interiorItems)
+        dfitem.requestDelete()
+
+        # Tell the client our new list of deleted items.
+        self.d_setDeletedItems(self.house.deletedItems)
+        return ToontownGlobals.FM_DeletedItem
+
 
     def moveWallpaperFromAtticMessage(self, index, room, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector():
-            return self.sendUpdateToAvatarId(sender, 'moveWallpaperFromAtticResponse', [NO_PERMISSION, context])
-        if index < 0 or index >= len(self.atticWallpaper) or room not in (0, 1):
-            return self.sendUpdateToAvatarId(sender, 'moveWallpaperFromAtticResponse', [BAD_INDEX, context])
-        item = self.atticWallpaper.pop(index)
-        old = self.interior.swapSurface(item, room)
-        if old is not None:
-            self.atticWallpaper.append(old)
-        self.__wallpaperUpdated()
-        self.sendUpdateToAvatarId(sender, 'moveWallpaperFromAtticResponse', [OK, context])
+        # A request by the client to swap the given wallpaper from the
+        # attic with the interior wallpaper for the indicated room.
+        avId = self.air.getAvatarIdFromSender()
+        retcode = self.__doMoveWallpaperFromAttic(avId, index, room)
+        self.sendUpdateToAvatarId(avId, "moveWallpaperFromAtticResponse", [retcode, context])        
+
+    def __doMoveWallpaperFromAttic(self, avId, index, room):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        if index < 0 or index >= len(self.house.atticWallpaper):
+            self.notify.warning("Ignoring request for invalid index %s." % (index))
+            return ToontownGlobals.FM_InvalidIndex
+
+        item = self.house.atticWallpaper[index]
+        surface = item.getSurfaceType()
+        slot = room * CatalogSurfaceItem.NUM_ST_TYPES + surface
+
+        if slot < 0 or slot >= len(self.house.interiorWallpaper):
+            self.notify.warning("Ignoring request for invalid wallpaper room %s, surface %s." % (room, surface))
+            return ToontownGlobals.FM_InvalidIndex
+
+        repl = self.house.interiorWallpaper[slot]
+
+        self.house.interiorWallpaper[slot] = item
+        self.house.atticWallpaper[index] = repl
+        self.house.d_setAtticWallpaper(self.house.atticWallpaper)
+        self.house.d_setInteriorWallpaper(self.house.interiorWallpaper)
+        return ToontownGlobals.FM_SwappedItem
 
     def deleteWallpaperFromAtticMessage(self, blob, index, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector() or index < 0 or index >= len(self.atticWallpaper):
-            return self.sendUpdateToAvatarId(sender, 'deleteWallpaperFromAtticResponse', [BAD_INDEX, context])
-        del self.atticWallpaper[index]
-        self.__wallpaperUpdated()
-        self.sendUpdateToAvatarId(sender, 'deleteWallpaperFromAtticResponse', [OK, context])
+        # A request by the client to delete the indicated
+        # wallpaper from the attic altogether.
+        avId = self.air.getAvatarIdFromSender()
+        item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
+        retcode = self.__doDeleteWallpaperFromAttic(avId, item, index)
+        self.sendUpdateToAvatarId(avId, "deleteWallpaperFromAtticResponse", [retcode, context])        
+
+    def __doDeleteWallpaperFromAttic(self, avId, item, index):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        # You must be the owner in order to delete objects.
+        if avId != self.house.ownerId:
+            self.notify.warning("Ignoring request to delete from non-owner %s." % (avId))
+            return ToontownGlobals.FM_NotOwner
+
+        if index < 0 or index >= len(self.house.atticWallpaper):
+            self.notify.warning("Ignoring request for invalid index %s." % (index))
+            return ToontownGlobals.FM_InvalidIndex
+
+        if self.house.atticWallpaper[index] != item:
+            self.notify.warning("Request to delete wallpaper %s does not match %s." % (index, item))
+            return ToontownGlobals.FM_InvalidIndex
+
+        # Not really necessary, but there may be some subtle differences.
+        item = self.house.atticWallpaper[index]
+
+        self.house.addToDeleted(item)
+
+        del self.house.atticWallpaper[index]
+        self.house.d_setAtticWallpaper(self.house.atticWallpaper)
+        self.d_setAtticWallpaper(self.house.atticWallpaper)
+        self.d_setDeletedItems(self.house.deletedItems)
+        return ToontownGlobals.FM_DeletedItem
 
     def moveWindowToAtticMessage(self, slot, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector():
-            return self.sendUpdateToAvatarId(sender, 'moveWindowToAtticResponse', [BAD_INDEX, context])
-        win = self.interior.popWindowAt(slot)
-        if win is None:
-            return self.sendUpdateToAvatarId(sender, 'moveWindowToAtticResponse', [BAD_INDEX, context])
-        win.placement = None
-        self.atticWindows.append(win)
-        self.__windowsUpdated()
-        self.sendUpdateToAvatarId(sender, 'moveWindowToAtticResponse', [OK, context])
+        # A request by the client to move the interior window
+        # occupying the indicated placement slot into the attic.
+        avId = self.air.getAvatarIdFromSender()
+        retcode = self.__doMoveWindowToAttic(avId, slot)
+        self.sendUpdateToAvatarId(avId, "moveWindowToAtticResponse", [retcode, context])
+    def __doMoveWindowToAttic(self, avId, slot):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        index = self.__findWindow(slot)
+        if index == None:
+            self.notify.warning("Ignoring request for invalid placement slot %s." % (slot))
+            return ToontownGlobals.FM_InvalidIndex
+
+        if self.isHouseFull():
+            return ToontownGlobals.FM_HouseFull
+
+        self.house.makeRoomFor(1)
+
+        self.house.atticWindows.append(self.house.interiorWindows[index])
+        del self.house.interiorWindows[index]
+            
+        self.house.d_setAtticWindows(self.house.atticWindows)
+        self.house.d_setInteriorWindows(self.house.interiorWindows)
+        return ToontownGlobals.FM_MovedItem
 
     def moveWindowFromAtticMessage(self, index, slot, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector() or index < 0 or index >= len(self.atticWindows):
-            return self.sendUpdateToAvatarId(sender, 'moveWindowFromAtticResponse', [BAD_INDEX, context])
-        item = self.atticWindows[index]
-        old = self.interior.popWindowAt(slot)
-        if old is None:
-            del self.atticWindows[index]
-            retcode = OK
-        else:
-            old.placement = None
-            self.atticWindows[index] = old
-            retcode = ToontownGlobals.FM_SwappedItem
+        # A request by the client to swap the given window from the
+        # attic with the interior window at the indicated slot.
+        avId = self.air.getAvatarIdFromSender()
+        retcode = self.__doMoveWindowFromAttic(avId, index, slot)
+        self.sendUpdateToAvatarId(avId, "moveWindowFromAtticResponse", [retcode, context])
+        
+
+    def __doMoveWindowFromAttic(self, avId, index, slot):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        if index < 0 or index >= len(self.house.atticWindows):
+            self.notify.warning("Ignoring request for invalid index %s." % (index))
+            return ToontownGlobals.FM_InvalidIndex
+
+        item = self.house.atticWindows[index]
         item.placement = slot
-        self.interior.windows.append(item)
-        self.__windowsUpdated()
-        self.sendUpdateToAvatarId(sender, 'moveWindowFromAtticResponse', [retcode, context])
+
+        # Is there already a window placed at the indicated slot?
+        windowIndex = self.__findWindow(slot)
+        
+        if windowIndex == None:
+            # Create a new window.
+            self.house.interiorWindows.append(item)
+            del self.house.atticWindows[index]
+            retcode = ToontownGlobals.FM_MovedItem
+
+        else:
+            # We have a window already; it moves into the attic.
+            self.house.atticWindows[index] = self.house.interiorWindows[windowIndex]
+            self.house.interiorWindows[windowIndex] = item
+            retcode = ToontownGlobals.FM_SwappedItem
+            
+        self.house.d_setAtticWindows(self.house.atticWindows)
+        self.house.d_setInteriorWindows(self.house.interiorWindows)
+        return retcode
 
     def moveWindowMessage(self, fromSlot, toSlot, context):
-        sender = self.air.getAvatarIdFromSender()
-        win = self.interior.windowAt(fromSlot)
-        if not self.__isDirector() or win is None:
-            return self.sendUpdateToAvatarId(sender, 'moveWindowResponse', [BAD_INDEX, context])
-        other = self.interior.windowAt(toSlot)
-        if other is not None:
-            other.placement = fromSlot
-        win.placement = toSlot
-        self.__windowsUpdated()
-        self.sendUpdateToAvatarId(sender, 'moveWindowResponse', [OK, context])
+        # A request by the client to move the interior window
+        # occupying the indicated placement slot to another location
+        # within the interior.
+        
+        avId = self.air.getAvatarIdFromSender()
+        retcode = self.__doMoveWindow(avId, fromSlot, toSlot)
+        self.sendUpdateToAvatarId(avId, "moveWindowResponse", [retcode, context])
+    def __doMoveWindow(self, avId, fromSlot, toSlot):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        fromIndex = self.__findWindow(fromSlot)
+        if fromIndex == None:
+            self.notify.warning("Ignoring request for invalid placement slot %s." % (fromSlot))
+            return ToontownGlobals.FM_InvalidIndex
+
+        item = self.house.interiorWindows[fromIndex]
+
+        # Is there already a window placed at the destination slot?
+        toIndex = self.__findWindow(toSlot)
+        
+        if toIndex == None:
+            # Nope, just move the window.
+            item.placement = toSlot
+
+            # This is necessary because we have changed an element
+            # without changing any other properties of the list, so we
+            # have to explicitly tell the list to update its cache.
+            self.house.interiorWindows.markDirty()
+            
+            retcode = ToontownGlobals.FM_MovedItem
+
+        else:
+            # We have a window there already; it moves into the attic.
+            if self.isHouseFull():
+                return ToontownGlobals.FM_HouseFull
+
+            self.house.makeRoomFor(1)
+
+            item.placement = toSlot
+            self.house.atticWindows.append(self.house.interiorWindows[toIndex])
+            del self.house.interiorWindows[toIndex]
+            retcode = ToontownGlobals.FM_SwappedItem
+            
+            self.house.d_setAtticWindows(self.house.atticWindows)
+            
+        self.house.d_setInteriorWindows(self.house.interiorWindows)
+        return retcode
+
+    def __findWindow(self, placement):
+        # Searches for the window with the indicated slot placement
+        # and returns its index within the self.house.interiorWindows
+        # list if it is found, or None if there is no such window.
+        windows = self.house.interiorWindows
+        for i in range(len(windows)):
+            if windows[i].placement == placement:
+                return i
+        return None
 
     def deleteWindowFromAtticMessage(self, blob, index, context):
-        sender = self.air.getAvatarIdFromSender()
-        if not self.__isDirector() or index < 0 or index >= len(self.atticWindows):
-            return self.sendUpdateToAvatarId(sender, 'deleteWindowFromAtticResponse', [BAD_INDEX, context])
-        del self.atticWindows[index]
-        self.__windowsUpdated()
-        self.sendUpdateToAvatarId(sender, 'deleteWindowFromAtticResponse', [OK, context])
+        # A request by the client to delete the indicated
+        # window from the attic altogether.
+        avId = self.air.getAvatarIdFromSender()
+        item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
+        retcode = self.__doDeleteWindowFromAttic(avId, item, index)
+        self.sendUpdateToAvatarId(avId, "deleteWindowFromAtticResponse", [retcode, context])        
+
+    def __doDeleteWindowFromAttic(self, avId, item, index):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        # You must be the owner in order to delete objects.
+        if avId != self.house.ownerId:
+            self.notify.warning("Ignoring request to delete from non-owner %s." % (avId))
+            return ToontownGlobals.FM_NotOwner
+
+        if index < 0 or index >= len(self.house.atticWindows):
+            self.notify.warning("Ignoring request for invalid index %s." % (index))
+            return ToontownGlobals.FM_InvalidIndex
+
+        if self.house.atticWindows[index] != item:
+            self.notify.warning("Request to delete window %s does not match %s." % (index, item))
+            return ToontownGlobals.FM_InvalidIndex
+
+        # Not really necessary, but there may be some subtle differences.
+        item = self.house.atticWindows[index]
+
+        self.house.addToDeleted(item)
+
+        del self.house.atticWindows[index]
+        self.house.d_setAtticWindows(self.house.atticWindows)
+        self.d_setAtticWindows(self.house.atticWindows)
+        self.d_setDeletedItems(self.house.deletedItems)
+        return ToontownGlobals.FM_DeletedItem
+
+    def recoverDeletedItemMessage(self, blob, index, context):
+        # A request by the client to recover the indicated item from
+        # the deleted-item list.
+        avId = self.air.getAvatarIdFromSender()
+        item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
+        retcode = self.__doRecoverDeletedItem(avId, item, index)
+        self.sendUpdateToAvatarId(avId, "recoverDeletedItemResponse", [retcode, context])        
+
+    def __doRecoverDeletedItem(self, avId, item, index):
+        if avId != self.director:
+            self.notify.warning("Ignoring request from non-director %s." % (avId))
+            return ToontownGlobals.FM_NotDirector
+
+        # You must be the owner in order to delete (or recover) objects.
+        if avId != self.house.ownerId:
+            self.notify.warning("Ignoring request to recover from non-owner %s." % (avId))
+            return ToontownGlobals.FM_NotOwner
+
+        if index < 0 or index >= len(self.house.deletedItems):
+            self.notify.warning("Ignoring request for invalid index %s." % (index))
+            return ToontownGlobals.FM_InvalidIndex
+
+        if self.house.deletedItems[index] != item:
+            self.notify.warning("Request to recover item %s does not match %s." % (index, item))
+            return ToontownGlobals.FM_InvalidIndex
+
+        if self.isHouseFull():
+            return ToontownGlobals.FM_HouseFull
+
+        # Not really necessary, but there may be some subtle differences.
+        item = self.house.deletedItems[index]
+
+        if isinstance(item, CatalogFurnitureItem.CatalogFurnitureItem):
+            self.house.atticItems.append(item)
+            self.house.d_setAtticItems(self.house.atticItems)
+            self.d_setAtticItems(self.house.atticItems)
+
+        elif isinstance(item, CatalogSurfaceItem.CatalogSurfaceItem):
+            self.house.atticWallpaper.append(item)
+            self.house.d_setAtticWallpaper(self.house.atticWallpaper)
+            self.d_setAtticWallpaper(self.house.atticWallpaper)
+
+        elif item.__class__ == CatalogWindowItem.CatalogWindowItem:
+            self.house.atticWindows.append(item)
+            self.house.d_setAtticWindows(self.house.atticWindows)
+            self.d_setAtticWindows(self.house.atticWindows)
+
+        else:
+            self.notify.warning("Ignoring request to recover invalid item type %s." % (item.__class__.__name__))
+            return ToontownGlobals.FM_InvalidIndex
+
+        del self.house.deletedItems[index]
+        self.house.d_setDeletedItems(self.house.deletedItems)
+        self.d_setDeletedItems(self.house.deletedItems)
+
+        return ToontownGlobals.FM_RecoveredItem
+
+
+    def saveItemPosition(self, dfitem):
+        # Saves the position of the DistributedFurnitureItem in the
+        # interior.
+        assert(dfitem in self.dfitems)
+        dfitem.item.posHpr = dfitem.posHpr
+        self.house.interiorItems.markDirty()
+        self.house.d_setInteriorItems(self.house.interiorItems)
+
+    def requestControl(self, dfitem, directorAvId):
+        # Returns true if the indicated director is allowed to move
+        # the item, false otherwise.
+        if self.dfitems == None or dfitem not in self.dfitems:
+            return 0
+        return directorAvId == self.director
+        
+    def manifestInteriorItem(self, item):
+        # Creates and returns a DistributedFurnitureItem for the
+        # indicated furniture item.
+
+        if not hasattr(item, "getFlags"):
+            self.notify.warning("Ignoring attempt to manifest %s as a furniture item." % (item))
+            return None
+
+        # Choose the appropriate kind of object to create.  Usually it
+        # is just a DistributedFurnitureItemAI, but sometimes we have
+        # to be more specific.
+        if item.getFlags() & CatalogFurnitureItem.FLBank:
+            cl = DistributedBankAI.DistributedBankAI
+        elif item.getFlags() & CatalogFurnitureItem.FLCloset:
+            cl = DistributedClosetAI.DistributedClosetAI
+        elif item.getFlags() & CatalogFurnitureItem.FLPhone:
+            cl = DistributedPhoneAI.DistributedPhoneAI
+        elif item.getFlags() & CatalogFurnitureItem.FLTrunk:
+            cl = DistributedTrunkAI.DistributedTrunkAI
+        else:
+            cl = DistributedFurnitureItemAI.DistributedFurnitureItemAI
+        
+        dfitem = cl(self.air, self, item)
+        dfitem.generateWithRequired(self.house.interiorZoneId)
+        item.dfitem = dfitem
+        self.dfitems.append(dfitem)
+
+        # Send the initial position.
+        dfitem.d_setPosHpr(*item.posHpr)
+        return dfitem

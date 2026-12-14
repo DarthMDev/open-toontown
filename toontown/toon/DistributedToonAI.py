@@ -2508,7 +2508,10 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
     def b_setBothSchedules(self, onOrder, onGiftOrder, doUpdateLater = True):
         self.setBothSchedules(onOrder, onGiftOrder, doUpdateLater)
-        self.d_setDeliverySchedule(onOrder)
+        if onOrder is not None:
+            self.d_setDeliverySchedule(onOrder)
+        if onGiftOrder is not None:
+            self.d_setGiftSchedule(onGiftOrder)
 
     def setBothSchedules(self, onOrder, onGiftOrder, doUpdateLater = True):
         if onOrder != None:
@@ -2577,8 +2580,16 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         self.b_setBothSchedules(remaining, remainingGifts)
         return Task.done
 
+    def b_setGiftSchedule(self, onGiftOrder, doUpdateLater = True):
+        self.setGiftSchedule(onGiftOrder, doUpdateLater)
+        self.d_setGiftSchedule(onGiftOrder)
+
+    def d_setGiftSchedule(self, onGiftOrder):
+        blob = onGiftOrder if isinstance(onGiftOrder, bytes) else onGiftOrder.getBlob(store=CatalogItem.Customization | CatalogItem.DeliveryDate)
+        self.sendUpdate('setGiftSchedule', [blob])
+
     def setGiftSchedule(self, onGiftOrder, doUpdateLater = True):
-        self.setBothSchedules(None, onGiftOrder)
+        self.setBothSchedules(None, onGiftOrder, doUpdateLater)
         return
         self.onGiftOrder = CatalogItemList.CatalogItemList(onGiftOrder, store=CatalogItem.Customization | CatalogItem.DeliveryDate)
         if doUpdateLater and self.air.doLiveUpdates and hasattr(self, 'air') and hasattr(self, 'name'):
@@ -2655,6 +2666,9 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
     def setGhostMode(self, flag):
         self.ghostMode = flag
+
+    def getGhostMode(self):
+        return self.ghostMode
 
     def setImmortalMode(self, flag):
         self.immortalMode = flag
@@ -2799,6 +2813,14 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 return False
 
         return True
+
+    def isEnoughMoneyAndEmblemsToBuy(self, moneyPrice, itemEmblemPrices):
+        if self.getTotalMoney() < moneyPrice:
+            return False
+        return self.isEnoughEmblemsToBuy(itemEmblemPrices)
+
+    def getAccountDays(self):
+        return getattr(self, 'accountDays', simbase.config.GetInt('catalog-default-account-days', 0))
 
     def tossPie(self, x, y, z, h, p, r, sequence, power, timestamp32):
         if not self.validate(self.doId, self.numPies > 0, 'tossPie with no pies available'):
