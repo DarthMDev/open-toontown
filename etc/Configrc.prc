@@ -110,14 +110,14 @@ want-ceo-golf-classic-damage false
 # Custom Estate & Catalog Settings (open-toontown-anywhere)
 # Stock satire6/anesidora uses 24-hour daily 3 AM gardening epochs (garden-epoch-seconds 86400),
 # requires buying the Starter Garden Kit from Clarabelle (want-auto-starter-garden 0),
-# colors houses by slot index (want-toon-color-houses 0), and includes a trunk in starter rooms (want-starter-trunk 1).
+# colors houses by slot index (want-toon-color-houses 0), and includes a trunk in starter rooms (want-starter-trunk 1; here it is off, trunks are bought from Clarabelle).
 garden-epoch-seconds 30.0
 garden-water-decay-ticks 360
 garden-instant-growth 0
 # Gardens are opt-in: a toon buys the Starter Garden Kit from Clarabelle. Toons that already have a garden keep it.
 want-auto-starter-garden 0
 want-toon-color-houses 1
-want-starter-trunk 1
+want-starter-trunk 0
 want-estate-alt-pets 1
 catalog-test-delivery 0
 catalog-instant-delivery 0
