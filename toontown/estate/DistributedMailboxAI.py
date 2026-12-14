@@ -1,198 +1,395 @@
-# Parts of this file (the busy/free handling, the award and mail cases of avatarEnter, award indexing) are adapted from
-# Toontown Infinite's DistributedMailboxAI, https://github.com/TT-Infinite-Archive/source, GNU AGPL-3.0 with additional terms:
-# see NOTICE.md and LICENSE-AGPL-3.0. Copyright (C) 2016-2026 the Toontown Infinite contributors.
-import traceback
-from direct.directnotify import DirectNotifyGlobal
-from direct.distributed.DistributedObjectAI import DistributedObjectAI
+from direct.distributed import DistributedObjectAI
+from . import MailboxGlobals
 from toontown.catalog import CatalogItem
-from toontown.estate import MailboxGlobals
+from toontown.catalog import CatalogItemList
 from toontown.toonbase import ToontownGlobals
+from toontown.parties.PartyGlobals import InviteStatus
+from direct.directnotify.DirectNotifyGlobal import *
+from direct.distributed.ClockDelta import *
+from direct.task import Task
 
+class DistributedMailboxAI(DistributedObjectAI.DistributedObjectAI):
 
-class DistributedMailboxAI(DistributedObjectAI):
-    """The mailbox in front of a house: holds what the owner ordered from the catalog until they accept or discard it."""
-    notify = DirectNotifyGlobal.directNotify.newCategory('DistributedMailboxAI')
+    notify = directNotify.newCategory('DistributedMailboxAI')
 
     def __init__(self, air, house):
-        DistributedObjectAI.__init__(self, air)
+        DistributedObjectAI.DistributedObjectAI.__init__(self, air)
         self.house = house
         self.fullIndicator = 0
-        self.busy = 0          # the avatar at the mailbox right now (one at a time)
+        self.raiseFlagTask = None
+        self.busy = 0
         self.av = None
 
     def delete(self):
+        self.notify.debug("delete()")
         self.ignoreAll()
-        self.house = None
-        DistributedObjectAI.delete(self)
-
-    def generate(self):
-        DistributedObjectAI.generate(self)
-        owner = self.air.doId2do.get(self.house.ownerId)
-        if owner is not None:
-            self.fullIndicator = 1 if (len(owner.mailboxContents) or len(owner.awardMailboxContents) or owner.numMailItems or owner.getNumInvitesToShowInMailbox()) else 0
+        if self.raiseFlagTask:
+            taskMgr.remove(self.raiseFlagTask)
+            self.raiseFlagTask = None
+        del self.house
+        DistributedObjectAI.DistributedObjectAI.delete(self)
 
     def getHouseId(self):
         return self.house.doId
 
     def getHousePos(self):
-        return self.house.housePos
+        return self.house.housePosInd
 
     def getName(self):
         return self.house.name
 
-    def getFullIndicator(self):
-        return self.fullIndicator
-
-    def setFullIndicator(self, full):
-        self.fullIndicator = full
-
-    def d_setFullIndicator(self, full):
-        self.sendUpdate('setFullIndicator', [full])
-
     def b_setFullIndicator(self, full):
+        DistributedMailboxAI.notify.debug("b_setFullIndicator( full=%s )" %full)
         self.setFullIndicator(full)
         self.d_setFullIndicator(full)
 
+    def d_setFullIndicator(self, full):
+        DistributedMailboxAI.notify.debug("d_setFullIndicator( full=%s )" %full)
+        self.sendUpdate("setFullIndicator", [full])
+
+    def setFullIndicator(self, full):
+        DistributedMailboxAI.notify.debug("setFullIndicator( full=%s )" %full)
+        self.fullIndicator = full
+
+    def raiseFlagLater(self, duration):
+        # Sets a doLater task to raise the mailbox's flag (i.e. set
+        # the full indicator to true) after the indicated number of
+        # seconds have elapsed.
+        DistributedMailboxAI.notify.debug("raiseFlagLater( duration=%.2f )" %duration)
+        if self.raiseFlagTask:
+            taskMgr.remove(self.raiseFlagTask)
+        taskName = self.taskName("raiseFlag")
+        self.raiseFlagTask = taskMgr.doMethodLater(
+            duration,
+            self.__raiseFlag,
+            taskName
+        )
+
+    def __raiseFlag(self, task):
+        DistributedMailboxAI.notify.debug("__raiseFlag")
+        self.b_setFullIndicator(1)
+        return Task.done
+
     def freeAvatar(self, avId):
-        self.sendUpdateToAvatarId(avId, 'freeAvatar', [])
+        # Free this avatar, probably because he requested interaction while
+        # I was busy. This can happen when two avatars request interaction
+        # at the same time. The AI will accept the first, sending a setMovie,
+        # and free the second
+        DistributedMailboxAI.notify.debug("freeAvatar( avId=%d )" %avId)
+        self.sendUpdateToAvatarId(avId, "freeAvatar", [])
+        return
 
     def avatarEnter(self):
         avId = self.air.getAvatarIdFromSender()
+        # this avatar has come within range
+        DistributedMailboxAI.notify.debug("avatarEnter: avatarId=%d" % (avId))
+
+        # If we are busy, free this new avatar
         if self.busy:
-            # two toons asked at once: the first is served, the second is freed
+            DistributedMailboxAI.notify.debug("already busy with: %s" % (self.busy))
             self.freeAvatar(avId)
             return
-        av = self.air.doId2do.get(avId)
-        if av is None:
+
+        # Fetch the actual avatar object
+        av = self.air.doId2do.get(avId)        
+        if not av:
             self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.avatarEnter unknown')
+            self.notify.warning("av %s not in doId2do tried to pick up mailbox" % (avId))
             return
+
+        # Flag us as busy with this avatar Id
         self.busy = avId
         self.av = av
-        self.acceptOnce(self.air.getAvatarExitEvent(avId), self.__handleUnexpectedExit, extraArgs=[avId])
-        self.acceptOnce('bootAvFromEstate-' + str(avId), self.__handleBootMessage, extraArgs=[avId])
-        if self.house.ownerId != avId:
-            self.sendUpdate('setMovie', [MailboxGlobals.MAILBOX_MOVIE_NOT_OWNER, avId])
-            self.sendClearMovie()
-        elif len(av.mailboxContents) != 0:
-            self.sendUpdate('setMovie', [MailboxGlobals.MAILBOX_MOVIE_READY, avId])
-            if av.mailboxNotify == ToontownGlobals.NewItems:        # looked at them: no more "new mail" flag
-                av.b_setCatalogNotify(av.catalogNotify, ToontownGlobals.OldItems)
-        elif len(av.awardMailboxContents) != 0:
-            self.sendUpdate('setMovie', [MailboxGlobals.MAILBOX_MOVIE_READY, avId])
-            if getattr(av, 'awardNotify', None) == ToontownGlobals.NewItems:
-                av.b_setAwardNotify(ToontownGlobals.OldItems)
-        elif av.numMailItems > 0 or av.getNumInvitesToShowInMailbox() > 0:
-            self.sendUpdate('setMovie', [MailboxGlobals.MAILBOX_MOVIE_READY, avId])
-        elif len(av.onOrder) != 0:
-            self.sendUpdate('setMovie', [MailboxGlobals.MAILBOX_MOVIE_WAITING, avId])      # "your order is on its way"
-            self.sendClearMovie()
+
+        # Handle unexpected exit
+        self.acceptOnce(self.air.getAvatarExitEvent(avId),
+                        self.__handleUnexpectedExit, extraArgs=[avId])
+        self.acceptOnce("bootAvFromEstate-"+str(avId),
+                        self.__handleBootMessage, extraArgs=[avId])
+
+        # Check the owner of the mailbox.  You shouldn't be digging
+        # around in someone else's mailbox!
+        if self.house.ownerId == avId:
+
+            # Update the quest manager. Yes, there are mailbox quests.
+            self.air.questManager.toonOpenedMailbox(self.av)
+            
+            if len(av.mailboxContents) != 0:
+                # Purchases are available!  Tell the client; he will
+                # start accepting the items one at a time when he's
+                # ready.
+                self.sendCatalog()
+            elif len(av.awardMailboxContents) != 0:
+                # awards are available!  Tell the client; he will
+                # start accepting the items one at a time when he's
+                # ready.
+                self.sendAwardCatalog()
+            
+            elif ((getattr(av, 'numMailItems', 0) > 0) or (av.getNumInvitesToShowInMailbox() > 0)):
+                # he's got mail, tell the client
+                self.sendMail()
+            
+            elif len(av.onOrder) != 0:
+                self.sendUpdate("setMovie", [MailboxGlobals.MAILBOX_MOVIE_WAITING, avId])
+                self.sendClearMovie()
+            else:
+                # The client should filter this already.
+                # self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.avatarEnter empty')
+                self.sendUpdate("setMovie", [MailboxGlobals.MAILBOX_MOVIE_EMPTY, avId])
+                self.sendClearMovie()
         else:
-            self.sendUpdate('setMovie', [MailboxGlobals.MAILBOX_MOVIE_EMPTY, avId])
+            # Wrong mailbox.  Go away.
+            # The client should filter this already.
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.avatarEnter not owner')
+            self.sendUpdate("setMovie", [MailboxGlobals.MAILBOX_MOVIE_NOT_OWNER, avId])
             self.sendClearMovie()
 
+
+    def sendCatalog(self):
+        DistributedMailboxAI.notify.debug("sendCatalog")
+        # Now open the catalog up on the client.
+        self.sendUpdate("setMovie", [MailboxGlobals.MAILBOX_MOVIE_READY, self.av.doId])
+        # The avatar has seen his items now.
+        if self.av.mailboxNotify == ToontownGlobals.NewItems:
+            self.av.b_setCatalogNotify(self.av.catalogNotify, ToontownGlobals.OldItems)
+
+    def sendAwardCatalog(self):
+        DistributedMailboxAI.notify.debug("sendCatalog")
+        # Now open the catalog up on the client.
+        self.sendUpdate("setMovie", [MailboxGlobals.MAILBOX_MOVIE_READY, self.av.doId])
+        # The avatar has seen his items now.
+        if getattr(self.av, 'awardNotify', None) == ToontownGlobals.NewItems:
+            self.av.b_setAwardNotify(ToontownGlobals.OldItems)
+
+
+    def sendMail(self):
+        DistributedMailboxAI.notify.debug("sendMail")
+        # Now open the catalog up on the client.
+        self.sendUpdate("setMovie", [MailboxGlobals.MAILBOX_MOVIE_READY, self.av.doId])        
+        #RAU TODO set mailNotify to oldItems
+        # The avatar has seen his items now.
+        #if self.av.mailNotify == ToontownGlobals.NewItems:
+        #    self.av.b_setCatalogNotify(self.av.catalogNotify, ToontownGlobals.OldItems)
+
     def avatarExit(self):
+        DistributedMailboxAI.notify.debug("avatarExit")
+        self.notify.debug("avatarExit")
         avId = self.air.getAvatarIdFromSender()
+
         if self.busy == avId:
-            self.sendUpdate('setMovie', [MailboxGlobals.MAILBOX_MOVIE_EXIT, avId])
-            self.ignoreAll()
-            self.busy = 0
-            self.av = None
+            self.sendExitMovie()
         self.freeAvatar(avId)
 
     def __handleUnexpectedExit(self, avId):
-        self.notify.warning('avatar %s left the mailbox unexpectedly' % avId)
+        self.notify.warning('avatar:' + str(avId) + ' has exited unexpectedly')
         self.sendClearMovie()
 
     def __handleBootMessage(self, avId):
-        self.notify.warning('avatar %s was booted from the mailbox' % avId)
+        self.notify.warning('avatar:' + str(avId) + ' got booted ')
         self.sendClearMovie()
-
-    def sendClearMovie(self):
+        
+    def sendExitMovie(self):
+        assert(DistributedMailboxAI.notify.debug('sendExitMovie()'))
+        # Send movie to play closing sound
+        self.sendUpdate("setMovie", [MailboxGlobals.MAILBOX_MOVIE_EXIT,
+                                     self.busy])
+        # Ignore unexpected exits on whoever I was busy with
         self.ignoreAll()
         self.busy = 0
         self.av = None
-        self.sendUpdate('setMovie', [MailboxGlobals.MAILBOX_MOVIE_CLEAR, 0])
 
-    def __find(self, av, item, index):
-        """Awards fill the first slots, then the mailbox proper. Returns (stored item, is it an award), or (None, False)."""
-        awards = av.awardMailboxContents
-        if 0 <= index < len(awards):
-            stored, isAward = awards[index], True
-        elif 0 <= index - len(awards) < len(av.mailboxContents):
-            stored, isAward = av.mailboxContents[index - len(awards)], False
-        else:
-            return None, False
-        return (stored, isAward) if stored == item else (None, False)
+    def sendClearMovie(self):
+        assert(DistributedMailboxAI.notify.debug('sendClearMovie()'))
+        # Ignore unexpected exits on whoever I was busy with
+        self.ignoreAll()
+        self.busy = 0
+        self.av = None
+        self.sendUpdate("setMovie", [MailboxGlobals.MAILBOX_MOVIE_CLEAR, 0])
 
-    def __take(self, context, blob, index, accept, optional):
-        """Shared by accept and discard: the item at `index` must be the one the client sent, then it leaves the mailbox."""
+    def isItemIndexValid(self, item, itemIndex):
+        """Return True if itemIndex is valid and matches mailboxContents or awardMailboxContents."""
+        result = True
+        adjustedMailboxContentsIndex = itemIndex - len(self.av.awardMailboxContents)
+        if itemIndex < 0 or itemIndex >= (len(self.av.mailboxContents) + len(self.av.awardMailboxContents)):
+            result = False
+        if result:
+            if not item.isAward():
+                if adjustedMailboxContentsIndex < 0:
+                    result = False
+                elif adjustedMailboxContentsIndex >= len(self.av.mailboxContents):
+                    result = False                
+                else:
+                    if self.av.mailboxContents[adjustedMailboxContentsIndex] != item:                
+                        result = False
+            else:
+                if self.av.awardMailboxContents[itemIndex] != item:
+                    result = False
+        return result
+
+    def acceptItemMessage(self, context, blob, itemIndex, optional):
+        DistributedMailboxAI.notify.debug('acceptItemMessage()')
+        # Sent from the client code to request a particular item from
+        # the mailbox.
+        retcode = None
         avId = self.air.getAvatarIdFromSender()
-        av = self.air.doId2do.get(avId)
-        if av is None or avId != self.house.ownerId or self.busy != avId:
-            return ToontownGlobals.P_NotAtMailbox
-        item = CatalogItem.getItem(blob, CatalogItem.Customization)
-        stored, isAward = self.__find(av, item, index)
-        if stored is None:
-            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI invalid index %s' % index)
-            return ToontownGlobals.P_InvalidIndex
-        retcode = ToontownGlobals.P_ItemAvailable
-        if accept:
-            retcode = stored.recordPurchase(av, optional)
-            if retcode < 0:
-                return retcode
-        if isAward:
-            contents = av.awardMailboxContents[:]
-            del contents[index]
-            av.b_setAwardMailboxContents(contents)
+        item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
+        if self.av:
+            adjustedMailboxContentsIndex = itemIndex - len(self.av.awardMailboxContents)
         else:
-            contents = av.mailboxContents[:]
-            del contents[index - len(av.awardMailboxContents)]
-            av.b_setMailboxContents(contents)
-        return retcode
-
-    def acceptItemMessage(self, context, blob, index, optional):
-        try:
-            retcode = self.__take(context, blob, index, True, optional)
-        except Exception:
-            self.notify.warning('accepting a mailbox item failed: %s' % traceback.format_exc())
+            adjustedMailboxContentsIndex = itemIndex 
+        isAward = item.isAward()
+        if self.busy != avId:
+            # The client should filter this already.
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.acceptItem busy with %s' % (self.busy))
+            self.notify.warning("Got unexpected item request from %s while busy with %s." % (avId, self.busy))
+            retcode = ToontownGlobals.P_NotAtMailbox
+        elif itemIndex < 0 or itemIndex >= (len(self.av.mailboxContents) + len(self.av.awardMailboxContents)):
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.acceptItem invalid index %s' % (itemIndex))
             retcode = ToontownGlobals.P_InvalidIndex
-        self.sendUpdateToAvatarId(self.air.getAvatarIdFromSender(), 'acceptItemResponse', [context, retcode])
-
-    def discardItemMessage(self, context, blob, index, optional):
-        try:
-            retcode = self.__take(context, blob, index, False, optional)
-        except Exception:
-            self.notify.warning('discarding a mailbox item failed: %s' % traceback.format_exc())
+        elif not self.isItemIndexValid(item, itemIndex):
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.acceptItem invalid index %d isAward=%s adjustedIndex=%d' % (itemIndex, isAward, adjustedMailboxContentsIndex))
             retcode = ToontownGlobals.P_InvalidIndex
-        self.sendUpdateToAvatarId(self.air.getAvatarIdFromSender(), 'discardItemResponse', [context, retcode])
-
-    # party invitations (the party manager keeps them; see DistributedPartyManagerAI)
-    def __answerInvite(self, context, inviteKey, status):
-        from toontown.parties import PartyGlobals
+        else:
+            # Give the item to the user.
+            retcode = item.recordPurchase(self.av, optional)
+            if retcode >= 0:
+                if isAward:
+                    del self.av.awardMailboxContents[itemIndex]
+                    self.av.b_setAwardMailboxContents(self.av.awardMailboxContents)
+                else:
+                    del self.av.mailboxContents[adjustedMailboxContentsIndex]
+                    self.av.b_setMailboxContents(self.av.mailboxContents)
+            elif retcode == ToontownGlobals.P_ReachedPurchaseLimit or \
+                retcode == ToontownGlobals.P_NoRoomForItem:
+                pass
+                #del self.av.mailboxContents[itemIndex]
+                #self.av.b_setMailboxContents(self.av.mailboxContents)                
+        #import pdb; pdb.set_trace()            
+        self.sendUpdateToAvatarId(avId, "acceptItemResponse", [context, retcode])
+        
+    def discardItemMessage(self, context, blob, itemIndex, optional):
+        DistributedMailboxAI.notify.debug("discardItemMessage")
+        # Sent from the client code to request a particular item from
+        # the mailbox to be discarded.
         avId = self.air.getAvatarIdFromSender()
-        toon = self.air.doId2do.get(avId)
-        mine = toon is not None and any(i.inviteKey == inviteKey for i in getattr(toon, 'invites', []))
-        if not mine:
-            retcode = ToontownGlobals.P_InvalidIndex
-        elif self.air.partyManager.setInviteStatus(avId, inviteKey, status):
-            retcode = ToontownGlobals.P_ItemAvailable
+        item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
+        retcode = 0;
+        if self.av:
+            adjustedMailboxContentsIndex = itemIndex - len(self.av.awardMailboxContents)
         else:
+            adjustedMailboxContentsIndex = itemIndex 
+        isAward = item.isAward()
+        if self.busy != avId:
+            # The client should filter this already.
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.acceptItem busy with %s' % (self.busy))
+            DistributedMailboxAI.notify.warning("Got unexpected item discard request from %s while busy with %s." % (avId, self.busy))
+            retcode = ToontownGlobals.P_NotAtMailbox
+        elif itemIndex < 0 or itemIndex >= (len(self.av.mailboxContents) + len(self.av.awardMailboxContents)):
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.discardItem invalid index %s' % (itemIndex))
             retcode = ToontownGlobals.P_InvalidIndex
-        self.sendUpdateToAvatarId(avId, 'acceptItemResponse', [context, retcode])
+        elif not self.isItemIndexValid(item, itemIndex):
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.discardItem invalid index %d isAward=%s adjustedIndex=%d' % (itemIndex, isAward, adjustedMailboxContentsIndex ))
+            retcode = ToontownGlobals.P_InvalidIndex
+        else:
+            # delete the item
+            if item.isAward():
+                del self.av.awardMailboxContents[itemIndex]
+                self.air.writeServerEvent("Discarding Item award", avId, "discarded item %s" % (item.getName()))
+                self.av.b_setAwardMailboxContents(self.av.awardMailboxContents)
+            else:
+                del self.av.mailboxContents[adjustedMailboxContentsIndex]
+                self.air.writeServerEvent("Discarding Item", avId, "discarded item %s" % (item.getName()))
+                self.av.b_setMailboxContents(self.av.mailboxContents)
+
+            
+        self.sendUpdateToAvatarId(avId, "discardItemResponse", [context, retcode])
 
     def acceptInviteMessage(self, context, inviteKey):
-        from toontown.parties import PartyGlobals
-        self.__answerInvite(context, inviteKey, PartyGlobals.InviteStatus.Accepted)
+        DistributedMailboxAI.notify.debug("acceptInviteMessage")
+        # Sent from the client code to request a particular item from
+        # the mailbox.
+        avId = self.air.getAvatarIdFromSender()
+        validInviteKey = False
+        toon = simbase.air.doId2do.get(avId)
+        retcode = None
+        if toon:
+            for invite in toon.invites:
+                if invite.inviteKey == inviteKey:
+                    validInviteKey = True
+                    break
+        if self.busy != avId:
+            # The client should filter this already.
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.acceptInvite busy with %s' % (self.busy))
+            self.notify.warning("Got unexpected accept invite request from %s while busy with %s." % (avId, self.busy))
+            retcode = ToontownGlobals.P_NotAtMailbox
+        
+        elif not validInviteKey:
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.acceptInvite invalid inviteKey %s' % (inviteKey))
+            retcode = ToontownGlobals.P_InvalidIndex
+        else:
+            # [CUSTOM - anywhere]: anywhere's DistributedPartyManagerAI uses setInviteStatus instead of respondToInviteFromMailbox
+            if self.air.partyManager.setInviteStatus(avId, inviteKey, InviteStatus.Accepted):
+                retcode = ToontownGlobals.P_ItemAvailable
+            else:
+                retcode = ToontownGlobals.P_InvalidIndex
 
-    def rejectInviteMessage(self, context, inviteKey):
-        from toontown.parties import PartyGlobals
-        self.__answerInvite(context, inviteKey, PartyGlobals.InviteStatus.Rejected)
+        self.sendUpdateToAvatarId(avId, "acceptItemResponse", [context, retcode])
+        
+
+    def respondToAcceptInviteCallback(self, context, inviteKey, retcode):
+        """Tell the client the result of accepting/rejecting the invite."""
+        DistributedMailboxAI.notify.debug("respondToAcceptInviteCallback")
+        if self.av:
+            self.sendUpdateToAvatarId(self.av.doId, "acceptItemResponse", [context, retcode])
+        pass
+
 
     def markInviteReadButNotReplied(self, inviteKey):
-        from toontown.parties import PartyGlobals
+        """Mark the invite as read but not replied in the db."""
         avId = self.air.getAvatarIdFromSender()
-        toon = self.air.doId2do.get(avId)
+        toon = simbase.air.doId2do.get(avId)
         for invite in getattr(toon, 'invites', []):
-            if invite.inviteKey == inviteKey and invite.status == PartyGlobals.InviteStatus.NotRead:
-                self.air.partyManager.setInviteStatus(avId, inviteKey, PartyGlobals.InviteStatus.ReadButNotReplied)
+            if invite.inviteKey == inviteKey and invite.status == InviteStatus.NotRead:
+                # [CUSTOM - anywhere]: anywhere's DistributedPartyManagerAI uses setInviteStatus
+                self.air.partyManager.setInviteStatus(avId, inviteKey, InviteStatus.ReadButNotReplied)
                 break
+        
+    def rejectInviteMessage(self, context, inviteKey):
+        DistributedMailboxAI.notify.debug("rejectInviteMessage")
+        # Sent from the client code to request a particular item from
+        # the mailbox.
+        avId = self.air.getAvatarIdFromSender()
+        validInviteKey = False
+        toon = simbase.air.doId2do.get(avId)
+        retcode = None
+        if toon:
+            for invite in toon.invites:
+                if invite.inviteKey == inviteKey:
+                    validInviteKey = True
+                    break
+        if self.busy != avId:
+            # The client should filter this already.
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.rejectInvite busy with %s' % (self.busy))
+            DistributedMailboxAI.notify.warning("Got unexpected reject invite request from %s while busy with %s." % (avId, self.busy))
+            retcode = ToontownGlobals.P_NotAtMailbox
+        
+        elif not validInviteKey:
+            self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.rejectInvite invalid inviteKey %s' % (inviteKey))
+            retcode = ToontownGlobals.P_InvalidIndex
+        else:
+            # [CUSTOM - anywhere]: anywhere's DistributedPartyManagerAI uses setInviteStatus instead of respondToInviteFromMailbox
+            if self.air.partyManager.setInviteStatus(avId, inviteKey, InviteStatus.Rejected):
+                retcode = ToontownGlobals.P_ItemAvailable
+            else:
+                retcode = ToontownGlobals.P_InvalidIndex
+
+        self.sendUpdateToAvatarId(avId, "discardItemResponse", [context, retcode])
+        
+
+    def respondToRejectInviteCallback(self, context, inviteKey, retcode):
+        DistributedMailboxAI.notify.debug("respondToRejectInviteCallback")
+        """Tell the client the result of accepting/rejecting the invite."""
+        if self.av:
+            self.sendUpdateToAvatarId(self.av.doId, "discardItemResponse", [context, retcode])
+        pass
+        

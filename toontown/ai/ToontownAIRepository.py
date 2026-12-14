@@ -39,6 +39,7 @@ from toontown.pets.PetManagerAI import PetManagerAI
 from toontown.quest.QuestManagerAI import QuestManagerAI
 from toontown.fishing.FishManagerAI import FishManagerAI
 from toontown.estate.EstateManagerAI import EstateManagerAI
+from toontown.estate.DistributedBankMgrAI import DistributedBankMgrAI
 from toontown.racing import RaceGlobals
 from toontown.fishing.DistributedFishingPondAI import DistributedFishingPondAI
 from toontown.safezone.DistributedFishingSpotAI import DistributedFishingSpotAI
@@ -82,6 +83,7 @@ class ToontownAIRepository(ToontownInternalRepository):
         self.zoneAllocator = None
         self.zoneId2owner = {}
         self.estateMgr = None
+        self.bankMgr = None
         self.questManager = None
         self.promotionMgr = None
         self.cogPageManager = None
@@ -287,6 +289,10 @@ class ToontownAIRepository(ToontownInternalRepository):
         self.estateMgr = EstateManagerAI(self)
         self.estateMgr.generateWithRequired(OTP_ZONE_ID_MANAGEMENT)
 
+        # Generate our bank manager...
+        self.bankMgr = DistributedBankMgrAI(self)
+        self.bankMgr.generateWithRequired(OTP_ZONE_ID_MANAGEMENT)
+
         # Generate our party manager...
         self.partyManager = DistributedPartyManagerAI(self)
         self.partyManager.generateWithRequired(OTP_ZONE_ID_MANAGEMENT)
@@ -438,6 +444,9 @@ class ToontownAIRepository(ToontownInternalRepository):
 
     def loadDNAFileAI(self, dnaStore, dnaFileName):
         return loadDNAFileAI(dnaStore, dnaFileName)
+
+    def loadDNAFile(self, dnaStore, dnaFile, cs=CSDefault):
+        return loadDNAFile(dnaStore, dnaFile, cs)
 
     def findFishingPonds(self, dnaData, zoneId, area):
         fishingPonds, fishingPondGroups = [], []
