@@ -1993,7 +1993,7 @@ ChristmasIntroLines = (
     'Let me show you where to find your presents! First, open your Shticker Book.',
     'Now, click on the Events tab on the right side of your book.',
     'Wonderful! Click Holiday Events to see your progress and rewards.',
-    "That's all there is to it! Hit the greens, hit the gas and spread some holiday cheer! Happy Holidays, Toon!",
+    "That's all there is to it! On your marks, get set, Snow! Happy Holidays, Toon!",
 )
 DoodlePageNoPet = "You don't have a Doodle yet!\nVisit a Pet Shop to adopt one."
 DoodlePageLoading = 'Looking up your Doodle…'
