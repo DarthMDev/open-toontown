@@ -107,7 +107,7 @@ want-fish-bingo 1
 # turn this off to fix ceo golfing so it actually affects him
 want-ceo-golf-classic-damage false
 
-# Custom Estate Settings (open-toontown-anywhere)
+# Custom Estate & Catalog Settings (open-toontown-anywhere)
 # Stock satire6/anesidora uses 24-hour daily 3 AM gardening epochs (garden-epoch-seconds 86400),
 # requires buying the Starter Garden Kit from Clarabelle (want-auto-starter-garden 0),
 # colors houses by slot index (want-toon-color-houses 0), and includes a trunk in starter rooms (want-starter-trunk 1).
@@ -118,4 +118,6 @@ want-auto-starter-garden 1
 want-toon-color-houses 1
 want-starter-trunk 1
 want-estate-alt-pets 1
+catalog-test-delivery 0
+catalog-instant-delivery 0
 

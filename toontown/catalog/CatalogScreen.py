@@ -256,7 +256,7 @@ class CatalogScreen(DirectFrame):
         self.pageIndex = self.pageIndex + 1
         if self.viewing == None:
             self.modeNewCatalog()
-            self.viewing == 'New'
+            self.viewing = 'New'
         if self.viewing == 'New' and self.pageIndex > self.maxPageIndex and self.numBackPages > 0:
             self.showBackorderItems()
         if self.viewing == 'New' and self.pageIndex > self.maxPageIndex and self.numLoyaltyPages > 0:
@@ -642,7 +642,7 @@ class CatalogScreen(DirectFrame):
             if item.loyaltyRequirement() != 0:
                 self.loyaltyPanelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeLoyalty, parentCatalogScreen=self))
             elif item.getEmblemPrices():
-                self.emblemPanelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeBackOrder, parentCatalogScreen=self))
+                self.emblemPanelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeBackorder, parentCatalogScreen=self))
             else:
                 self.backPanelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeBackorder, parentCatalogScreen=self))
 
@@ -693,7 +693,7 @@ class CatalogScreen(DirectFrame):
         self.clarabelleFrame = DirectLabel(self, relief=None, image=guiItems.find('**/clarabelle_frame'))
         hangupGui = guiItems.find('**/hangup')
         hangupRolloverGui = guiItems.find('**/hangup_rollover')
-        self.hangup = DirectButton(base.a2dBottomRight, relief=None, pos=(-0.158, 0, 0.14), scale=(0.7, 0.7, 0.7), image=[hangupGui,
+        self.hangup = DirectButton(self, relief=None, pos=(1.78, 0, -1.3), image=[hangupGui,
          hangupRolloverGui,
          hangupRolloverGui,
          hangupGui], text=['', TTLocalizer.CatalogHangUp, TTLocalizer.CatalogHangUp], text_fg=Vec4(1), text_scale=0.07, text_pos=(0.0, 0.14), command=self.hangUp)
@@ -796,7 +796,7 @@ class CatalogScreen(DirectFrame):
             if item.loyaltyRequirement() != 0:
                 self.loyaltyPanelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeLoyalty, parentCatalogScreen=self))
             else:
-                self.panelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeWeekly))
+                self.panelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeWeekly, parentCatalogScreen=self))
 
         itemList = base.localAvatar.backCatalog
         itemList.sort(lambda a, b: priceSort(a, b, CatalogItem.CatalogTypeBackorder))
@@ -805,7 +805,7 @@ class CatalogScreen(DirectFrame):
             if item.loyaltyRequirement() != 0:
                 self.loyaltyPanelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeLoyalty, parentCatalogScreen=self))
             else:
-                self.backPanelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeBackorder))
+                self.backPanelList.append(CatalogItemPanel.CatalogItemPanel(parent=hidden, item=item, type=CatalogItem.CatalogTypeBackorder, parentCatalogScreen=self))
 
         numPages = self.packPages(self.panelList, self.pageList, 'new')
         self.setNumNewPages(numPages)
@@ -814,7 +814,7 @@ class CatalogScreen(DirectFrame):
         numPages = self.packPages(self.loyaltyPanelList, self.loyaltyPageList, 'loyalty')
         self.setNumLoyaltyPages(numPages)
         seriesNumber = (base.localAvatar.catalogScheduleCurrentWeek - 1) // ToontownGlobals.CatalogNumWeeksPerSeries + 1
-        self.catalogSeries['text'] = Localizer.CatalogSeriesLabel % seriesNumber
+        self.catalogSeries['text'] = TTLocalizer.CatalogSeriesLabel % seriesNumber
         weekNumber = (base.localAvatar.catalogScheduleCurrentWeek - 1) % ToontownGlobals.CatalogNumWeeksPerSeries + 1
         self.catalogNumber['text'] = '#%d' % weekNumber
         self.enableBackorderCatalogButton()
@@ -831,7 +831,6 @@ class CatalogScreen(DirectFrame):
         if self.giftAvatar:
             base.cr.cancelAvatarDetailsRequest(self.giftAvatar)
         self.hide()
-        self.hangup.hide()
         self.destroy()
         del self.base
         del self.squares
@@ -1104,12 +1103,40 @@ class CatalogScreen(DirectFrame):
             self.giftAvatar.doId = self.frienddoId
             self.giftAvatar.forceAllowDelayDelete()
             self.giftAvatar.generate()
-            # The server (Astron) has no "get avatar details" message, so the friend's look cannot be fetched: show gifts on a plain stand-in
-            # toon (the gift itself is checked and delivered by the server, which does not need the friend's look).
+            # [CUSTOM - anywhere]: Astron does not populate full offline friend catalogs via getAvatarDetails,
+            # so resolve the recipient's real ToonDNA locally from doId2do / identifyFriend / avList before
+            # falling back to a stand-in toon for preview rendering.
             try:
                 from toontown.toon import ToonDNA
-                dna = ToonDNA.ToonDNA()
-                dna.newToonFromProperties('dss', 'ss', 'm', 'm', 2, 0, 2, 2, 1, 8, 1, 8, 1, 14)
+                dna = None
+                unknownGender = False
+                live = base.cr.doId2do.get(self.frienddoId)
+                if live is not None and getattr(live, 'style', None) is not None:
+                    dna = ToonDNA.ToonDNA()
+                    dna.makeFromNetString(live.style.makeNetString())
+                    for attr in ('mailboxContents', 'onOrder', 'onGiftOrder', 'awardMailboxContents', 'onAwardOrder'):
+                        if hasattr(live, attr):
+                            setattr(self.giftAvatar, attr, getattr(live, attr))
+                    for attr in ('clothesTopsList', 'clothesBottomsList', 'hatList', 'glassesList', 'backpackList', 'shoesList', 'hat', 'glasses', 'backpack', 'shoes', 'emoteAccess', 'customMessages', 'petTrickPhrases'):
+                        if hasattr(live, attr):
+                            val = getattr(live, attr)
+                            setattr(self.giftAvatar, attr, list(val) if isinstance(val, list) else val)
+                else:
+                    handle = base.cr.identifyFriend(self.frienddoId)
+                    if handle is not None and getattr(handle, 'getStyle', None) is not None and handle.getStyle() is not None:
+                        dna = ToonDNA.ToonDNA()
+                        dna.makeFromNetString(handle.getStyle().makeNetString())
+                    else:
+                        for familyMember in getattr(base.cr, 'avList', ()):
+                            if getattr(familyMember, 'id', None) == self.frienddoId and getattr(familyMember, 'dna', None):
+                                dna = ToonDNA.ToonDNA()
+                                dna.makeFromNetString(familyMember.dna)
+                                break
+                if dna is None:
+                    dna = ToonDNA.ToonDNA()
+                    dna.newToonFromProperties('dss', 'ss', 'm', 'm', 2, 0, 2, 2, 1, 8, 1, 8, 1, 14)
+                    unknownGender = True
+                self.giftAvatar._unknownGender = unknownGender
                 self.giftAvatar.setDNA(dna)
                 self.giftAvatar.setName(self.receiverName)
             except Exception:

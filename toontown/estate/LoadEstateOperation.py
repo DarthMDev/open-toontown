@@ -1,3 +1,8 @@
+import json
+import os
+import pickle
+import time
+
 from direct.directnotify import DirectNotifyGlobal
 from direct.showbase.DirectObject import DirectObject
 
@@ -5,6 +10,136 @@ from . import HouseGlobals
 
 # Every account has six avatar slots, so an estate has six house slots.
 NUM_HOUSES = 6
+
+# [CUSTOM - anywhere]: read-only legacy estate_data/ save directory for one-time migration into Astron DB
+_LEGACY_SAVE_DIR = 'estate_data'
+
+
+def _loadLegacyHouseBlobs(avId, notify=None):
+    """[CUSTOM - anywhere]: read legacy estate_data/<avId>.pickle into Astron DistributedHouse DB fields, or return None."""
+    if not avId:
+        return None
+    path = os.path.join(_LEGACY_SAVE_DIR, '%d.pickle' % avId)
+    if not os.path.exists(path):
+        return None
+    try:
+        from toontown.catalog import CatalogItem, CatalogItemList
+        with open(path, 'rb') as f:
+            saved = pickle.load(f)
+        if not isinstance(saved, dict) or not saved:
+            return None
+        keyMap = (
+            ('room', 'setInteriorItems', CatalogItem.Location | CatalogItem.Customization),
+            ('attic', 'setAtticItems', CatalogItem.Customization),
+            ('wallpaper', 'setAtticWallpaper', CatalogItem.Customization),
+            ('surfaces', 'setInteriorWallpaper', CatalogItem.Customization),
+            ('windows', 'setAtticWindows', CatalogItem.Customization),
+            ('placedWindows', 'setInteriorWindows', CatalogItem.Customization | CatalogItem.WindowPlacement),
+        )
+        fields = {}
+        hasData = False
+        for legacyKey, dcField, store in keyMap:
+            raw = saved.get(legacyKey, b'')
+            if not isinstance(raw, bytes):
+                return None
+            if raw:
+                items = CatalogItemList.CatalogItemList(raw, store=store)
+                encoded = items.getBlob(store=store)
+                fields[dcField] = (encoded,)
+                if encoded:
+                    hasData = True
+            else:
+                fields[dcField] = (b'',)
+        return fields if hasData else None
+    except Exception as exc:
+        if notify:
+            notify.warning('could not migrate legacy house file %s: %s' % (path, exc))
+        return None
+
+
+def _loadLegacyGardenItems(avId, notify=None):
+    """[CUSTOM - anywhere]: read legacy estate_data/<avId>_garden.json into Anesidora lawnItem tuples, or return (None, None)."""
+    if not avId:
+        return (None, None)
+    path = os.path.join(_LEGACY_SAVE_DIR, '%d_garden.json' % avId)
+    if not os.path.exists(path):
+        return (None, None)
+    try:
+        from . import GardenGlobals
+        with open(path, 'r') as f:
+            raw = json.load(f)
+        if not isinstance(raw, dict):
+            return (None, None)
+        spots = raw.get('spots')
+        if not isinstance(spots, dict):
+            return (None, None)
+        ts = max(0, int(raw.get('time', 0) or 0))
+        items = []
+        for spotKey, data in sorted(spots.items(), key=lambda kv: int(kv[0]) if str(kv[0]).lstrip('-').isdigit() else -1):
+            if not isinstance(data, dict):
+                continue
+            try:
+                plotIdx = int(spotKey)
+            except (TypeError, ValueError):
+                continue
+            if not (0 <= plotIdx <= 255):
+                continue
+            kind = data.get('kind')
+            if kind == 'flower':
+                typeIdx = int(data.get('species', -1))
+                water = int(data.get('water', 0))
+                growth = int(data.get('growth', 0))
+                optional = int(data.get('variety', 0))
+            elif kind == 'tree':
+                typeIdx = int(data.get('type', -1))
+                water = int(data.get('water', 0))
+                growth = int(data.get('growth', 0))
+                optional = 1 if (data.get('wilted') or water < 0) else 0
+            elif kind == 'statue':
+                typeIdx = int(data.get('species', -1))
+                water, growth, optional = 0, 0, 0
+            elif kind == 'toonstatue':
+                typeIdx = int(data.get('species', -1))
+                water, growth = 0, 0
+                optional = int(data.get('optional', 0))
+            else:
+                continue
+            if typeIdx not in GardenGlobals.PlantAttributes or not (0 <= typeIdx <= 255):
+                continue
+            water = max(-128, min(127, water))
+            growth = max(-128, min(127, growth))
+            optional = max(0, min(65535, optional))
+            items.append((typeIdx, plotIdx, water, growth, optional))
+        return (items, ts)
+    except Exception as exc:
+        if notify:
+            notify.warning('could not migrate legacy garden file %s: %s' % (path, exc))
+        return (None, None)
+
+
+def _loadLegacyRental(avIds, notify=None):
+    """[CUSTOM - anywhere]: read active legacy estate_data/<avId>_rental.json, returning (rentalType, untilTimestamp)."""
+    now = time.time()
+    bestType, bestUntil = 0, 0
+    for avId in avIds:
+        if not avId:
+            continue
+        path = os.path.join(_LEGACY_SAVE_DIR, '%d_rental.json' % avId)
+        if not os.path.exists(path):
+            continue
+        try:
+            with open(path, 'r') as f:
+                saved = json.load(f)
+            if not isinstance(saved, dict):
+                continue
+            rType = int(saved.get('type', 0) or 0)
+            until = int(saved.get('until', 0) or 0)
+            if rType > 0 and until > now and until > bestUntil:
+                bestType, bestUntil = rType, until
+        except Exception as exc:
+            if notify:
+                notify.warning('could not read legacy rental file %s: %s' % (path, exc))
+    return (bestType, bestUntil)
 
 
 class LoadEstateOperation(DirectObject):
@@ -97,16 +232,32 @@ class LoadEstateOperation(DirectObject):
     def __createEstate(self):
         # Fill in all of the estate's db fields. The ram fields (clouds, dawn
         # time, treasures and so on) get their dc defaults when we activate.
+        latestEpoch = 0
+        rentalType, rentalTimeStamp = _loadLegacyRental(self.avIds, self.notify)
         fields = {
             'setEstateType': (0,),
             'setLastEpochTimeStamp': (0,),
-            'setRentalTimeStamp': (0,),
-            'setRentalType': (0,),
+            'setRentalTimeStamp': (rentalTimeStamp,),
+            'setRentalType': (rentalType,),
             'setDecorData': ([],),
         }
         for i in range(NUM_HOUSES):
-            fields['setSlot%dToonId' % i] = (self.avIds[i],)
-            fields['setSlot%dItems' % i] = ([(255, 0, -1, -1, 0)],)
+            slotAvId = self.avIds[i]
+            fields['setSlot%dToonId' % i] = (slotAvId,)
+            # [CUSTOM - anywhere]: migrate legacy estate_data/<avId>_garden.json once when creating DB estate
+            legacyItems, legacyTs = _loadLegacyGardenItems(slotAvId, self.notify)
+            if legacyItems is not None:
+                fields['setSlot%dItems' % i] = (legacyItems,)
+                if legacyTs > latestEpoch:
+                    latestEpoch = legacyTs
+                self.notify.info('migrated legacy garden (%d items) for toon %s into slot %d' %
+                                 (len(legacyItems), slotAvId, i))
+            else:
+                fields['setSlot%dItems' % i] = ([(255, 0, -1, -1, 0)],)
+        if latestEpoch:
+            fields['setLastEpochTimeStamp'] = (latestEpoch,)
+        if rentalType and rentalTimeStamp:
+            self.notify.info('migrated legacy estate rental (%s until %s)' % (rentalType, rentalTimeStamp))
 
         self.air.dbInterface.createObject(self.air.dbId,
                                          self.air.dclassesByName['DistributedEstateAI'],
@@ -223,6 +374,11 @@ class LoadEstateOperation(DirectObject):
             'setInteriorWindows': (b'',),
             'setDeletedItems': (b'',),
         }
+        # [CUSTOM - anywhere]: migrate legacy estate_data/<avId>.pickle house once when creating DB house
+        legacyHouse = _loadLegacyHouseBlobs(ownerId, self.notify)
+        if legacyHouse:
+            fields.update(legacyHouse)
+            self.notify.info('migrated legacy house layout for toon %s into slot %d' % (ownerId, index))
 
         def created(houseId, index=index, ownerId=ownerId, linkToon=linkToon):
             if not houseId:

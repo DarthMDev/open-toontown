@@ -10,10 +10,11 @@ import traceback
 
 from direct.directnotify import DirectNotifyGlobal
 from direct.distributed.DistributedObjectGlobalAI import DistributedObjectGlobalAI
-from toontown.catalog import CatalogItem, CatalogItemList
+from toontown.catalog import CatalogBeanItem, CatalogItem, CatalogItemList
 from toontown.toonbase import ToontownGlobals
 
 STORE = CatalogItem.Customization | CatalogItem.DeliveryDate
+MAILBOX_STORE = CatalogItem.Customization
 ANSWER_WAIT = 4.0
 
 
@@ -24,6 +25,21 @@ class DistributedDeliveryManagerAI(DistributedObjectGlobalAI):
         DistributedObjectGlobalAI.__init__(self, air)
         self.nextContext = 1
         self.waiting = {}            # context -> callback(result code or None for "nobody answered")
+
+    def requestAck(self):
+        # Answer CatalogScreen.show() so client enables giftToggle on Astron instead of timing out.
+        avId = self.air.getAvatarIdFromSender()
+        if avId in self.air.doId2do:
+            self.sendUpdateToAvatarId(avId, 'returnAck', [])
+
+    def hello(self, message):
+        avId = self.air.getAvatarIdFromSender()
+        if avId in self.air.doId2do:
+            self.sendUpdateToAvatarId(avId, 'helloResponse', [message])
+
+    def sendDeliverGifts(self, avId, now):
+        # No-op hook for DistributedToonAI.__tellGiftsDelivered (delivery tracking lives on the avatar in Astron).
+        return
 
     def askToGift(self, targetId, item, senderId, price, callback):
         """Ask the other districts to put `item` on the gift order of `targetId`. callback(retcode) is called once: with a
@@ -60,12 +76,33 @@ class DistributedDeliveryManagerAI(DistributedObjectGlobalAI):
         except Exception:
             self.notify.warning('bad gift from district: %s' % traceback.format_exc())
             return self.__answer(context, targetId, ToontownGlobals.P_NotInCatalog)
-        if len(target.mailboxContents) + len(target.onGiftOrder) >= ToontownGlobals.MaxMailboxContents:
+
+        style = target.getStyle() if hasattr(target, 'getStyle') else getattr(target, 'dna', None)
+        gender = style.getGender() if style is not None else None
+        if (item.forBoysOnly() and gender == 'f') or (item.forGirlsOnly() and gender == 'm'):
+            return self.__answer(context, targetId, ToontownGlobals.P_WillNotFit)
+
+        if item.reachedPurchaseLimit(target):
+            if item in target.onGiftOrder:
+                return self.__answer(context, targetId, ToontownGlobals.P_ItemOnGiftOrder)
+            if item in target.mailboxContents:
+                return self.__answer(context, targetId, ToontownGlobals.P_ItemInMailbox)
+            return self.__answer(context, targetId, ToontownGlobals.P_ReachedPurchaseLimit)
+
+        onOrderLen = len(getattr(target, 'onOrder', ()))
+        if len(target.mailboxContents) + len(target.onGiftOrder) + onOrderLen >= ToontownGlobals.MaxMailboxContents:
             return self.__answer(context, targetId, ToontownGlobals.P_MailboxFull)
-        if item in target.onGiftOrder or item in target.mailboxContents:
-            return self.__answer(context, targetId, ToontownGlobals.P_ItemOnGiftOrder)
-        target.onGiftOrder.append(item)
-        target.sendUpdate('setGiftSchedule', [target.onGiftOrder.getBlob(STORE)])
+
+        nowMinutes = int(time.time() / 60)
+        if item.deliveryDate is not None and item.deliveryDate <= nowMinutes:
+            target.b_setMailboxContents(target.mailboxContents + [item])
+            target.b_setCatalogNotify(target.catalogNotify, ToontownGlobals.NewItems)
+        else:
+            target.onGiftOrder.append(item)
+            if hasattr(target, 'b_setGiftSchedule'):
+                target.b_setGiftSchedule(target.onGiftOrder)
+            else:
+                target.sendUpdate('setGiftSchedule', [target.onGiftOrder.getBlob(STORE)])
         self.air.writeServerEvent('giftDelivered', senderId, '%d to %d across districts, price %d' % (context, targetId, price))
         self.__answer(context, targetId, ToontownGlobals.P_ItemAvailable)
 
@@ -79,3 +116,45 @@ class DistributedDeliveryManagerAI(DistributedObjectGlobalAI):
 
     def receiveRejectPurchaseGift(self, context, targetId, retcode, extra):
         self.__finish(context, retcode)
+
+    # ---- bean bonus / party refund mailbox delivery (online in district or offline in Astron DB)
+    def __deliverBeanMailboxItem(self, avId, amount, tagCode):
+        amount = int(amount or 0)
+        if amount <= 0:
+            return
+        item = CatalogBeanItem.CatalogBeanItem(amount, tagCode=tagCode)
+        # giftTag=0 causes CatalogItem to encode giftCode so MailboxScreen renders RAT / party refund text.
+        item.giftTag = 0
+        target = self.air.doId2do.get(avId)
+        if target is not None and hasattr(target, 'mailboxContents'):
+            if len(target.mailboxContents) >= ToontownGlobals.MaxMailboxContents:
+                self.notify.warning('mailbox full for %s; could not deliver %s beans' % (avId, amount))
+                return
+            target.b_setMailboxContents(target.mailboxContents + [item])
+            target.b_setCatalogNotify(target.catalogNotify, ToontownGlobals.NewItems)
+            return
+
+        def got(dclass, fields):
+            if dclass is None or not fields:
+                return
+            old = fields.get('setMailboxContents', (b'',))[0]
+            mailbox = CatalogItemList.CatalogItemList(old, store=MAILBOX_STORE)
+            if len(mailbox) >= ToontownGlobals.MaxMailboxContents:
+                self.notify.warning('offline mailbox full for %s; could not deliver %s beans' % (avId, amount))
+                return
+            mailbox.append(item)
+            catalogNotify = fields.get('setCatalogNotify', (0, 0))[0]
+            self.air.dbInterface.updateObject(
+                self.air.dbId, avId, dclass,
+                {
+                    'setMailboxContents': (mailbox.getBlob(MAILBOX_STORE),),
+                    'setCatalogNotify': (catalogNotify, ToontownGlobals.NewItems),
+                })
+
+        self.air.dbInterface.queryObject(self.air.dbId, avId, got, fieldNames=('setMailboxContents', 'setCatalogNotify'))
+
+    def giveBeanBonus(self, avId, beanBonus):
+        self.__deliverBeanMailboxItem(avId, beanBonus, ToontownGlobals.GIFT_RAT)
+
+    def givePartyRefund(self, avId, startTime, partyId, status, refund):
+        self.__deliverBeanMailboxItem(avId, refund, ToontownGlobals.GIFT_partyrefund)

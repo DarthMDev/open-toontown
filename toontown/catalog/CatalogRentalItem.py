@@ -50,7 +50,8 @@ class CatalogRentalItem(CatalogItem.CatalogItem):
         self.notify.debug('rental -- record purchase')
         if avatar:
             self.notify.debug('rental -- has avater')
-            estate = simbase.air.estateMgr.estate.get(avatar.doId)
+            estateMgr = getattr(simbase.air, 'estateMgr', None)
+            estate = estateMgr.getEstateForAvatar(avatar.doId) if hasattr(estateMgr, 'getEstateForAvatar') else (estateMgr.estate.get(avatar.doId) if estateMgr else None)
             if estate:
                 self.notify.debug('rental -- has estate')
                 estate.rentItem(self.typeIndex, self.duration)

@@ -64,6 +64,24 @@ class EstateManagerAI(DistributedObjectAI.DistributedObjectAI):
         estateZoneId = self.houseZone2estateZone.get(zoneId, zoneId)
         return self.zone2owner.get(estateZoneId)
 
+    def getEstateForAvatar(self, avId):
+        # [CUSTOM - anywhere]: resolve an avatar's loaded estate whether keyed by their avId, house, or account slot
+        estate = self.estate.get(avId)
+        if estate is not None:
+            return estate
+        av = self.air.doId2do.get(avId)
+        if av is not None and getattr(av, 'houseId', 0):
+            house = self.air.doId2do.get(av.houseId)
+            if house is not None and getattr(house, 'estate', None) is not None:
+                return house.estate
+        for candidate in self.estate.values():
+            if candidate is None:
+                continue
+            for i in range(getattr(candidate, 'toonsPerAccount', 0)):
+                if candidate.getToonId(i) == avId:
+                    return candidate
+        return None
+
     ## -----------------------------------------------------------
     ## Zone allocation and enter code
     ## -----------------------------------------------------------

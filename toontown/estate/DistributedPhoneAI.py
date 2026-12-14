@@ -1,29 +1,105 @@
-import os
 import time
 import traceback
 from . import DistributedFurnitureItemAI
 from . import PhoneGlobals
 from toontown.catalog import CatalogItem
-from toontown.toonbase import ToontownGlobals
 from toontown.catalog import CatalogItemList
+from toontown.catalog.CatalogManagerAI import getDeliveryMinutes
+from toontown.toon import ToonDNA
+from toontown.toonbase import ToontownGlobals
 from direct.distributed import ClockDelta
 from direct.directnotify.DirectNotifyGlobal import *
 from panda3d.core import *
 
-MAX_ON_ORDER = 20
-# [CUSTOM - anywhere]: test mode accelerates catalog deliveries to 1 minute
-TEST_DELIVERY_MINUTES = 1
+
+def sentCode(found):
+    return ToontownGlobals.P_ItemOnOrder if getDeliveryMinutes(found) > 0 else ToontownGlobals.P_ItemAvailable
 
 
-def deliveryMinutes(item):
-    minutes = item.getDeliveryTime()
-    if os.environ.get('OT_CATALOG_TEST_DELIVERY') == '1' or simbase.config.GetBool('catalog-test-delivery', 0):
-        minutes = min(minutes, TEST_DELIVERY_MINUTES)
-    return minutes
+class _OfflineGiftTargetProxy:
+    """Lightweight avatar view over Astron DB fields for CatalogItem.reachedPurchaseLimit checks."""
 
+    def __init__(self, fields):
+        delivStore = CatalogItem.Customization | CatalogItem.DeliveryDate
+        boxStore = CatalogItem.Customization
 
-def sentCode(item):
-    return ToontownGlobals.P_ItemOnOrder if deliveryMinutes(item) > 0 else ToontownGlobals.P_ItemAvailable
+        def getVal(name, default):
+            value = fields.get(name)
+            return value[0] if value else default
+
+        self.dna = ToonDNA.ToonDNA()
+        dnaBlob = getVal('setDNAString', b'')
+        if dnaBlob:
+            self.dna.makeFromNetString(dnaBlob)
+
+        self.onOrder = CatalogItemList.CatalogItemList(getVal('setDeliverySchedule', b''), store=delivStore)
+        self.onGiftOrder = CatalogItemList.CatalogItemList(getVal('setGiftSchedule', b''), store=delivStore)
+        self.mailboxContents = CatalogItemList.CatalogItemList(getVal('setMailboxContents', b''), store=boxStore)
+        self.awardMailboxContents = CatalogItemList.CatalogItemList(getVal('setAwardMailboxContents', b''), store=boxStore)
+        self.onAwardOrder = CatalogItemList.CatalogItemList(getVal('setAwardSchedule', b''), store=delivStore)
+
+        self.clothesTopsList = list(getVal('setClothesTopsList', []))
+        self.clothesBottomsList = list(getVal('setClothesBottomsList', []))
+        self.hatList = list(getVal('setHatList', []))
+        self.glassesList = list(getVal('setGlassesList', []))
+        self.backpackList = list(getVal('setBackpackList', []))
+        self.shoesList = list(getVal('setShoesList', []))
+
+        hat = fields.get('setHat', (0, 0, 0))
+        glasses = fields.get('setGlasses', (0, 0, 0))
+        backpack = fields.get('setBackpack', (0, 0, 0))
+        shoes = fields.get('setShoes', (0, 0, 0))
+        self.hat = (hat[0], hat[1], hat[2]) if len(hat) >= 3 else (0, 0, 0)
+        self.glasses = (glasses[0], glasses[1], glasses[2]) if len(glasses) >= 3 else (0, 0, 0)
+        self.backpack = (backpack[0], backpack[1], backpack[2]) if len(backpack) >= 3 else (0, 0, 0)
+        self.shoes = (shoes[0], shoes[1], shoes[2]) if len(shoes) >= 3 else (0, 0, 0)
+
+        self.emoteAccess = list(getVal('setEmoteAccess', []))
+        self.customMessages = list(getVal('setCustomMessages', []))
+        self.petTrickPhrases = list(getVal('setPetTrickPhrases', []))
+        self.fishingRod = getVal('setFishingRod', 0)
+        self.gardenSpecials = list(getVal('setGardenSpecials', []))
+        self.gardenStarted = getVal('setGardenStarted', 0)
+        self.nametagStyle = getVal('setNametagStyle', 0)
+        self.maxClothes = getVal('setMaxClothes', 10)
+        self.maxAccessories = getVal('setMaxAccessories', 0)
+        self.maxBankMoney = getVal('setMaxBankMoney', 1000)
+
+    def getStyle(self):
+        return self.dna
+
+    def getHat(self):
+        return self.hat
+
+    def getGlasses(self):
+        return self.glasses
+
+    def getBackpack(self):
+        return self.backpack
+
+    def getShoes(self):
+        return self.shoes
+
+    def getFishingRod(self):
+        return self.fishingRod
+
+    def getGardenSpecials(self):
+        return self.gardenSpecials
+
+    def getGardenStarted(self):
+        return self.gardenStarted
+
+    def getNametagStyle(self):
+        return self.nametagStyle
+
+    def getMaxClothes(self):
+        return self.maxClothes
+
+    def getMaxAccessories(self):
+        return self.maxAccessories
+
+    def getMaxBankMoney(self):
+        return self.maxBankMoney
 
 class DistributedPhoneAI(DistributedFurnitureItemAI.DistributedFurnitureItemAI):
 
@@ -221,38 +297,6 @@ class DistributedPhoneAI(DistributedFurnitureItemAI.DistributedFurnitureItemAI):
         self.av = None
         self.d_setMovie(PhoneGlobals.PHONE_MOVIE_CLEAR, 0)
 
-    def __purchase(self, av, item):
-        # [CUSTOM - anywhere]: validate and queue catalog purchase against anywhere's CatalogManagerAI
-        found, catalogType = None, CatalogItem.CatalogTypeWeekly
-        for lst, kind in ((av.monthlyCatalog, CatalogItem.CatalogTypeMonthly),
-                          (av.weeklyCatalog, CatalogItem.CatalogTypeWeekly),
-                          (av.backCatalog, CatalogItem.CatalogTypeBackorder)):
-            if item in lst:
-                found, catalogType = lst[lst.index(item)], kind
-                break
-        if found is None:
-            return ToontownGlobals.P_NotInCatalog
-        if item in av.onOrder:
-            return ToontownGlobals.P_ItemOnOrder
-        if item in av.mailboxContents:
-            return ToontownGlobals.P_ItemInMailbox
-        if found.reachedPurchaseLimit(av):
-            return ToontownGlobals.P_ReachedPurchaseLimit
-        if len(av.onOrder) >= MAX_ON_ORDER:
-            return ToontownGlobals.P_OnOrderListFull
-        if len(av.mailboxContents) + len(av.onOrder) >= ToontownGlobals.MaxMailboxContents:
-            return ToontownGlobals.P_MailboxFull
-        price = found.getPrice(catalogType)
-        if av.getTotalMoney() < price:
-            return ToontownGlobals.P_NotEnoughMoney
-        av.takeMoney(price)
-        item.deliveryDate = int(time.time() / 60) + deliveryMinutes(found)
-        item.giftTag = None
-        av.onOrder.append(item)
-        av.d_setDeliverySchedule(av.onOrder)
-        self.notify.info('%s bought %s for %s, arriving at minute %s' % (av.doId, item, price, item.deliveryDate))
-        return sentCode(found)
-
     def requestPurchaseMessage(self, context, blob, optional):
         avId = self.air.getAvatarIdFromSender()
         av = self.air.doId2do.get(avId)
@@ -263,35 +307,31 @@ class DistributedPhoneAI(DistributedFurnitureItemAI.DistributedFurnitureItemAI):
         else:
             try:
                 item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
-                retcode = self.__purchase(av, item)
+                # [CUSTOM - anywhere]: validate and queue catalog purchase via anywhere's CatalogManagerAI
+                retcode = self.air.catalogManager.purchaseItem(av, item, optional)
             except Exception:
                 self.notify.warning('purchase failed: %s' % traceback.format_exc())
                 retcode = ToontownGlobals.P_NotInCatalog
         self.sendUpdateToAvatarId(avId, "requestPurchaseResponse", [context, retcode])
 
-    def __giftCheck(self, av, item, targetId):
-        found, catalogType = None, CatalogItem.CatalogTypeWeekly
-        for lst, kind in ((av.monthlyCatalog, CatalogItem.CatalogTypeMonthly),
-                          (av.weeklyCatalog, CatalogItem.CatalogTypeWeekly),
-                          (av.backCatalog, CatalogItem.CatalogTypeBackorder)):
-            if item in lst:
-                found, catalogType = lst[lst.index(item)], kind
-                break
-        if found is None:
-            return ToontownGlobals.P_NotInCatalog, None, 0
-        if not found.isGift():
-            return ToontownGlobals.P_NotAGift, None, 0
-        friends = [f[0] if isinstance(f, (tuple, list)) else f for f in av.getFriendsList()]
-        if targetId == av.doId or targetId not in friends:
-            return ToontownGlobals.P_NotInCatalog, None, 0
-        price = found.getPrice(catalogType)
-        if av.getTotalMoney() < price:
-            return ToontownGlobals.P_NotEnoughMoney, None, 0
-        return ToontownGlobals.P_ItemAvailable, found, price
+    def _checkRecipientLimitAndFit(self, item, found, target):
+        style = target.getStyle() if hasattr(target, 'getStyle') else getattr(target, 'dna', None)
+        gender = style.getGender() if style is not None else None
+        if (found.forBoysOnly() and gender == 'f') or (found.forGirlsOnly() and gender == 'm'):
+            return ToontownGlobals.P_WillNotFit
+        if found.reachedPurchaseLimit(target):
+            if item in target.onGiftOrder:
+                return ToontownGlobals.P_ItemOnGiftOrder
+            if item in target.mailboxContents:
+                return ToontownGlobals.P_ItemInMailbox
+            return ToontownGlobals.P_ReachedPurchaseLimit
+        if len(target.mailboxContents) + len(target.onGiftOrder) + len(target.onOrder) >= ToontownGlobals.MaxMailboxContents:
+            return ToontownGlobals.P_MailboxFull
+        return ToontownGlobals.P_ItemAvailable
 
     def requestGiftPurchaseMessage(self, context, targetDoID, blob, optional):
-        # [CUSTOM - anywhere]: deliver catalog gifts locally, across districts (DistributedDeliveryManagerAI.askToGift),
-        # or into Astron DB for offline friends.
+        # [CUSTOM - anywhere]: deliver catalog gifts locally (friends & same-account family),
+        # across districts (DistributedDeliveryManagerAI.askToGift), or into Astron DB for offline recipients.
         sAvId = self.air.getAvatarIdFromSender()
         av = self.air.doId2do.get(sAvId)
 
@@ -302,67 +342,128 @@ class DistributedPhoneAI(DistributedFurnitureItemAI.DistributedFurnitureItemAI):
             self.air.writeServerEvent('suspicious', sAvId, 'DistributedPhoneAI.requestPurchaseMessage busy with %s' % (self.busy))
             self.notify.warning("Got unexpected purchase request from %s while busy with %s." % (sAvId, self.busy))
             return respond(ToontownGlobals.P_NotShopping)
+        if not targetDoID or targetDoID == av.doId:
+            return respond(ToontownGlobals.P_NotInCatalog)
+
         try:
             item = CatalogItem.getItem(blob, store = CatalogItem.Customization)
-            retcode, found, price = self.__giftCheck(av, item, targetDoID)
+            retcode, found, price = self.air.catalogManager.validateGiftPurchase(av, item)
             if retcode != ToontownGlobals.P_ItemAvailable:
                 return respond(retcode)
-            item.deliveryDate = int(time.time() / 60) + deliveryMinutes(found)
+
+            item.saleItem = found.saleItem
+            mins = getDeliveryMinutes(found)
+            item.deliveryDate = int(time.time() / 60) + mins
             item.giftTag = sAvId
             item.giftCode = 0
+
+            friends = [f[0] if isinstance(f, (tuple, list)) else f for f in av.getFriendsList()]
+            isFriend = targetDoID in friends
+
             target = self.air.doId2do.get(targetDoID)
             if target is not None:
-                if len(target.mailboxContents) + len(target.onGiftOrder) >= ToontownGlobals.MaxMailboxContents:
-                    return respond(ToontownGlobals.P_MailboxFull)
-                if item in target.onGiftOrder or item in target.mailboxContents:
-                    return respond(ToontownGlobals.P_ItemOnGiftOrder)
-                av.takeMoney(price)
-                target.onGiftOrder.append(item)
-                target.sendUpdate('setGiftSchedule', [target.onGiftOrder.getBlob(CatalogItem.Customization | CatalogItem.DeliveryDate)])
-                return respond(sentCode(item))
-            mgr = getattr(self.air, 'deliveryManager', None)
-            if mgr is None:
-                return self.__giftToOffline(av, targetDoID, item, price, respond)
-
-            def answered(code):
-                try:
-                    if code is None:
-                        return self.__giftToOffline(av, targetDoID, item, price, respond)
-                    if code != ToontownGlobals.P_ItemAvailable:
-                        return respond(code)
+                isFamily = getattr(target, 'DISLid', None) is not None and getattr(target, 'DISLid', None) == getattr(av, 'DISLid', -1)
+                if not isFriend and not isFamily:
+                    return respond(ToontownGlobals.P_NotInCatalog)
+                limitCode = self._checkRecipientLimitAndFit(item, found, target)
+                if limitCode != ToontownGlobals.P_ItemAvailable:
+                    return respond(limitCode)
+                if price > 0:
                     av.takeMoney(price)
-                    respond(sentCode(item))
-                except Exception:
-                    self.notify.warning('gift answer failed: %s' % traceback.format_exc())
-                    respond(ToontownGlobals.P_NotInCatalog)
+                if mins <= 0:
+                    target.b_setMailboxContents(target.mailboxContents + [item])
+                    target.b_setCatalogNotify(target.catalogNotify, ToontownGlobals.NewItems)
+                else:
+                    target.onGiftOrder.append(item)
+                    if hasattr(target, 'b_setGiftSchedule'):
+                        target.b_setGiftSchedule(target.onGiftOrder)
+                    else:
+                        target.sendUpdate('setGiftSchedule', [target.onGiftOrder.getBlob(CatalogItem.Customization | CatalogItem.DeliveryDate)])
+                return respond(sentCode(found))
 
-            mgr.askToGift(targetDoID, item, sAvId, price, answered)
+            if not isFriend:
+                # Family member may be in another district or offline: verify via Astron DB that target belongs to sender's account.
+                def checkedFamily(dclass, fields):
+                    if dclass is None or dclass.getName() != 'DistributedToon' or not fields:
+                        self.air.writeServerEvent('suspicious', sAvId, 'Attempted to buy a gift for %s which is not a toon' % (targetDoID,))
+                        return respond(ToontownGlobals.P_NotInCatalog)
+                    targetDisl = fields.get('setDISLid', (None,))[0]
+                    if targetDisl is None or targetDisl != getattr(av, 'DISLid', -1):
+                        return respond(ToontownGlobals.P_NotInCatalog)
+                    self.__dispatchRemoteGift(av, targetDoID, item, found, price, respond)
+
+                self.air.dbInterface.queryObject(self.air.dbId, targetDoID, checkedFamily, fieldNames=('setDISLid',))
+                return
+
+            self.__dispatchRemoteGift(av, targetDoID, item, found, price, respond)
         except Exception:
             self.notify.warning('gift purchase failed: %s' % traceback.format_exc())
             respond(ToontownGlobals.P_NotInCatalog)
 
-    def __giftToOffline(self, av, targetId, item, price, respond):
-        store = CatalogItem.Customization | CatalogItem.DeliveryDate
+    def __dispatchRemoteGift(self, av, targetDoID, item, found, price, respond):
+        mgr = getattr(self.air, 'deliveryManager', None)
+        if mgr is None:
+            return self.__giftToOffline(av, targetDoID, item, found, price, respond)
+
+        def answered(code):
+            try:
+                if code is None:
+                    return self.__giftToOffline(av, targetDoID, item, found, price, respond)
+                if code != ToontownGlobals.P_ItemAvailable:
+                    return respond(code)
+                if price > 0:
+                    av.takeMoney(price)
+                respond(sentCode(found))
+            except Exception:
+                self.notify.warning('gift answer failed: %s' % traceback.format_exc())
+                respond(ToontownGlobals.P_NotInCatalog)
+
+        mgr.askToGift(targetDoID, item, av.doId, price, answered)
+
+    def __giftToOffline(self, av, targetId, item, found, price, respond):
+        delivStore = CatalogItem.Customization | CatalogItem.DeliveryDate
+        boxStore = CatalogItem.Customization
+        fieldNames = (
+            'setDISLid', 'setDNAString', 'setMailboxContents', 'setDeliverySchedule',
+            'setGiftSchedule', 'setAwardMailboxContents', 'setAwardSchedule',
+            'setCatalogNotify', 'setClothesTopsList', 'setClothesBottomsList',
+            'setHatList', 'setGlassesList', 'setBackpackList', 'setShoesList',
+            'setHat', 'setGlasses', 'setBackpack', 'setShoes',
+            'setEmoteAccess', 'setCustomMessages', 'setPetTrickPhrases',
+            'setFishingRod', 'setGardenSpecials', 'setGardenStarted',
+            'setNametagStyle', 'setMaxClothes', 'setMaxAccessories', 'setMaxBankMoney',
+        )
 
         def got(dclass, fields):
             try:
-                if fields is None:
+                if dclass is None or dclass.getName() != 'DistributedToon' or not fields:
+                    self.air.writeServerEvent('suspicious', av.doId, 'Attempted to buy a gift for %s which is not a toon' % (targetId,))
                     return respond(ToontownGlobals.P_NotInCatalog)
-                old = fields.get('setGiftSchedule', (b'',))[0]
-                gifts = CatalogItemList.CatalogItemList(old, store=store)
-                if len(gifts) >= ToontownGlobals.MaxMailboxContents or item in gifts:
-                    return respond(ToontownGlobals.P_MailboxFull)
-                gifts.append(item)
+                proxy = _OfflineGiftTargetProxy(fields)
+                limitCode = self._checkRecipientLimitAndFit(item, found, proxy)
+                if limitCode != ToontownGlobals.P_ItemAvailable:
+                    return respond(limitCode)
                 if av.getTotalMoney() < price:
                     return respond(ToontownGlobals.P_NotEnoughMoney)
-                av.takeMoney(price)
-                self.air.dbInterface.updateObject(self.air.dbId, targetId, dclass, {'setGiftSchedule': (gifts.getBlob(store),)})
-                respond(sentCode(item))
+                if price > 0:
+                    av.takeMoney(price)
+                if getDeliveryMinutes(found) <= 0:
+                    proxy.mailboxContents.append(item)
+                    catalogNotify = fields.get('setCatalogNotify', (0, 0))[0]
+                    updates = {
+                        'setMailboxContents': (proxy.mailboxContents.getBlob(boxStore),),
+                        'setCatalogNotify': (catalogNotify, ToontownGlobals.NewItems),
+                    }
+                else:
+                    proxy.onGiftOrder.append(item)
+                    updates = {'setGiftSchedule': (proxy.onGiftOrder.getBlob(delivStore),)}
+                self.air.dbInterface.updateObject(self.air.dbId, targetId, dclass, updates)
+                respond(sentCode(found))
             except Exception:
                 self.notify.warning('offline gift failed: %s' % traceback.format_exc())
                 respond(ToontownGlobals.P_NotInCatalog)
 
-        self.air.dbInterface.queryObject(self.air.dbId, targetId, got, fieldNames=('setGiftSchedule',))
+        self.air.dbInterface.queryObject(self.air.dbId, targetId, got, fieldNames=fieldNames)
             
         
 
