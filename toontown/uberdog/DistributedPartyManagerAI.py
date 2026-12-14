@@ -365,7 +365,7 @@ class DistributedPartyManagerAI(DistributedObjectAI):
             result = [centerGridY]
         else:
             result =  list(range(int(centerGridY + size/2.0),
-                            int(centerGridY - round(size/2.0)),
+                            int(centerGridY - int(size/2.0 + 0.5)),
                             -1))
 
         # The result list should be the same size as given.
@@ -379,7 +379,7 @@ class DistributedPartyManagerAI(DistributedObjectAI):
             result = [centerGridX]
         else:
             result = list(range(int(centerGridX + size/2.0),
-                           int(centerGridX - round(size/2.0)),
+                           int(centerGridX - int(size/2.0 + 0.5)),
                            -1))
         
         # The result list should be the same size as given.
