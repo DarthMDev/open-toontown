@@ -114,7 +114,8 @@ want-ceo-golf-classic-damage false
 garden-epoch-seconds 30.0
 garden-water-decay-ticks 360
 garden-instant-growth 0
-want-auto-starter-garden 1
+# Gardens are opt-in: a toon buys the Starter Garden Kit from Clarabelle. Toons that already have a garden keep it.
+want-auto-starter-garden 0
 want-toon-color-houses 1
 want-starter-trunk 1
 want-estate-alt-pets 1
