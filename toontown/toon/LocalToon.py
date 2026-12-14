@@ -506,7 +506,10 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
     def displayTalkWhisper(self, fromId, avatarName, chatString):
         sfx = self.soundWhisper
         chatString = avatarName + ': ' + chatString
-        whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal, private_chat=True)
+        try:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal, private_chat=True)
+        except TypeError:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal)
         whisper.setClickable(avatarName, fromId)
         whisper.manage(base.marginManager)
         base.playSfx(sfx)
@@ -527,7 +530,10 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         else:
             chatString, scrubbed = self.scrubTalk(rawString, mods)
         chatString = senderName + ': ' + chatString
-        whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal, private_chat=True)
+        try:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal, private_chat=True)
+        except TypeError:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal)
         if playerInfo != None:
             whisper.setClickable(senderName, fromId, 1)
         whisper.manage(base.marginManager)
@@ -1023,7 +1029,10 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         elif whisperType == WhisperPopup.WTSystem:
             sfx = self.soundSystemMessage
         privateChat = whisperType in (WhisperPopup.WTNormal, WhisperPopup.WTQuickTalker, WhisperPopup.WTEmote)
-        whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType, private_chat=privateChat)
+        try:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType, private_chat=privateChat)
+        except TypeError:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType)
         if sender != None:
             whisper.setClickable(sender.getName(), fromId)
         whisper.manage(base.marginManager)

@@ -928,7 +928,10 @@ class LocalAvatar(DistributedAvatar.DistributedAvatar, DistributedSmoothNode.Dis
         if whisperType == WhisperPopup.WTNormal or whisperType == WhisperPopup.WTQuickTalker:
             chatString = senderName + ': ' + chatString
         privateChat = whisperType in (WhisperPopup.WTNormal, WhisperPopup.WTQuickTalker, WhisperPopup.WTEmote)
-        whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType, private_chat=privateChat)
+        try:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType, private_chat=privateChat)
+        except TypeError:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType)
         if sender != None:
             whisper.setClickable(senderName, fromId)
         whisper.manage(base.marginManager)
