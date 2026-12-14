@@ -52,6 +52,7 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
         self.trueFriends[avId] = set(trueFriends)
         if self.online.get(avId) != set(friends) or self.district.get(avId) != districtName:
             self.notify.info('toon %s is playing in %s' % (avId, districtName))
+        arrived = self.district.get(avId) != districtName
         # returning: this toon is already known (it just changed district, and the new district may report it before the old one reports it gone)
         returning = avId in self.online or taskMgr.hasTaskNamed(self.__leftTask(avId))
         taskMgr.remove(self.__leftTask(avId))
@@ -72,6 +73,8 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
                 # A friend's departure may have happened while this client was disconnected. Keep the district-change
                 # grace period for friends still in self.online, but clear friends already known to have left.
                 self.sendUpdateToAvatarId(avId, 'friendOnline', [friendId, 0])
+        if arrived:
+            messenger.send('toonPresenceOnline', [avId])          # (the party UberDOG sends the toon its invites and parties)
 
     def avatarOffline(self, avId, districtName):
         if avId not in self.online or self.district.get(avId) != districtName:
@@ -89,6 +92,7 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
         if avId in self.district:
             return                       # it came back
         self.groupsToonGone(avId)
+        messenger.send('toonPresenceOffline', [avId])
         friends = self.online.pop(avId, set())
         self.trueFriends.pop(avId, None)
         for friendId in friends:

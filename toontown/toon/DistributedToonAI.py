@@ -4297,6 +4297,9 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
         return result
 
+    def setPartyReplies(self, replies):
+        self.setPartyReplyInfoBases(replies)
+
     def setPartyReplyInfoBases(self, replies):
         self.partyReplyInfoBases = []
         for i in range(len(replies)):

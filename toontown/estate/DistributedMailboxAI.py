@@ -327,13 +327,12 @@ class DistributedMailboxAI(DistributedObjectAI.DistributedObjectAI):
             self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.acceptInvite invalid inviteKey %s' % (inviteKey))
             retcode = ToontownGlobals.P_InvalidIndex
         else:
-            # [CUSTOM - anywhere]: anywhere's DistributedPartyManagerAI uses setInviteStatus instead of respondToInviteFromMailbox
-            if self.air.partyManager.setInviteStatus(avId, inviteKey, InviteStatus.Accepted):
-                retcode = ToontownGlobals.P_ItemAvailable
-            else:
-                retcode = ToontownGlobals.P_InvalidIndex
+            # hand it off to party manager
+            # it's possible the party was cancelled right before he accepted
+            self.air.partyManager.respondToInviteFromMailbox(context, inviteKey, InviteStatus.Accepted, self.doId)
 
-        self.sendUpdateToAvatarId(avId, "acceptItemResponse", [context, retcode])
+        if not (retcode == None):
+            self.sendUpdateToAvatarId(avId, "acceptItemResponse", [context, retcode])
         
 
     def respondToAcceptInviteCallback(self, context, inviteKey, retcode):
@@ -348,11 +347,13 @@ class DistributedMailboxAI(DistributedObjectAI.DistributedObjectAI):
         """Mark the invite as read but not replied in the db."""
         avId = self.air.getAvatarIdFromSender()
         toon = simbase.air.doId2do.get(avId)
+        validInviteKey = False
         for invite in getattr(toon, 'invites', []):
             if invite.inviteKey == inviteKey and invite.status == InviteStatus.NotRead:
-                # [CUSTOM - anywhere]: anywhere's DistributedPartyManagerAI uses setInviteStatus
-                self.air.partyManager.setInviteStatus(avId, inviteKey, InviteStatus.ReadButNotReplied)
+                validInviteKey = True
                 break
+        if validInviteKey:
+            self.air.partyManager.markInviteReadButNotReplied(inviteKey)
         
     def rejectInviteMessage(self, context, inviteKey):
         DistributedMailboxAI.notify.debug("rejectInviteMessage")
@@ -377,13 +378,12 @@ class DistributedMailboxAI(DistributedObjectAI.DistributedObjectAI):
             self.air.writeServerEvent('suspicious', avId, 'DistributedMailboxAI.rejectInvite invalid inviteKey %s' % (inviteKey))
             retcode = ToontownGlobals.P_InvalidIndex
         else:
-            # [CUSTOM - anywhere]: anywhere's DistributedPartyManagerAI uses setInviteStatus instead of respondToInviteFromMailbox
-            if self.air.partyManager.setInviteStatus(avId, inviteKey, InviteStatus.Rejected):
-                retcode = ToontownGlobals.P_ItemAvailable
-            else:
-                retcode = ToontownGlobals.P_InvalidIndex
+            # hand it off to party manager
+            # it's possible the party was cancelled right before he rejected
+            self.air.partyManager.respondToInviteFromMailbox(context, inviteKey, InviteStatus.Rejected, self.doId)
 
-        self.sendUpdateToAvatarId(avId, "discardItemResponse", [context, retcode])
+        if not (retcode == None):
+            self.sendUpdateToAvatarId(avId, "discardItemResponse", [context, retcode])
         
 
     def respondToRejectInviteCallback(self, context, inviteKey, retcode):

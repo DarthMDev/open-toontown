@@ -51,3 +51,5 @@ class ToontownUDRepository(ToontownInternalRepository):
             self.chatAgent = self.generateGlobalObject(OTP_DO_ID_CHAT_AGENT, 'ChatAgent')
             # ...and the Report button on a toon's panel (the reports go to the moderator panel)
             self.centralLogger = self.generateGlobalObject(OTP_DO_ID_CENTRAL_LOGGER, 'CentralLogger')
+            # ...and the parties: who is invited where, and when each party may start
+            self.partyManager = self.generateGlobalObject(OTP_DO_ID_TOONTOWN_PARTY_MANAGER, 'DistributedPartyManager')
