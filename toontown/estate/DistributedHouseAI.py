@@ -206,6 +206,7 @@ class DistributedHouseAI(DistributedObjectAI.DistributedObjectAI):
         self.resetFurniture()
         if self.ownerId:
             self.__restoreMissingTrunk()
+            self.__grantSlotsForPlacedTrunk()
 
         self.d_setHouseReady()
 
@@ -222,6 +223,22 @@ class DistributedHouseAI(DistributedObjectAI.DistributedObjectAI):
             return
         trunkId = CatalogFurnitureItem.MaxTrunkIds[owner.dna.gender == 'f']
         self.addAtticItem(CatalogFurnitureItem.CatalogFurnitureItem(trunkId))
+
+    def __grantSlotsForPlacedTrunk(self):
+        # [CUSTOM - anywhere]: a trunk standing in the house has to work. The starter trunk that new houses
+        # are created with is only furniture; the slots normally come from buying a trunk from Clarabelle
+        # (CatalogFurnitureItem.recordPurchase), so a toon with a starter trunk and no purchase had a trunk
+        # that opened empty and could not take anything out of the mailbox ("You don't have a trunk").
+        # Give the owner the slots as soon as their house comes up with a trunk in the room or the attic.
+        owner = self.air.doId2do.get(self.ownerId)
+        if owner is None or owner.getMaxAccessories() >= ToontownGlobals.MaxAccessories:
+            return
+        for items in (self.interiorItems, self.atticItems):
+            for item in items:
+                if isinstance(item, CatalogFurnitureItem.CatalogFurnitureItem) and item.getFlags() & CatalogFurnitureItem.FLTrunk:
+                    self.notify.info('Giving %s %d accessory slots for the trunk in their house.' % (self.ownerId, ToontownGlobals.MaxAccessories))
+                    owner.b_setMaxAccessories(ToontownGlobals.MaxAccessories)
+                    return
 
     def __hasPhone(self):
         for item in self.interiorItems:
