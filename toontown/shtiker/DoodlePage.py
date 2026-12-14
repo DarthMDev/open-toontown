@@ -14,7 +14,6 @@ from toontown.toonbase import TTLocalizer
 class DoodlePage(ShtikerPage):
     looks = (0, ELF, REINDEER)
     ink = (0.08, 0.19, 0.32, 1)
-    blue = (0.76, 0.88, 0.98, 1)
 
     def __init__(self, avatar):
         ShtikerPage.__init__(self)
@@ -30,8 +29,7 @@ class DoodlePage(ShtikerPage):
         scenery = DirectFrame(parent=self, relief=DGG.FLAT, frameColor=(.31, .55, .62, 1),
                               frameSize=(-.878, -.082, -.259, .437))
         addMeadow(scenery)
-        self.nameLabel = DirectLabel(parent=self, pos=(-.48, 0, .470), relief=DGG.FLAT,
-                                     frameSize=(-.31, .31, -.028, .043), frameColor=(.81, .91, .96, 1),
+        self.nameLabel = DirectLabel(parent=self, pos=(-.48, 0, .470), relief=None,
                                      text='', text_scale=.049, text_fg=self.ink, text_wordwrap=23)
         self.nameLabel.hide()
         self.preview = self.attachNewNode('doodle-preview')
@@ -78,11 +76,17 @@ class DoodlePage(ShtikerPage):
                            text=text, text_scale=size, text_align=align, text_fg=self.ink)
 
     def button(self, parent, text, pos, width, command, extraArgs=()):
-        return DirectButton(parent=parent, pos=(pos[0], 0, pos[1]), relief=DGG.RAISED,
-                            frameSize=(-width / 2, width / 2, -0.07, 0.07),
-                            frameColor=self.blue, borderWidth=(0.012, 0.012),
-                            text=text, text_scale=0.051, text_pos=(0, -0.016),
-                            text_fg=self.ink, command=command, extraArgs=list(extraArgs))
+        guiButton = loader.loadModel('phase_3/models/gui/quit_button')
+        images = (guiButton.find('**/QuitBtn_UP'), guiButton.find('**/QuitBtn_DN'),
+                  guiButton.find('**/QuitBtn_RLVR'), guiButton.find('**/QuitBtn_UP'))
+        scale = (width / 0.37, 1, 1)
+        btn = DirectButton(parent=parent, pos=(pos[0], 0, pos[1]), relief=None,
+                           image=images, image_scale=scale, image3_color=(0.5, 0.5, 0.5, 0.5),
+                           text=text, text_scale=0.055, text_pos=(0, -0.017),
+                           text_fg=self.ink, text3_fg=(0.5, 0.5, 0.5, 0.75),
+                           command=command, extraArgs=list(extraArgs))
+        guiButton.removeNode()
+        return btn
 
     def costumeArrow(self, images, x, direction, scale, hoverScale):
         return DirectButton(parent=self, relief=None, image=images, image_scale=scale,
