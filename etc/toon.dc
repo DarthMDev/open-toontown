@@ -1844,6 +1844,8 @@ dclass DistributedNPCScientist : DistributedNPCToonBase {
 dclass DistributedNPCClerk : DistributedNPCToonBase {
   setMovie(uint8, uint32, uint32, int16) broadcast ram;
   setInventory(blob, int16, uint8) airecv clsend;
+  requestPresetRestock(int16, uint32, uint8, blob, blob, blob, uint16) airecv clsend;
+  presetRestockResult(uint32, uint8, blob, int16) ownrecv;
 };
 
 dclass DistributedNPCTailor : DistributedNPCToonBase {
