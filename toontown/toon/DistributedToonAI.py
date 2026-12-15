@@ -724,9 +724,13 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             self.d_setFriendsList(newList)
             self.notifyFriendsOnline(1)
 
-    def notifyFriendsOnline(self, online):
+    def notifyFriendsOnline(self, online, reconnected=False):
         """Tell the UberDOG this toon arrived or left: it tells the toon's friends in every district, and keeps Go To working."""
         try:
+            if online and reconnected:
+                # (a player coming back to the toon it left without the exit button stays in the same district, so the presence service sees no
+                # arrival and the party service never sends the new connection its parties and invites: say it left, then arrived again)
+                self.air.toonPresence.sendUpdate('avatarOffline', [self.doId, getattr(self.air, 'districtName', '')])
             if online:
                 self.air.toonPresence.sendUpdate('avatarOnline', [self.doId, [pair[0] for pair in self.friendsList], getattr(self.air, 'districtName', ''),
                                                                   [pair[0] for pair in self.friendsList if pair[1] & OTPGlobals.FriendChat]])
@@ -4536,7 +4540,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 self._announceArrival()
                 try:
                     self.sendFriendDetails()
-                    self.notifyFriendsOnline(1)
+                    self.notifyFriendsOnline(1, reconnected=True)
                 except Exception:
                     self.notify.warning('friend details failed on owner replacement for %s: %s' % (self.doId, traceback.format_exc()))
             return
@@ -4563,7 +4567,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             self._announceArrival()
             try:
                 self.sendFriendDetails()
-                self.notifyFriendsOnline(1)
+                self.notifyFriendsOnline(1, reconnected=True)
             except Exception:
                 self.notify.warning('friend details failed on reconnect for %s: %s' % (self.doId, traceback.format_exc()))
             messenger.send('avatarReconnected-%d' % self.doId, [self.doId])

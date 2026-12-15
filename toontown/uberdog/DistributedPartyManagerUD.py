@@ -891,7 +891,7 @@ class DistributedPartyManagerUD(DistributedObjectGlobalUD):
 
     def toonPresenceOnline(self, avatarId):
         """The presence service says a toon arrived in a district: send it its invites and parties."""
-        self.notify.debug("toonPresenceOnline")
+        self.notify.info("toon %s arrived: sending its parties and invites" % avatarId)
         self.avatarLoggedIn(avatarId)
         self.markAvatarOnline(avatarId)
         # (when a toon arrives in a district its object is made again, and an update sent before the player's game has taken the
