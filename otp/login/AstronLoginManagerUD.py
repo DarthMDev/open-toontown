@@ -821,6 +821,9 @@ class MakeoverOperation(AvatarOperation):
             if self.newName:
                 newFields['WishNameState'] = ('OPEN',)
                 newFields['WishName'] = ('',)
+                # updateObject refuses a save whose old and new values name different fields, so the name state is compared too
+                oldFields['WishNameState'] = (fields['WishNameState'][0],)
+                oldFields['WishName'] = (fields['WishName'][0],)
 
             self.cost = cost
             self.loginManager.air.dbInterface.updateObject(self.loginManager.air.dbId, self.avId,
