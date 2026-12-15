@@ -544,6 +544,10 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         if base.config.GetBool('want-sleep-reply-on-regular-chat', 0):
             if base.localAvatar.sleepFlag == 1:
                 self.sendUpdate('setSleepAutoReply', [base.localAvatar.doId], fromAV)
+        # a True Friend's message as they typed it (the server sent it only to their True Friends; this message is the restricted one)
+        typed = base.cr.chatAgent.takeTrueFriendTalk(fromAV)
+        if typed is not None and base.cr.getFriendFlags(fromAV) & ToontownGlobals.FriendChat:
+            chat = typed
         newText, scrubbed = self.scrubTalk(chat, mods)
         self.displayTalk(newText, public=(fromAV == self.doId))
         base.talkAssistant.receiveOpenTalk(fromAV, avatarName, fromAC, None, newText)

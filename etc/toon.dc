@@ -2836,10 +2836,12 @@ dclass DistributedVineGame : DistributedMinigame {
 dclass ChatAgent : DistributedObject {
   chatMessage(string(0-256), uint16) airecv clsend;
   chatBlocked(uint16);
+  chatMessageToTrueFriends(string(0-256), string(0-256)) airecv clsend;
+  trueFriendTalk(uint32, string(0-256));
 };
 
 dclass ToonPresence : DistributedObject {
-  avatarOnline(uint32, uint32[], string) airecv;
+  avatarOnline(uint32, uint32[], string, uint32[]) airecv;
   avatarOffline(uint32, string) airecv;
   districtSweep(string, uint32[]) airecv;
   friendshipMade(uint32, uint32) airecv;

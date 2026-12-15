@@ -725,7 +725,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         """Tell the UberDOG this toon arrived or left: it tells the toon's friends in every district, and keeps Go To working."""
         try:
             if online:
-                self.air.toonPresence.sendUpdate('avatarOnline', [self.doId, [pair[0] for pair in self.friendsList], getattr(self.air, 'districtName', '')])
+                self.air.toonPresence.sendUpdate('avatarOnline', [self.doId, [pair[0] for pair in self.friendsList], getattr(self.air, 'districtName', ''),
+                                                                  [pair[0] for pair in self.friendsList if pair[1] & OTPGlobals.FriendChat]])
             else:
                 self.air.toonPresence.sendUpdate('avatarOffline', [self.doId, getattr(self.air, 'districtName', '')])
         except Exception:

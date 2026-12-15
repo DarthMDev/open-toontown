@@ -280,6 +280,8 @@ class FriendManagerAI(DistributedObjectAI):
         toon.d_setFriendsList(toon.getFriendsList())
         if hasattr(toon, 'sendFriendDetails'):
             toon.sendFriendDetails([otherId])
+        if hasattr(toon, 'notifyFriendsOnline'):
+            toon.notifyFriendsOnline(1)             # the presence service keeps who the True Friends are (for their open chat)
 
     def __finish(self, avId, ownerId):
         """The two are True Friends now (both lists saved): tell the presence service, the owner and the toon that typed the code."""

@@ -626,9 +626,14 @@ class TalkAssistant(DirectObject.DirectObject):
     def isMagicWord(self, message):
         return bool(base.cr.magicWordManager and base.cr.wantMagicWords and message and message[0] == base.cr.magicWordManager.chatPrefix)
 
+    def hasTrueFriends(self):
+        la = getattr(base, 'localAvatar', None)
+        return bool(la is not None and any(pair[1] & OTPGlobals.FriendChat for pair in la.friendsList))
+
     def sendOpenTalk(self, message):
         error = None
-        message = self.whitelistText(self.plainText(message))
+        typed = self.plainText(message)
+        message = self.whitelistText(typed)
         if base.cr.magicWordManager and base.cr.wantMagicWords and len(message) > 0 and message[0] == base.cr.magicWordManager.chatPrefix:
             messenger.send('magicWord', [message])
             self.receiveDeveloperMessage(message)
@@ -637,7 +642,11 @@ class TalkAssistant(DirectObject.DirectObject):
             if self.isThought(message):
                 chatFlags = CFThought
             # typed chat goes to the server, which filters it and passes it to the toons nearby (the clients may not broadcast it themselves)
-            base.cr.chatAgent.sendChat(message)
+            if message != typed and self.hasTrueFriends():
+                # everyone nearby gets the restricted words; the server gives this toon's True Friends what was typed
+                base.cr.chatAgent.sendChatToTrueFriends(message, typed)
+            else:
+                base.cr.chatAgent.sendChat(message)
             # show our own message now, and swallow the copy the server sends back to us
             av = base.localAvatar
             # caught words are sent anyway (the server masks them) and garbled here too, as in the original game

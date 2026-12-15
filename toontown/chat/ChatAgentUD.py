@@ -2,7 +2,7 @@ import traceback
 
 from direct.directnotify import DirectNotifyGlobal
 from direct.distributed.DistributedObjectGlobalUD import DistributedObjectGlobalUD
-from toontown.chat.ChatFilter import POLICY, blockedMessage
+from toontown.chat.ChatFilter import POLICY, blockedMessage, maskBadWords, sanitize
 
 
 class ChatAgentUD(DistributedObjectGlobalUD):
@@ -22,6 +22,32 @@ class ChatAgentUD(DistributedObjectGlobalUD):
                 return
             dclass = self.air.dclassesByName['DistributedToonUD']
             self.air.send(dclass.aiFormatUpdate('setTalk', avId, avId, self.air.ourChannel, [avId, 0, '', text, [], 0]))
+        except Exception:
+            self.notify.warning('could not pass on a chat message from %s: %s' % (avId, traceback.format_exc()))
+
+    def chatMessageToTrueFriends(self, restricted, raw):
+        """Open chat from a toon that has True Friends. `restricted` is what everyone nearby is shown (the client replaced the words that are
+        not on the word list); `raw` is what was typed. The raw text goes only to the toon's True Friends that are playing, and their game
+        shows it in place of the restricted text of the same message; nobody else is ever sent a word that is not on the list. The rules
+        (bad words, floods, mutes) are applied to what was typed."""
+        avId = self.air.getAvatarIdFromSender()
+        if not avId:
+            return
+        try:
+            allowed, typed, seconds = POLICY.check(avId, raw, 'open')
+            if not allowed:
+                self.notifyBlocked(avId, seconds)
+                return
+            shown = maskBadWords(sanitize(restricted))[0]
+            presence = getattr(self.air, 'toonPresence', None)
+            friends = presence.trueFriendsPlaying(avId) if presence is not None else []
+            # only a message that is the same words, with some of them not on the list, is passed on as typed
+            if friends and typed != shown and len(typed.split(' ')) == len(shown.split(' ')):
+                for friendId in friends:
+                    self.sendUpdateToAvatarId(friendId, 'trueFriendTalk', [avId, typed])
+            if shown:
+                dclass = self.air.dclassesByName['DistributedToonUD']
+                self.air.send(dclass.aiFormatUpdate('setTalk', avId, avId, self.air.ourChannel, [avId, 0, '', shown, [], 0]))
         except Exception:
             self.notify.warning('could not pass on a chat message from %s: %s' % (avId, traceback.format_exc()))
 

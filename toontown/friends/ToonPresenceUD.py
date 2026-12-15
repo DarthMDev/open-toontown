@@ -21,6 +21,7 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
         DistributedObjectGlobalUD.__init__(self, air)
         self.online = {}                    # avId -> set of that toon's friends' avIds (kept a moment after it leaves, see LEFT_GRACE)
         self.district = {}                  # avId -> name of the district the toon is in: the toons playing right now
+        self.trueFriends = {}               # avId -> the toon's True Friends (friends with the friend code set): who may read its open chat as typed
         self.typedWhispersEnabled = simbase.config.GetBool('want-typed-private-whispers', False)
         self.detailsAsked = {}              # avId of a client -> when it last asked for a toon's details
         taskMgr.doMethodLater(self.STATUS_EVERY, self.__writeStatus, 'toonPresenceStatus')
@@ -47,7 +48,8 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
     # so its friends are told it left only if it has not turned up again by then.
     LEFT_GRACE = 30.0
 
-    def avatarOnline(self, avId, friends, districtName):
+    def avatarOnline(self, avId, friends, districtName, trueFriends=()):
+        self.trueFriends[avId] = set(trueFriends)
         if self.online.get(avId) != set(friends) or self.district.get(avId) != districtName:
             self.notify.info('toon %s is playing in %s' % (avId, districtName))
         # returning: this toon is already known (it just changed district, and the new district may report it before the old one reports it gone)
@@ -88,6 +90,7 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
             return                       # it came back
         self.groupsToonGone(avId)
         friends = self.online.pop(avId, set())
+        self.trueFriends.pop(avId, None)
         for friendId in friends:
             if friendId in self.district:
                 self.sendUpdateToAvatarId(friendId, 'friendOnline', [avId, 0])
@@ -106,9 +109,16 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
             self.sendUpdateToAvatarId(avIdA, 'friendOnline', [avIdB, 1])
             self.sendUpdateToAvatarId(avIdB, 'friendOnline', [avIdA, 1])
 
+    def trueFriendsPlaying(self, avId):
+        """The toons that are playing now and are True Friends of this toon, from both sides (each has the other as a True Friend)."""
+        return [friendId for friendId in self.trueFriends.get(avId, ())
+                if friendId in self.district and avId in self.trueFriends.get(friendId, ())]
+
     # ---- ending a friendship: the other toon's phone is told, and asks its own district to forget the friend
     def relayRemoveFriend(self, toAvId):
         fromAvId = self.air.getAvatarIdFromSender()
+        self.trueFriends.get(fromAvId, set()).discard(toAvId)
+        self.trueFriends.get(toAvId, set()).discard(fromAvId)
         if fromAvId in self.online:
             self.online[fromAvId].discard(toAvId)
         if toAvId in self.online:
