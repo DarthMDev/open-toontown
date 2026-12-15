@@ -798,10 +798,14 @@ class DistributedPartyManagerUD(DistributedObjectGlobalUD):
         # check is now done every 5 minutes as part of check parties starting
         # taskMgr.doMethodLater(self.partiesSanityCheckFrequency * 60, self._sanityCheckParties, "DistributedPartyManagerUD_sanityCheckParties")
 
+    StartedPartyGraceMinutes = 3
+
     def forceFinishedForStarted(self):
         """check the database for started but never finished parties."""
         curServerDateTime = self.air.toontownTimeManager.getCurServerDateTime()
-        thresholdTime = curServerDateTime + timedelta(hours = -(PartyGlobals.DefaultPartyDuration ))
+        # A party that is still running closes itself at its end time. One that is past its end by a few minutes and still marked Started
+        # lost its district (a restart or a crash), so nobody is left to finish it: the host could not plan another party or go to it.
+        thresholdTime = curServerDateTime + timedelta(minutes = -self.StartedPartyGraceMinutes)
         result = self.partyDb.forceFinishForStarted(thresholdTime.strftime("%Y-%m-%d %H:%M:%S"))
         for info in result:
             partyId = info['partyId']
