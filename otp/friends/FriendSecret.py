@@ -13,6 +13,10 @@ BothSecrets = 2
 
 def showFriendSecret(secretType = AvatarSecret):
     global globalFriendSecret
+    if base.config.GetBool('want-true-friend-codes', 0):
+        # Here there are no paid accounts, parent accounts or parent passwords: a code makes True Friends in this game only.
+        openFriendSecret(AvatarSecret)
+        return
     if not base.cr.isPaid():
         chatMgr = base.localAvatar.chatMgr
         chatMgr.fsm.request('trueFriendTeaserPanel')

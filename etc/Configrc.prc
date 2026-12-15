@@ -118,6 +118,8 @@ garden-instant-growth 0
 want-auto-starter-garden 0
 want-toon-color-houses 1
 want-starter-trunk 0
+# True Friend codes: a toon gets a code from the friends list and tells it to a friend, who types it in (any district, even offline)
+want-true-friend-codes 1
 want-estate-alt-pets 1
 catalog-test-delivery 0
 catalog-instant-delivery 0

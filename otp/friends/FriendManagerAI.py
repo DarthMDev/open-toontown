@@ -1,5 +1,10 @@
+import time
+import traceback
+
 from direct.directnotify import DirectNotifyGlobal
 from direct.distributed.DistributedObjectAI import DistributedObjectAI
+from direct.task import Task
+from otp.friends.TrueFriendCodes import TrueFriendCodes, pretty
 from otp.otpbase import OTPGlobals
 
 # what the inviter's window is told when the invitation is first looked at (FriendInviter.__friendConsidering)
@@ -15,6 +20,18 @@ RESPONSE_YES = 1
 RESPONSE_RETRACTED = 2          # the invitee closed the window without answering
 RESPONSE_TOO_MANY = 3           # the invitee's friends list is full
 RESPONSE_INVITER_FULL = 4
+# what a toon that types in a True Friend Code is told (FriendSecret.__enteredSecret)
+SECRET_UNKNOWN = 0              # nobody's code, or it ran out, or the toon has guessed too often
+SECRET_OK = 1
+SECRET_FULL = 2                 # one of the two friends lists is full
+SECRET_OWN = 3                  # it was the toon's own code
+# True Friends are saved in the friends list with this friend code (the others have 0)
+TRUE_FRIEND = 1
+# The districts tell each other about a code being typed in through the net messenger (a code number each, and a name)
+NET_ADD = (77, 'tta-true-friend-add')            # [token, ownerId, redeemerId]: the owner's district makes them True Friends
+NET_RESULT = (78, 'tta-true-friend-result')      # [token, result, ownerId]: and answers the district the code was typed in
+SECRET_DELAY = 1.0              # seconds a typed code waits before it is looked at: slows down guessing (the original game did the same)
+NET_WAIT = 3.0                  # seconds to wait for the owner's district to answer before treating the owner as offline
 
 
 class FriendManagerAI(DistributedObjectAI):
@@ -26,9 +43,16 @@ class FriendManagerAI(DistributedObjectAI):
         DistributedObjectAI.__init__(self, air)
         self.nextContext = 1
         self.invites = {}               # context -> {'inviter': avId, 'invitee': avId}
+        self.codes = None
+        self.waiting = {}               # token -> the code that was typed in here and is waiting for the owner's district
+        self.nextToken = 1
+        self.__startCodes()
 
     def delete(self):
         self.invites = {}
+        for token in list(self.waiting):
+            taskMgr.remove(self.__waitTask(token))
+        self.waiting = {}
         DistributedObjectAI.delete(self)
 
     # ---- helpers
@@ -160,9 +184,184 @@ class FriendManagerAI(DistributedObjectAI):
         if invite is not None and invite['invitee'] == sender:
             self.__forget(context)
 
-    # ---- secret friends are not offered
+    # ---- True Friend codes
+    # A toon asks for a code and tells it to a friend, who types it in (in any district, even when the first toon is not
+    # playing). The two become True Friends: friends with the friend code set (an existing friendship gets it set).
+    def __startCodes(self):
+        config = simbase.config
+        if not config.GetBool('want-true-friend-codes', True):
+            return
+        self.codes = TrueFriendCodes(config.GetString('true-friend-codes-file', '/ot/data/true_friend_codes.json'))
+        messenger = getattr(self.air, 'netMessenger', None)
+        if messenger is None:
+            self.notify.warning('no net messenger: True Friend codes only work between toons in this district')
+            return
+        for number, name in (NET_ADD, NET_RESULT):
+            try:
+                messenger.register(number, name)
+            except Exception:
+                pass                    # the district's other managers (or a restart of this one) registered it already
+        messenger.accept(NET_ADD[1], self, self.__netAdd)
+        messenger.accept(NET_RESULT[1], self, self.__netResult)
+
+    def __waitTask(self, token):
+        return 'trueFriendWait-%s' % (token,)
+
     def requestSecret(self):
-        self.sendUpdateToAvatarId(self.air.getAvatarIdFromSender(), 'requestSecretResponse', [0, ''])
+        avId = self.air.getAvatarIdFromSender()
+        code = None
+        if self.codes is not None and self.__toon(avId) is not None:
+            try:
+                code = self.codes.issue(avId)
+            except Exception:
+                self.notify.warning('could not make a True Friend code for %s: %s' % (avId, traceback.format_exc()))
+        if code is None:
+            self.sendUpdateToAvatarId(avId, 'requestSecretResponse', [0, ''])
+        else:
+            self.notify.info('True Friend code made for %s' % avId)
+            self.sendUpdateToAvatarId(avId, 'requestSecretResponse', [1, pretty(code)])
 
     def submitSecret(self, secret):
-        self.sendUpdateToAvatarId(self.air.getAvatarIdFromSender(), 'submitSecretResponse', [0, 0])
+        avId = self.air.getAvatarIdFromSender()
+        if self.codes is None or self.__toon(avId) is None:
+            self.__answer(avId, SECRET_UNKNOWN, 0)
+            return
+        # Sit on it for a moment first: a toon cannot try a lot of codes quickly.
+        taskMgr.remove('trueFriendTry-%s' % avId)
+        taskMgr.doMethodLater(SECRET_DELAY, self.__tryCode, 'trueFriendTry-%s' % avId, extraArgs=[avId, secret])
+
+    def __answer(self, avId, result, otherId):
+        self.sendUpdateToAvatarId(avId, 'submitSecretResponse', [result, otherId])
+
+    def __tryCode(self, avId, secret):
+        redeemer = self.__toon(avId)
+        if redeemer is None:
+            return
+        try:
+            known, ownerId = self.codes.lookup(secret, avId)
+        except Exception:
+            self.notify.warning('could not look up a True Friend code for %s: %s' % (avId, traceback.format_exc()))
+            known = False
+        if not known:
+            self.__answer(avId, SECRET_UNKNOWN, 0)
+            return
+        if ownerId == avId:
+            self.codes.use(secret)
+            self.__answer(avId, SECRET_OWN, 0)
+            return
+        if not self.__isFriend(redeemer, ownerId) and len(redeemer.getFriendsList()) >= OTPGlobals.MaxFriends:
+            self.__answer(avId, SECRET_FULL, ownerId)       # the code is not used up: the toon can try again after making room
+            return
+        self.codes.use(secret)
+        owner = self.__toon(ownerId)
+        if owner is not None:
+            # both are in this district
+            if not self.__isFriend(owner, avId) and len(owner.getFriendsList()) >= OTPGlobals.MaxFriends:
+                self.__answer(avId, SECRET_FULL, ownerId)
+                return
+            self.__makeTrueFriend(owner, avId)
+            self.__makeTrueFriend(redeemer, ownerId)
+            self.__finish(avId, ownerId)
+            return
+        # The owner may be in another district: ask them all. If nobody answers, the owner is not playing.
+        token = '%s-%s' % (self.air.ourChannel, self.nextToken)
+        self.nextToken += 1
+        self.waiting[token] = (avId, ownerId)
+        taskMgr.doMethodLater(NET_WAIT, self.__netTimeout, self.__waitTask(token), extraArgs=[token])
+        try:
+            self.air.netMessenger.send(NET_ADD[1], [token, ownerId, avId])
+        except Exception:
+            self.notify.warning('could not ask the other districts about a True Friend code: %s' % traceback.format_exc())
+            self.__netTimeout(token)
+
+    def __makeTrueFriend(self, toon, otherId):
+        """Put the other toon in this toon's friends list as a True Friend and tell the toon's client."""
+        toon.extendFriendsList(otherId, TRUE_FRIEND)
+        toon.d_setFriendsList(toon.getFriendsList())
+        if hasattr(toon, 'sendFriendDetails'):
+            toon.sendFriendDetails([otherId])
+
+    def __finish(self, avId, ownerId):
+        """The two are True Friends now (both lists saved): tell the presence service, the owner and the toon that typed the code."""
+        try:
+            self.air.toonPresence.sendUpdate('friendshipMade', [avId, ownerId])
+        except Exception:
+            self.notify.warning('could not tell the presence service about the True Friends')
+        owner = self.__toon(ownerId)
+        if owner is not None:
+            owner.d_friendsNotify(avId, 2)
+        self.notify.info('True Friends: %s and %s' % (avId, ownerId))
+        self.__answer(avId, SECRET_OK, ownerId)
+
+    # ---- the owner is in another district
+    def __netAdd(self, token, ownerId, redeemerId):
+        owner = self.__toon(ownerId)
+        if owner is None or not hasattr(owner, 'getFriendsList'):
+            return                                           # not here (another district, or not playing)
+        if not self.__isFriend(owner, redeemerId) and len(owner.getFriendsList()) >= OTPGlobals.MaxFriends:
+            self.air.netMessenger.send(NET_RESULT[1], [token, SECRET_FULL, ownerId])
+            return
+        self.__makeTrueFriend(owner, redeemerId)
+        owner.d_friendsNotify(redeemerId, 2)
+        self.air.netMessenger.send(NET_RESULT[1], [token, SECRET_OK, ownerId])
+
+    def __netResult(self, token, result, ownerId):
+        waiting = self.waiting.pop(token, None)
+        if waiting is None:
+            return                                           # typed in another district
+        taskMgr.remove(self.__waitTask(token))
+        avId = waiting[0]
+        redeemer = self.__toon(avId)
+        if redeemer is None:
+            return
+        if result == SECRET_OK:
+            self.__makeTrueFriend(redeemer, ownerId)
+            self.__finish(avId, ownerId)
+        else:
+            self.__answer(avId, result, ownerId)
+
+    def __netTimeout(self, token, task=None):
+        waiting = self.waiting.pop(token, None)
+        if waiting is None:
+            return Task.done
+        avId, ownerId = waiting
+        self.__addToOfflineOwner(avId, ownerId, 1)
+        return Task.done
+
+    def __addToOfflineOwner(self, avId, ownerId, attempt):
+        """Nobody has the owner loaded: change the owner's saved friends list directly. It is saved only if nothing changed it
+        in the meantime (the owner arriving, say); otherwise try again with what is saved now."""
+        dclass = self.air.dclassesByName['DistributedToonAI']
+
+        def got(dc, fields):
+            try:
+                if dc is None or not fields or 'setFriendsList' not in fields:
+                    self.__answer(avId, SECRET_UNKNOWN, 0)
+                    return
+                current = [(entry[0], entry[1]) for entry in fields['setFriendsList'][0]]
+                new = [entry for entry in current if entry[0] != avId]
+                present = len(new) != len(current)
+                if not present and len(current) >= OTPGlobals.MaxFriends:
+                    self.__answer(avId, SECRET_FULL, ownerId)
+                    return
+                new = [(entry[0], TRUE_FRIEND if entry[0] == avId else entry[1]) for entry in current] if present else current + [(avId, TRUE_FRIEND)]
+
+                def saved(result):
+                    try:
+                        if result is None:
+                            redeemer = self.__toon(avId)
+                            if redeemer is not None:
+                                self.__makeTrueFriend(redeemer, ownerId)
+                                self.__finish(avId, ownerId)
+                        elif attempt < 3:
+                            self.__addToOfflineOwner(avId, ownerId, attempt + 1)
+                        else:
+                            self.__answer(avId, SECRET_UNKNOWN, 0)
+                    except Exception:
+                        self.notify.warning('True Friend code: %s' % traceback.format_exc())
+                self.air.dbInterface.updateObject(self.air.dbId, ownerId, dclass, {'setFriendsList': (new,)},
+                                                  {'setFriendsList': (current,)}, saved)
+            except Exception:
+                self.notify.warning('True Friend code (offline owner): %s' % traceback.format_exc())
+                self.__answer(avId, SECRET_UNKNOWN, 0)
+        self.air.dbInterface.queryObject(self.air.dbId, ownerId, got, dclass=dclass, fieldNames=('setFriendsList',))
