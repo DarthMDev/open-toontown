@@ -12,6 +12,7 @@ from direct.task import Task
 import random
 import pickle
 import time
+import traceback
 from . import HouseGlobals
 from toontown.safezone import DistributedButterflyAI
 from toontown.safezone import ButterflyGlobals
@@ -75,6 +76,7 @@ class DistributedEstateAI(DistributedObjectAI.DistributedObjectAI):
         self.estateButterflies = None
         self.fishingSpots = None
         self.fishingPonds = None
+        self.estateFisherman = None
         self.goons = None
         self.estateTreasurePlanner = None
         self.estateFlyingTreasurePlanner = None
@@ -183,6 +185,10 @@ class DistributedEstateAI(DistributedObjectAI.DistributedObjectAI):
                     bfly.requestDelete()
                 self.estateButterflies = None
                 ButterflyGlobals.clearIndexes(self.avId)
+
+            if self.estateFisherman:
+                self.estateFisherman.requestDelete()
+                self.estateFisherman = None
 
             if self.fishingSpots:
                 for spot in self.fishingSpots:
@@ -315,6 +321,15 @@ class DistributedEstateAI(DistributedObjectAI.DistributedObjectAI):
                 self.fishingSpots += self.air.findFishingSpots(dnaGroup, distPond)
         else:
             self.notify.warning("loadDNAFileAI failed for 'estate_1.dna'")
+
+        # A fisherman at the pond to sell fish to, as each playground pond has (the estate had none).
+        if self.fishingPonds:
+            try:
+                from toontown.toon import NPCToons
+                npcId = HouseGlobals.estateFishermanNpcId
+                self.estateFisherman = NPCToons.createNPC(self.air, npcId, NPCToons.NPCToonDict[npcId], self.zoneId, posIndex=0)
+            except Exception:
+                self.notify.warning('could not make the estate fisherman: %s' % traceback.format_exc())
 
         if simbase.wantPets:
             try:

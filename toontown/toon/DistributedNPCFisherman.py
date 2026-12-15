@@ -5,6 +5,7 @@ from direct.gui.DirectGui import *
 from panda3d.core import *
 from . import NPCToons
 from toontown.toonbase import TTLocalizer
+from toontown.toonbase import ToontownGlobals
 from toontown.fishing import FishSellGUI
 from direct.task.Task import Task
 
@@ -51,6 +52,11 @@ class DistributedNPCFisherman(DistributedNPCToonBase):
         if not npcOrigin.isEmpty():
             self.reparentTo(npcOrigin)
             self.clearMat()
+        elif getattr(self.cr.playGame.hood, 'id', None) == ToontownGlobals.MyEstate:
+            # an estate has no npc_fisherman_origin node: the fisherman stands at the pond, at the spot the server and this game agree on
+            from toontown.estate import HouseGlobals
+            self.reparentTo(render)
+            self.setPosHpr(*HouseGlobals.estateFishermanPosHpr)
         else:
             self.notify.warning('announceGenerate: Could not find npc_fisherman_origin_' + str(self.posIndex))
         return

@@ -8,6 +8,10 @@ CLEANUP_DELAY_AFTER_BOOT = 2
 WANT_TELEPORT_TIMEOUT = 0
 TELEPORT_TIMEOUT = 15
 defaultEntryPoint = (23.875, -13.052, 10.092, 7.52, 0, 0)
+# The fisherman of an estate's pond (the playgrounds' ponds each have one): the toontown Central pond's fisherman, on the east shore across
+# from the fishing spots (x 41 to 49), facing west towards the water. Position and heading in the estate's own coordinates.
+estateFishermanNpcId = 2012
+estateFishermanPosHpr = (57.0, -129.0, 0.0, 90.0, 0.0, 0.0)
 houseModels = ['phase_5.5/models/estate/houseA.bam',
  'phase_5.5/models/estate/tt_m_ara_est_house_tiki.bam',
  'phase_5.5/models/estate/tt_m_ara_est_house_tepee.bam',
