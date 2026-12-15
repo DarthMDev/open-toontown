@@ -609,12 +609,16 @@ class TalkAssistant(DirectObject.DirectObject):
         message = unicodedata.normalize('NFKD', str(message).translate(TalkAssistant._PLAIN))
         return ''.join(c for c in message if ord(c) < 127)
 
-    def whitelistText(self, message):
+    def isTrueFriend(self, avatarId):
+        return bool(avatarId and base.cr.getFriendFlags(avatarId) & OTPGlobals.FriendChat)
+
+    def whitelistText(self, message, receiverAvId=0):
         """Typed chat is limited to the original game's word list. A word that is not on it is replaced, before the message leaves this
-        client, with one of the sounds this toon makes (the same garble every other player would see), so the word itself is never sent."""
+        client, with one of the sounds this toon makes (the same garble every other player would see), so the word itself is never sent.
+        A whisper to a True Friend is not limited to the list (the bad words are still masked, by the server and by every client)."""
         wl = getattr(base, 'whiteList', None)
         la = getattr(base, 'localAvatar', None)
-        if not message or wl is None or la is None or self.isMagicWord(message):
+        if not message or wl is None or la is None or self.isMagicWord(message) or self.isTrueFriend(receiverAvId):
             return message
         words = message.split(' ')
         return ' '.join(w if (w == '' or wl.isWord(w)) else la.chatGarbler.garbleSingle(la, w) for w in words)
@@ -647,7 +651,7 @@ class TalkAssistant(DirectObject.DirectObject):
     def sendWhisperTalk(self, message, receiverAvId):
         if self.checkWhisperTypedChatAvatar(receiverAvId):
             # every typed whisper goes through the server, which filters it again (see ToonPresenceUD.relayWhisper)
-            message = self.whitelistText(self.plainText(message))[:MAX_LENGTH]
+            message = self.whitelistText(self.plainText(message), receiverAvId)[:MAX_LENGTH]
             if not message.strip():
                 return
             base.cr.toonPresence.up_whisper(receiverAvId, 0, 0, message)

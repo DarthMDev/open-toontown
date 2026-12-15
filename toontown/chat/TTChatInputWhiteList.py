@@ -188,14 +188,19 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
             words = text.split(' ')
             newwords = []
             self.okayToSubmit = True
-            flag = 0            # off-list words are red for everyone: true friends get no exception
+            # off-list words are red, except in a whisper to a True Friend (or the whisper to every True Friend nearby, Alt held)
+            flag = 0
+            if self.receiverId and not self.toPlayer:
+                flag = 1 if base.talkAssistant.isTrueFriend(self.receiverId) else 0
+            elif self.trueFriendChat and not self.receiverId:
+                flag = 1
 
             badIndexes = BadWords.badWordIndexes(words)
             for index, word in enumerate(words):
                 if index in badIndexes:
                     # shown red, and sent anyway: the server and every client garble it for everyone, true friends included
                     newwords.append('WLEnter' + word + '')
-                elif word == '' or self.whiteList.isWord(word):
+                elif word == '' or flag or self.whiteList.isWord(word):
                     newwords.append(word)
                 else:
                     if self.checkBeforeSend:
@@ -211,7 +216,7 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
                 lastword = words[-1]
                 if len(words) - 1 in badIndexes:
                     newwords[-1] = 'WLEnter' + lastword + ''
-                elif lastword == '' or self.whiteList.isPrefix(lastword):
+                elif lastword == '' or flag or self.whiteList.isPrefix(lastword):
                     newwords[-1] = lastword
                 elif flag:
                     newwords[-1] = '\x01WLDisplay\x01' + lastword + '\x02'
