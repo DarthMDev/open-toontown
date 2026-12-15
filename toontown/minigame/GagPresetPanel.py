@@ -154,7 +154,7 @@ class GagPresetControls:
         self.refresh(message)
 
     def snapshot(self, name):
-        return {'name': name, 'counts': list(self.toon.inventory.makeNetString())}
+        return {'name': name, 'counts': GagPresets.presetCounts(self.toon.inventory.makeNetString())}
 
     def saveCurrent(self):
         record = self.slots[self.selected]
@@ -253,8 +253,10 @@ class GagPresetControls:
         if quote.status != GagPresets.OK:
             self.refresh(self.resultText(quote.status))
             return
+        inventory = self.toon.inventory
+        bagCount = inventory.countPropsInList(inventory.makeFromNetString(quote.inventory))
         message = Text.GagPresetsApplyConfirm % (
-            record['name'], sum(quote.removals), sum(quote.additions), quote.cost, sum(quote.inventory))
+            record['name'], sum(quote.removals), sum(quote.additions), quote.cost, bagCount)
         self.confirm(message, lambda: self.submitCheckout(target, quote))
 
     def submitCheckout(self, target, quote):

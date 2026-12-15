@@ -10,7 +10,8 @@ OK, INVALID, CHANGED, UNAVAILABLE, ITEM_LIMIT, BAG_FULL, NO_BEANS, SATISFIED, CL
 RESTOCK, EQUIP = range(2)
 SLOT_COUNT = 5
 NAME_LIMIT = 20
-COUNTS = len(Battle.Tracks) * len(Battle.Levels[0])
+_LEVELS_BY_SLOT = tuple(level for levels in Battle.Levels for level in range(len(levels)))
+COUNTS = len(_LEVELS_BY_SLOT)
 SETTINGS_KEY = 'gag-presets-v1'
 
 
@@ -25,6 +26,12 @@ class Quote(NamedTuple):
         return (self.additions, self.removals, self.cost) == (additions, removals, cost)
 
 
+def presetCounts(counts):
+    """Keep the existing record dimensions; only shop gags are preset targets."""
+    return [count if level <= Battle.LAST_REGULAR_GAG_LEVEL else 0
+            for count, level in zip(counts, _LEVELS_BY_SLOT)]
+
+
 def loadSlots(settings, toonId):
     saved = settings.getSetting(SETTINGS_KEY)
     records = saved.get(str(toonId)) if isinstance(saved, dict) else None
@@ -34,9 +41,11 @@ def loadSlots(settings, toonId):
             if not isinstance(record, dict):
                 continue
             name, counts = record.get('name'), record.get('counts')
-            if (isinstance(name, str) and name.strip() and len(name) <= NAME_LIMIT
-                    and name.isprintable() and isinstance(counts, list) and len(counts) == COUNTS
-                    and all(type(count) is int and 0 <= count <= 255 for count in counts)):
+            if not (isinstance(name, str) and name.strip() and len(name) <= NAME_LIMIT
+                    and name.isprintable() and isinstance(counts, list) and len(counts) == COUNTS):
+                continue
+            counts = presetCounts(counts)
+            if all(type(count) is int and 0 <= count <= 255 for count in counts):
                 slots[index] = {'name': name.strip(), 'counts': counts}
     return slots
 
@@ -44,7 +53,8 @@ def loadSlots(settings, toonId):
 def saveSlots(settings, toonId, slots):
     previous = settings.getSetting(SETTINGS_KEY)
     updated = dict(previous) if isinstance(previous, dict) else {}
-    updated[str(toonId)] = slots
+    updated[str(toonId)] = [dict(slot, counts=presetCounts(slot['counts'])) if slot else None
+                           for slot in slots]
     settings.updateSetting(SETTINGS_KEY, updated)
     try:
         if settings.writeSettings():
@@ -70,11 +80,11 @@ def quote(toon, target, mode):
     index = 0
     for track, levels in enumerate(Battle.Levels):
         for level in range(len(levels)):
-            delta = target[index] - current[index]
+            delta = target[index] - current[index] if level <= Battle.LAST_REGULAR_GAG_LEVEL else 0
             added = max(0, delta)
             removed = max(0, -delta) if mode == EQUIP else 0
             if added or removed:
-                if (level > Battle.LAST_REGULAR_GAG_LEVEL or not toon.hasTrackAccess(track)
+                if (not toon.hasTrackAccess(track)
                         or toon.experience.getExpLevel(track) < level
                         or (not fullAccess and (Battle.gagIsPaidOnly(track, level)
                                                 or Battle.gagIsVelvetRoped(track, level)))):
@@ -87,6 +97,7 @@ def quote(toon, target, mode):
 
     cost = sum(additions)
     removedCount = sum(removals)
+    result = bytes(held + added - removed for held, added, removed in zip(current, additions, removals))
     status = OK
     if unavailable:
         status = UNAVAILABLE
@@ -94,9 +105,8 @@ def quote(toon, target, mode):
         status = ITEM_LIMIT
     elif not cost and not removedCount:
         status = SATISFIED
-    elif inventory.totalProps + cost - removedCount > toon.getMaxCarry():
+    elif inventory.countPropsInList(inventory.makeFromNetString(result)) > toon.getMaxCarry():
         status = BAG_FULL
     elif cost > toon.getMoney():
         status = NO_BEANS
-    result = bytes(held + added - removed for held, added, removed in zip(current, additions, removals))
     return Quote(status, bytes(additions), bytes(removals), cost, result)
