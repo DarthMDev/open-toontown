@@ -309,7 +309,7 @@ class DistributedEstateAI(DistributedObjectAI.DistributedObjectAI):
         self.fishingSpots = []
         self.fishingPonds = []
         if (isinstance(dnaData, DNAData)):
-            fishingPonds, fishingPondGroups = self.air.findFishingPonds(dnaData, self.zoneId, MyEstate)
+            fishingPonds, fishingPondGroups = self.air.findFishingPonds(dnaData, self.zoneId, MyEstate, overrideDNAZone=True)
             self.fishingPonds += fishingPonds
             for dnaGroup, distPond in zip(fishingPondGroups, fishingPonds):
                 self.fishingSpots += self.air.findFishingSpots(dnaGroup, distPond)

@@ -448,7 +448,9 @@ class ToontownAIRepository(ToontownInternalRepository):
     def loadDNAFile(self, dnaStore, dnaFile, cs=CSDefault):
         return loadDNAFile(dnaStore, dnaFile, cs)
 
-    def findFishingPonds(self, dnaData, zoneId, area):
+    def findFishingPonds(self, dnaData, zoneId, area, overrideDNAZone=False):
+        """overrideDNAZone: keep the zone that was given instead of the one a visgroup in the DNA names. An estate lives in a zone of its own,
+        not in the zone its DNA names ("30000:estate"), so its ponds and fishing spots must be generated in the estate's zone."""
         fishingPonds, fishingPondGroups = [], []
 
         if "fishing_pond" in dnaData.getName():
@@ -459,13 +461,13 @@ class ToontownAIRepository(ToontownInternalRepository):
             pond.createTargets()
             fishingPonds.append(pond)
         else:
-            if isinstance(dnaData, DNAVisGroup):
+            if isinstance(dnaData, DNAVisGroup) and not overrideDNAZone:
                 name = dnaData.getName()
                 visId = int(name.split(":", 1)[0]) % 1000
                 zoneId = ZoneUtil.getHoodId(zoneId) + visId
 
             for i in range(dnaData.getNumChildren()):
-                foundFishingPonds, foundFishingPondGroups = self.findFishingPonds(dnaData.at(i), zoneId, area)
+                foundFishingPonds, foundFishingPondGroups = self.findFishingPonds(dnaData.at(i), zoneId, area, overrideDNAZone)
                 fishingPonds.extend(foundFishingPonds)
                 fishingPondGroups.extend(foundFishingPondGroups)
 
