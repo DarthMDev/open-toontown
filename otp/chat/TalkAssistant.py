@@ -621,7 +621,16 @@ class TalkAssistant(DirectObject.DirectObject):
         if not message or wl is None or la is None or self.isMagicWord(message) or self.isTrueFriend(receiverAvId):
             return message
         words = message.split(' ')
-        return ' '.join(w if (w == '' or wl.isWord(w)) else la.chatGarbler.garbleSingle(la, w) for w in words)
+        out = []
+        for index, w in enumerate(words):
+            if w == '' or wl.isWord(w):
+                out.append(w)
+            else:
+                garbled = la.chatGarbler.garbleSingle(la, w)
+                if index == 0 and w.startswith('.'):
+                    garbled = '.' + garbled
+                out.append(garbled)
+        return ' '.join(out)
 
     def isMagicWord(self, message):
         return bool(base.cr.magicWordManager and base.cr.wantMagicWords and message and message[0] == base.cr.magicWordManager.chatPrefix)
@@ -632,8 +641,8 @@ class TalkAssistant(DirectObject.DirectObject):
 
     def sendOpenTalk(self, message):
         error = None
-        typed = self.plainText(message)
-        message = self.whitelistText(typed)
+        typed = self.plainText(message)[:MAX_LENGTH]
+        message = self.whitelistText(typed)[:MAX_LENGTH]
         if base.cr.magicWordManager and base.cr.wantMagicWords and len(message) > 0 and message[0] == base.cr.magicWordManager.chatPrefix:
             messenger.send('magicWord', [message])
             self.receiveDeveloperMessage(message)
@@ -642,7 +651,8 @@ class TalkAssistant(DirectObject.DirectObject):
             if self.isThought(message):
                 chatFlags = CFThought
             # typed chat goes to the server, which filters it and passes it to the toons nearby (the clients may not broadcast it themselves)
-            if message != typed and self.hasTrueFriends():
+            hasTF = message != typed and self.hasTrueFriends()
+            if hasTF:
                 # everyone nearby gets the restricted words; the server gives this toon's True Friends what was typed
                 base.cr.chatAgent.sendChatToTrueFriends(message, typed)
             else:
@@ -650,7 +660,8 @@ class TalkAssistant(DirectObject.DirectObject):
             # show our own message now, and swallow the copy the server sends back to us
             av = base.localAvatar
             # caught words are sent anyway (the server masks them) and garbled here too, as in the original game
-            shown = av.scrubTalk(BadWords.maskText(message), [])[0]
+            localSource = BadWords.maskText(typed) if hasTF else BadWords.maskText(message)
+            shown = av.scrubTalk(localSource, [])[0]
             av.displayTalk(shown)
             self.receiveOpenTalk(av.doId, av.getName(), 0, None, shown)
             av._talkSentLocal = getattr(av, '_talkSentLocal', 0) + 1

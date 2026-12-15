@@ -458,9 +458,11 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
                 messenger.send('friendsListChanged')
             return
         if online:
+            wasOnline = friendId in cr.friendsOnline
             handle = cr.friendsMap.get(friendId) or cr.identifyFriend(friendId)       # (the details may still be on their way)
             cr.friendsOnline[friendId] = handle
-            messenger.send('friendOnline', [friendId, 0, 0])
+            if not wasOnline:
+                messenger.send('friendOnline', [friendId, 0, 0])
         elif friendId in cr.friendsOnline:
             del cr.friendsOnline[friendId]
             messenger.send('friendOffline', [friendId])
@@ -545,10 +547,14 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             if base.localAvatar.sleepFlag == 1:
                 self.sendUpdate('setSleepAutoReply', [base.localAvatar.doId], fromAV)
         # a True Friend's message as they typed it (the server sent it only to their True Friends; this message is the restricted one)
-        typed = base.cr.chatAgent.takeTrueFriendTalk(fromAV)
-        if typed is not None and base.cr.getFriendFlags(fromAV) & ToontownGlobals.FriendChat:
-            chat = typed
-        newText, scrubbed = self.scrubTalk(chat, mods)
+        isTrueFriend = bool(base.cr.getFriendFlags(fromAV) & ToontownGlobals.FriendChat)
+        typed = base.cr.chatAgent.takeTrueFriendTalk(fromAV, chat) if (flags and isTrueFriend) else None
+        if typed is not None:
+            newText, scrubbed = self.scrubTalk(typed, mods)
+        else:
+            newText, scrubbed = self.scrubTalk(chat, mods)
+            if flags and isTrueFriend and hasattr(base.cr.chatAgent, 'rememberPendingTrueFriendTalk'):
+                base.cr.chatAgent.rememberPendingTrueFriendTalk(fromAV, chat, newText)
         self.displayTalk(newText, public=(fromAV == self.doId))
         base.talkAssistant.receiveOpenTalk(fromAV, avatarName, fromAC, None, newText)
         return
@@ -2720,6 +2726,10 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             elif base.cr.getFriendFlags(self.doId) & ToontownGlobals.FriendChat:
                 # True Friends may say words that are not on the list (to each other: anyone else's copy was limited to the list before it was sent)
                 newwords.append(word)
+            elif self.isLocal() and hasattr(base, 'talkAssistant') and base.talkAssistant.hasTrueFriends():
+                # Speaker with True Friends sees their own off-list words italicized, matching the original game
+                newwords.append('\x01WLDisplay\x01' + word + '\x02')
+                scrubbed = 1
             else:
                 # the original game's server marked these words and every client garbled them; this one has no such server, so do it here
                 newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')

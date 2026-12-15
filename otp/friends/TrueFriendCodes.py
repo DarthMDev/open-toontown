@@ -16,6 +16,7 @@ MAX_ACTIVE = 3                  # codes one toon can have waiting at the same ti
 MAX_PER_DAY = 6                 # codes one toon can ask for in 24 hours
 GUESS_WINDOW = 600              # seconds
 MAX_GUESSES = 5                 # wrong codes one toon can try in that time before it is told "unknown" without looking
+CLAIM_LEASE = 15.0              # seconds a pending redemption holds a code before another attempt can claim it
 
 
 def normalize(text):
@@ -60,6 +61,9 @@ class TrueFriendCodes:
 
     def __transaction(self, work):
         """Run work(data) with the file locked against the other districts, then write the file back."""
+        parent = os.path.dirname(self.path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         lockFile = open(self.path + '.lock', 'a')
         try:
             if fcntl:
@@ -80,6 +84,9 @@ class TrueFriendCodes:
     def __forgetOld(data, now):
         for code in [c for c, entry in data['codes'].items() if now - entry['made'] >= LIFETIME]:
             del data['codes'][code]
+        for entry in data['codes'].values():
+            if entry.get('claimed') is not None and now - entry['claimed'] >= CLAIM_LEASE:
+                entry.pop('claimed', None)
         for key in list(data['issued']):
             data['issued'][key] = [t for t in data['issued'][key] if now - t < 86400]
             if not data['issued'][key]:
@@ -128,6 +135,44 @@ class TrueFriendCodes:
             if not tries:
                 del data['tries'][str(avId)]
             return (True, entry['owner'])
+        return self.__transaction(work)
+
+    def claim(self, text, avId, now=None):
+        """Atomically look up and reserve a code for redemption. Returns (True, ownerId) on success, or (False, 0) if
+        unknown, expired, already claimed, or rate-limited. Does not burn the code until commit() is called."""
+        now = time.time() if now is None else now
+        code = normalize(text)
+
+        def work(data):
+            self.__forgetOld(data, now)
+            tries = data['tries'].setdefault(str(avId), [])
+            if len(tries) >= MAX_GUESSES:
+                return (False, 0)
+            entry = data['codes'].get(code) if len(code) == CODE_LENGTH else None
+            if entry is None:
+                tries.append(now)
+                return (False, 0)
+            if not tries:
+                del data['tries'][str(avId)]
+            if entry.get('claimed') is not None:
+                return (False, 0)
+            entry['claimed'] = now
+            return (True, entry['owner'])
+        return self.__transaction(work)
+
+    def commit(self, text):
+        """Burn a claimed code once the friendship succeeds."""
+        return self.use(text)
+
+    def release(self, text):
+        """Release a claimed code without burning it when redemption fails before completion."""
+        code = normalize(text)
+
+        def work(data):
+            entry = data['codes'].get(code)
+            if entry is not None:
+                return entry.pop('claimed', None) is not None
+            return False
         return self.__transaction(work)
 
     def use(self, text):

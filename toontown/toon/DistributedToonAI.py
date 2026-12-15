@@ -679,19 +679,24 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def getShtickerBook(self):
         return ''
 
-    def sendFriendDetails(self, friendIds=None):
+    def sendFriendDetails(self, friendIds=None, callback=None):
         """Tell this toon's own client who its friends are (name, look, pet, and whether they are in this district now): the
         server has no 'get friends list' request, so the friends list window is filled from this."""
         if friendIds is None:
             friendIds = list(dict.fromkeys(pair[0] for pair in self.friendsList))
         if not friendIds:
             self.sendUpdate('setFriendDetails', [[]])
+            if callback is not None:
+                callback()
             return
         results = {}
         pending = set(friendIds)
 
         def finish():
-            self.sendUpdate('setFriendDetails', [[results[i] for i in friendIds if i in results]])
+            if not getattr(self, 'isDeleted', lambda: False)():
+                self.sendUpdate('setFriendDetails', [[results[i] for i in friendIds if i in results]])
+            if callback is not None:
+                callback()
 
         def done(friendId):
             pending.discard(friendId)

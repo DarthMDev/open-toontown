@@ -338,7 +338,14 @@ class DistributedPlayer(DistributedAvatar.DistributedAvatar, PlayerBase.PlayerBa
                 self.setSystemMessage(avId, OTPLocalizer.WhisperNoLongerFriend % avatar.getName())
             elif status == 2:
                 self.setSystemMessage(avId, OTPLocalizer.WhisperNowSpecialFriend % avatar.getName())
+        elif status == 2:
+            self.acceptOnce('friendsMapComplete', self.__delayedFriendsNotify, [avId, status])
         return
+
+    def __delayedFriendsNotify(self, avId, status):
+        avatar = base.cr.identifyFriend(avId)
+        if avatar != None and status == 2:
+            self.setSystemMessage(avId, OTPLocalizer.WhisperNowSpecialFriend % avatar.getName())
 
     def d_teleportQuery(self, requesterId, sendToId = None):
         teleportNotify.debug('sending teleportQuery%s' % ((requesterId, sendToId),))

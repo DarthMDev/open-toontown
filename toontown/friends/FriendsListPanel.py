@@ -41,8 +41,8 @@ def determineFriendName(friendTuple):
 
 
 def compareFriends(f1, f2):
-    name1 = determineFriendName(f1)
-    name2 = determineFriendName(f2)
+    name1 = determineFriendName(f1) or ''
+    name2 = determineFriendName(f2) or ''
     if name1 > name2:
         return 1
     elif name1 == name2:

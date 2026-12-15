@@ -50,9 +50,22 @@ class FriendManagerAI(DistributedObjectAI):
 
     def delete(self):
         self.invites = {}
-        for token in list(self.waiting):
+        taskMgr.removeTasksMatching('trueFriendTry-*')
+        for token, (_, _, secret) in list(self.waiting.items()):
             taskMgr.remove(self.__waitTask(token))
+            if self.codes is not None:
+                try:
+                    self.codes.release(secret)
+                except Exception:
+                    pass
         self.waiting = {}
+        messenger = getattr(self.air, 'netMessenger', None)
+        if messenger is not None:
+            for _, name in (NET_ADD, NET_RESULT):
+                try:
+                    messenger.ignore(name)
+                except Exception:
+                    pass
         DistributedObjectAI.delete(self)
 
     # ---- helpers
@@ -233,12 +246,20 @@ class FriendManagerAI(DistributedObjectAI):
     def __answer(self, avId, result, otherId):
         self.sendUpdateToAvatarId(avId, 'submitSecretResponse', [result, otherId])
 
+    def __creditFriendQuest(self, toon, otherToon=None):
+        questManager = getattr(self.air, 'questManager', None)
+        if questManager:
+            try:
+                questManager.toonMadeFriend(toon, otherToon)
+            except Exception:
+                self.notify.warning('toonMadeFriend failed for %s' % toon.getDoId())
+
     def __tryCode(self, avId, secret):
         redeemer = self.__toon(avId)
         if redeemer is None:
             return
         try:
-            known, ownerId = self.codes.lookup(secret, avId)
+            known, ownerId = self.codes.claim(secret, avId)
         except Exception:
             self.notify.warning('could not look up a True Friend code for %s: %s' % (avId, traceback.format_exc()))
             known = False
@@ -246,27 +267,23 @@ class FriendManagerAI(DistributedObjectAI):
             self.__answer(avId, SECRET_UNKNOWN, 0)
             return
         if ownerId == avId:
-            self.codes.use(secret)
+            self.codes.commit(secret)
             self.__answer(avId, SECRET_OWN, 0)
             return
         if not self.__isFriend(redeemer, ownerId) and len(redeemer.getFriendsList()) >= OTPGlobals.MaxFriends:
+            self.codes.release(secret)
             self.__answer(avId, SECRET_FULL, ownerId)       # the code is not used up: the toon can try again after making room
             return
-        self.codes.use(secret)
-        owner = self.__toon(ownerId)
-        if owner is not None:
-            # both are in this district
-            if not self.__isFriend(owner, avId) and len(owner.getFriendsList()) >= OTPGlobals.MaxFriends:
-                self.__answer(avId, SECRET_FULL, ownerId)
-                return
-            self.__makeTrueFriend(owner, avId)
-            self.__makeTrueFriend(redeemer, ownerId)
-            self.__finish(avId, ownerId)
+        if self.__toon(ownerId) is not None:
+            self.__completeSameDistrict(avId, ownerId, secret)
+            return
+        if getattr(self.air, 'netMessenger', None) is None:
+            self.__addToOfflineOwner(avId, ownerId, secret, 1)
             return
         # The owner may be in another district: ask them all. If nobody answers, the owner is not playing.
         token = '%s-%s' % (self.air.ourChannel, self.nextToken)
         self.nextToken += 1
-        self.waiting[token] = (avId, ownerId)
+        self.waiting[token] = (avId, ownerId, secret)
         taskMgr.doMethodLater(NET_WAIT, self.__netTimeout, self.__waitTask(token), extraArgs=[token])
         try:
             self.air.netMessenger.send(NET_ADD[1], [token, ownerId, avId])
@@ -274,24 +291,55 @@ class FriendManagerAI(DistributedObjectAI):
             self.notify.warning('could not ask the other districts about a True Friend code: %s' % traceback.format_exc())
             self.__netTimeout(token)
 
-    def __makeTrueFriend(self, toon, otherId):
+    def __completeSameDistrict(self, avId, ownerId, secret):
+        redeemer = self.__toon(avId)
+        owner = self.__toon(ownerId)
+        if redeemer is None or owner is None:
+            self.codes.release(secret)
+            return
+        if not self.__isFriend(owner, avId) and len(owner.getFriendsList()) >= OTPGlobals.MaxFriends:
+            self.codes.release(secret)
+            self.__answer(avId, SECRET_FULL, ownerId)
+            return
+        self.codes.commit(secret)
+        wasOwnerFriend = self.__isFriend(owner, avId)
+        wasRedeemerFriend = self.__isFriend(redeemer, ownerId)
+
+        def notifyOwner():
+            if not getattr(owner, 'isDeleted', lambda: False)():
+                owner.d_friendsNotify(avId, 2)
+
+        def finishRedeemer():
+            self.__finish(avId, ownerId, notifyOwner=False)
+
+        self.__makeTrueFriend(owner, avId, onDetailsSent=notifyOwner)
+        self.__makeTrueFriend(redeemer, ownerId, onDetailsSent=finishRedeemer)
+        if not wasOwnerFriend:
+            self.__creditFriendQuest(owner, redeemer)
+        if not wasRedeemerFriend:
+            self.__creditFriendQuest(redeemer, owner)
+
+    def __makeTrueFriend(self, toon, otherId, onDetailsSent=None):
         """Put the other toon in this toon's friends list as a True Friend and tell the toon's client."""
         toon.extendFriendsList(otherId, TRUE_FRIEND)
         toon.d_setFriendsList(toon.getFriendsList())
-        if hasattr(toon, 'sendFriendDetails'):
-            toon.sendFriendDetails([otherId])
         if hasattr(toon, 'notifyFriendsOnline'):
             toon.notifyFriendsOnline(1)             # the presence service keeps who the True Friends are (for their open chat)
+        if hasattr(toon, 'sendFriendDetails'):
+            toon.sendFriendDetails([otherId], callback=onDetailsSent)
+        elif onDetailsSent is not None:
+            onDetailsSent()
 
-    def __finish(self, avId, ownerId):
+    def __finish(self, avId, ownerId, notifyOwner=True):
         """The two are True Friends now (both lists saved): tell the presence service, the owner and the toon that typed the code."""
         try:
             self.air.toonPresence.sendUpdate('friendshipMade', [avId, ownerId])
         except Exception:
             self.notify.warning('could not tell the presence service about the True Friends')
-        owner = self.__toon(ownerId)
-        if owner is not None:
-            owner.d_friendsNotify(avId, 2)
+        if notifyOwner:
+            owner = self.__toon(ownerId)
+            if owner is not None:
+                owner.d_friendsNotify(avId, 2)
         self.notify.info('True Friends: %s and %s' % (avId, ownerId))
         self.__answer(avId, SECRET_OK, ownerId)
 
@@ -303,8 +351,15 @@ class FriendManagerAI(DistributedObjectAI):
         if not self.__isFriend(owner, redeemerId) and len(owner.getFriendsList()) >= OTPGlobals.MaxFriends:
             self.air.netMessenger.send(NET_RESULT[1], [token, SECRET_FULL, ownerId])
             return
-        self.__makeTrueFriend(owner, redeemerId)
-        owner.d_friendsNotify(redeemerId, 2)
+        wasFriend = self.__isFriend(owner, redeemerId)
+
+        def notifyOwner():
+            if not getattr(owner, 'isDeleted', lambda: False)():
+                owner.d_friendsNotify(redeemerId, 2)
+
+        self.__makeTrueFriend(owner, redeemerId, onDetailsSent=notifyOwner)
+        if not wasFriend:
+            self.__creditFriendQuest(owner, None)
         self.air.netMessenger.send(NET_RESULT[1], [token, SECRET_OK, ownerId])
 
     def __netResult(self, token, result, ownerId):
@@ -312,38 +367,84 @@ class FriendManagerAI(DistributedObjectAI):
         if waiting is None:
             return                                           # typed in another district
         taskMgr.remove(self.__waitTask(token))
-        avId = waiting[0]
+        avId, _, secret = waiting
         redeemer = self.__toon(avId)
-        if redeemer is None:
-            return
         if result == SECRET_OK:
-            self.__makeTrueFriend(redeemer, ownerId)
-            self.__finish(avId, ownerId)
+            self.codes.commit(secret)
+            if redeemer is not None:
+                wasFriend = self.__isFriend(redeemer, ownerId)
+                self.__makeTrueFriend(redeemer, ownerId,
+                                      onDetailsSent=lambda: self.__finish(avId, ownerId, notifyOwner=False))
+                if not wasFriend:
+                    self.__creditFriendQuest(redeemer, None)
+            else:
+                self.__addFriendInDb(avId, ownerId, 1)
         else:
-            self.__answer(avId, result, ownerId)
+            self.codes.release(secret)
+            if redeemer is not None:
+                self.__answer(avId, result, ownerId)
 
     def __netTimeout(self, token, task=None):
         waiting = self.waiting.pop(token, None)
         if waiting is None:
             return Task.done
-        avId, ownerId = waiting
-        self.__addToOfflineOwner(avId, ownerId, 1)
+        avId, ownerId, secret = waiting
+        if self.__toon(avId) is None:
+            self.codes.release(secret)
+            return Task.done
+        if self.__toon(ownerId) is not None:
+            self.__completeSameDistrict(avId, ownerId, secret)
+            return Task.done
+        self.__addToOfflineOwner(avId, ownerId, secret, 1)
         return Task.done
 
-    def __addToOfflineOwner(self, avId, ownerId, attempt):
-        """Nobody has the owner loaded: change the owner's saved friends list directly. It is saved only if nothing changed it
-        in the meantime (the owner arriving, say); otherwise try again with what is saved now."""
+    def __addFriendInDb(self, avId, friendId, attempt):
+        """Best-effort DB friends-list update if the redeemer disconnected mid-flight after the owner accepted."""
         dclass = self.air.dclassesByName['DistributedToonAI']
 
         def got(dc, fields):
             try:
                 if dc is None or not fields or 'setFriendsList' not in fields:
+                    return
+                current = [(entry[0], entry[1]) for entry in fields['setFriendsList'][0]]
+                present = any(entry[0] == friendId for entry in current)
+                if not present and len(current) >= OTPGlobals.MaxFriends:
+                    return
+                new = [(entry[0], TRUE_FRIEND if entry[0] == friendId else entry[1]) for entry in current] if present else current + [(friendId, TRUE_FRIEND)]
+
+                def saved(result):
+                    if result is not None and attempt < 3:
+                        self.__addFriendInDb(avId, friendId, attempt + 1)
+
+                self.air.dbInterface.updateObject(self.air.dbId, avId, dclass, {'setFriendsList': (new,)},
+                                                  {'setFriendsList': (current,)}, saved)
+            except Exception:
+                self.notify.warning('True Friend code (offline redeemer): %s' % traceback.format_exc())
+
+        self.air.dbInterface.queryObject(self.air.dbId, avId, got, dclass=dclass, fieldNames=('setFriendsList',))
+
+    def __addToOfflineOwner(self, avId, ownerId, secret, attempt):
+        """Nobody has the owner loaded: change the owner's saved friends list directly. It is saved only if nothing changed it
+        in the meantime (the owner arriving, say); otherwise try again with what is saved now."""
+        if self.__toon(avId) is None:
+            self.codes.release(secret)
+            return
+        if self.__toon(ownerId) is not None:
+            self.__completeSameDistrict(avId, ownerId, secret)
+            return
+        dclass = self.air.dclassesByName['DistributedToonAI']
+
+        def got(dc, fields):
+            try:
+                if dc is None or not fields or 'setFriendsList' not in fields:
+                    self.codes.release(secret)
                     self.__answer(avId, SECRET_UNKNOWN, 0)
                     return
                 current = [(entry[0], entry[1]) for entry in fields['setFriendsList'][0]]
                 new = [entry for entry in current if entry[0] != avId]
                 present = len(new) != len(current)
                 if not present and len(current) >= OTPGlobals.MaxFriends:
+                    self.codes.release(secret)
                     self.__answer(avId, SECRET_FULL, ownerId)
                     return
                 new = [(entry[0], TRUE_FRIEND if entry[0] == avId else entry[1]) for entry in current] if present else current + [(avId, TRUE_FRIEND)]
@@ -351,19 +452,28 @@ class FriendManagerAI(DistributedObjectAI):
                 def saved(result):
                     try:
                         if result is None:
+                            self.codes.commit(secret)
                             redeemer = self.__toon(avId)
                             if redeemer is not None:
-                                self.__makeTrueFriend(redeemer, ownerId)
-                                self.__finish(avId, ownerId)
+                                wasFriend = self.__isFriend(redeemer, ownerId)
+                                self.__makeTrueFriend(redeemer, ownerId,
+                                                      onDetailsSent=lambda: self.__finish(avId, ownerId, notifyOwner=False))
+                                if not wasFriend:
+                                    self.__creditFriendQuest(redeemer, None)
+                            else:
+                                self.__addFriendInDb(avId, ownerId, 1)
                         elif attempt < 3:
-                            self.__addToOfflineOwner(avId, ownerId, attempt + 1)
+                            self.__addToOfflineOwner(avId, ownerId, secret, attempt + 1)
                         else:
+                            self.codes.release(secret)
                             self.__answer(avId, SECRET_UNKNOWN, 0)
                     except Exception:
+                        self.codes.release(secret)
                         self.notify.warning('True Friend code: %s' % traceback.format_exc())
                 self.air.dbInterface.updateObject(self.air.dbId, ownerId, dclass, {'setFriendsList': (new,)},
                                                   {'setFriendsList': (current,)}, saved)
             except Exception:
+                self.codes.release(secret)
                 self.notify.warning('True Friend code (offline owner): %s' % traceback.format_exc())
                 self.__answer(avId, SECRET_UNKNOWN, 0)
         self.air.dbInterface.queryObject(self.air.dbId, ownerId, got, dclass=dclass, fieldNames=('setFriendsList',))
