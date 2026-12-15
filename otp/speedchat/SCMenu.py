@@ -11,6 +11,7 @@ class SCMenu(SCObject, NodePath):
     WantFade = ConfigVariableBool('want-speedchat-fade', 0).value
     FadeDuration = ConfigVariableDouble('speedchat-fade-duration', 0.2).value
     SerialNum = 0
+    MaxMenuHeight = 2.0
     BackgroundModelName = None
     GuiModelName = None
 
@@ -291,26 +292,46 @@ class SCMenu(SCObject, NodePath):
             maxWidth = max(maxWidth, widthToCover)
         memberWidth, memberHeight = maxWidth, maxHeight
         self.width = maxWidth
+        numCols = 1
+        rowsPerCol = len(visibleMembers)
+        unitW = unitH = 0.0
+        if len(visibleMembers) > 0:
+            # how much of the screen one member takes (aspect2d units): measure by moving the first member one cell right and down
+            first = visibleMembers[0]
+            x1, z1 = first.getX(aspect2d), first.getZ(aspect2d)
+            first.setPos(maxWidth, 0, -maxHeight)
+            x2, z2 = first.getX(aspect2d), first.getZ(aspect2d)
+            first.setPos(0, 0, 0)
+            unitW, unitH = x2 - x1, z2 - z1
+            rowHeight = abs(unitH)
+            if rowHeight > 0.0 and len(visibleMembers) * rowHeight > self.MaxMenuHeight:
+                # more rows than fit on the screen (up to 25 custom phrases): lay the menu out in columns, so every row stays on screen
+                fit = max(1, int(self.MaxMenuHeight / rowHeight))
+                numCols = (len(visibleMembers) + fit - 1) // fit
+                rowsPerCol = (len(visibleMembers) + numCols - 1) // numCols
         for i in range(len(visibleMembers)):
             member = visibleMembers[i]
-            member.setPos(0, 0, -i * maxHeight)
+            col, row = divmod(i, rowsPerCol)
+            member.setPos(col * memberWidth, 0, -row * maxHeight)
             member.setDimensions(memberWidth, memberHeight)
             member.finalize()
 
         if len(visibleMembers) > 0:
-            z1 = visibleMembers[0].getZ(aspect2d)
-            visibleMembers[0].setZ(-maxHeight)
-            z2 = visibleMembers[0].getZ(aspect2d)
-            visibleMembers[0].setZ(0)
-            actualHeight = (z2 - z1) * len(visibleMembers)
+            actualHeight = unitH * rowsPerCol
             bottomZ = self.getZ(aspect2d) + actualHeight
             if bottomZ < -1.0:
                 overlap = bottomZ - -1.0
                 self.setZ(aspect2d, self.getZ(aspect2d) - overlap)
             if self.getZ(aspect2d) > 1.0:
                 self.setZ(aspect2d, 1.0)
-        sX = memberWidth
-        sZ = memberHeight * len(visibleMembers)
+            if numCols > 1:
+                # wider than before: keep the right edge on the screen (a 4:3 screen is narrower than a phone's), without passing the left edge
+                rightX = self.getX(aspect2d) + unitW * numCols
+                limit = self.getAspectLimit()
+                if rightX > limit:
+                    self.setX(aspect2d, max(-limit, self.getX(aspect2d) - (rightX - limit)))
+        sX = memberWidth * numCols
+        sZ = memberHeight * rowsPerCol
         self.bgMiddle.setScale(sX, 1, sZ)
         self.bgTop.setScale(sX, 1, 1)
         self.bgBottom.setScale(sX, 1, 1)
@@ -442,6 +463,12 @@ class SCMenu(SCObject, NodePath):
 
     def getWidth(self):
         return self.width
+
+    def getAspectLimit(self):
+        try:
+            return float(base.getAspectRatio()) - 0.03
+        except Exception:
+            return 4.0 / 3.0 - 0.03
 
     def __str__(self):
         return '%s: menu%s' % (self.__class__.__name__, self.SerialNum)
