@@ -1,7 +1,7 @@
 """Display a Holiday Events view supplied by the owning Toon's controller."""
 
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Tuple
 
 from direct.gui.DirectGui import DirectButton, DirectFrame, DirectLabel
@@ -47,15 +47,37 @@ class HolidayEventView:
     calendarDates: Tuple[date, date, date]
 
 
+def _nthSunday(year, month, n):
+    first = date(year, month, 1)
+    return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def centralTime(timestamp):
+    """US Central time (CST, or CDT while daylight saving applies) for a Unix timestamp, plus its name.
+
+    The event window is announced in Central time, so the events page shows Central dates no matter where the
+    player is or what clock the game server runs on. Computed from the US rules, so no time zone data is needed.
+    """
+    utc = datetime.fromtimestamp(timestamp, timezone.utc).replace(tzinfo=None)
+    # Daylight saving starts at 2:00 CST on the second Sunday of March and ends at 2:00 CDT on the first Sunday of
+    # November, which are 08:00 and 07:00 UTC.
+    begins = datetime.combine(_nthSunday(utc.year, 3, 2), datetime.min.time()) + timedelta(hours=8)
+    ends = datetime.combine(_nthSunday(utc.year, 11, 1), datetime.min.time()) + timedelta(hours=7)
+    if begins <= utc < ends:
+        return utc - timedelta(hours=5), 'CDT'
+    return utc - timedelta(hours=6), 'CST'
+
+
 def buildHolidayView(eventId, windowState, start, end, deadline, golf, races, wireTiers):
     if not eventId:
         return None
     state = Window(windowState)
     windowText = {Window.UPCOMING: 'Coming soon', Window.EARNING: 'Earning open',
                   Window.CLAIMING: 'Claim period', Window.CLOSED: 'Claims closed'}[state]
-    calendarDates = tuple(datetime.fromtimestamp(t, timezone.utc).date() for t in (start, end - 1, deadline - 1))
+    central = [centralTime(t) for t in (start, end - 1, deadline - 1)]
+    calendarDates = tuple(local.date() for local, _ in central)
     startDate, endDate, claimDate = (day.strftime('%b %d, %Y') for day in calendarDates)
-    dates = f'Earn {startDate} - {endDate}  |  Claim by {claimDate} UTC'
+    dates = f'Earn {startDate} - {endDate}  |  Claim by {claimDate} {central[2][1]}'
     total = golf + races
     goal = next((tier[1] for tier in wireTiers if total < tier[1]), None)
     milestone = 'All milestones reached' if goal is None else f'Next milestone: {total} / {goal}'
