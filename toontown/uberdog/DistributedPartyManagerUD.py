@@ -109,6 +109,10 @@ class DistributedPartyManagerUD(DistributedObjectGlobalUD):
 
             # send out replies to his parties
             self._updatePartyReplies(hostId, [partyId], hostedPartyInfo)
+            # (the host's Hosting tab and calendar stayed empty after planning a party on dev: send everything again in a few seconds, as at login)
+            self._scheduleRepush(hostId)
+            for inviteeId in inviteeIds:
+                self._scheduleRepush(inviteeId)
         else:
             DistributedPartyManagerUD.notify.warning( "Unable to find a party for hostId %s in the party database." % hostId )
             errorCode = PartyGlobals.AddPartyErrorCode.DatabaseError
@@ -892,12 +896,15 @@ class DistributedPartyManagerUD(DistributedObjectGlobalUD):
         self.markAvatarOnline(avatarId)
         # (when a toon arrives in a district its object is made again, and an update sent before the player's game has taken the
         # object over is lost: send the same fields again a few times, so the calendar, the Hosting tab and the mailbox are filled)
+        self._scheduleRepush(avatarId)
+
+    RepushDelays = (3.0, 8.0, 20.0)
+
+    def _scheduleRepush(self, avatarId):
         for delay in self.RepushDelays:
             name = 'DistributedPartyManagerUD_repush_%d_%d' % (avatarId, int(delay))
             taskMgr.remove(name)
             taskMgr.doMethodLater(delay, self.__repush, name, extraArgs=[avatarId], appendTask=True)
-
-    RepushDelays = (3.0, 8.0, 20.0)
 
     def __repush(self, avatarId, task):
         if self.isOnline(avatarId):
