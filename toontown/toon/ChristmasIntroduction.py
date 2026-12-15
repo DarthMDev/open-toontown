@@ -202,6 +202,10 @@ class ChristmasIntroduction(DirectObject):
         self.actor.showShadow()
         self.actor.setActiveShadow(1)
         self.step = 0
+        # Record the introduction as seen as soon as the Ranger has arrived. Waiting for the goodbye meant that any
+        # interruption (walking off, a teleport, logging out) saved nothing and he came back at the next login.
+        if self.eventId:
+            self.avatar.sendUpdate('acknowledgeHolidayIntro', [self.eventId, 0])
         self.wave()
 
     def wave(self):
@@ -360,11 +364,7 @@ class ChristmasIntroduction(DirectObject):
 
     def departed(self):
         self.track = None
-        try:
-            if self.samePlace() and self.safe() and not self.avatar.book.entered and globalClock.getRealTime() < self.cutoff:
-                self.avatar.sendUpdate('acknowledgeHolidayIntro', [self.eventId, 0])
-        finally:
-            self.cleanup()
+        self.cleanup()
 
     def walking(self):
         place = self.currentPlace()
