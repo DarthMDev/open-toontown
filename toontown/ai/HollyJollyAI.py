@@ -41,6 +41,20 @@ def activeIntroduction(config, now):
     return 0, 0
 
 
+def pendingIntroduction(toon, now):
+    """The introduction an already-online toon should be offered right now, as (event, earning end), or (0, 0).
+
+    A toon who was in the game before the event began has no introduction recorded for it, so the server offers it
+    when the event starts instead of waiting for the next login. Nothing is offered until the toon has finished the
+    tutorial, and never twice for the same event.
+    """
+    event, cutoff = activeIntroduction(schedule(), now)
+    if (not event or event == getattr(toon, 'holidayIntroAtArrival', 0) or not toon.getTutorialAck()
+            or event in toon.holidayIntroAcknowledgements):
+        return 0, 0
+    return event, cutoff
+
+
 def window(now, start, end, deadline):
     if now < start:
         return Window.UPCOMING

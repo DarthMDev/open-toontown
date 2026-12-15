@@ -127,6 +127,7 @@ class ChristmasIntroduction(DirectObject):
 
     def receiveOffer(self, eventId, earningEnd, serverTime):
         if not self.pending:
+            self.receivePushedOffer(eventId, earningEnd, serverTime)
             return
         self.pending = False
         taskMgr.remove(self.taskName)
@@ -137,6 +138,24 @@ class ChristmasIntroduction(DirectObject):
         self.eventId = eventId
         if self.currentPlace() is self.place:
             self.walkReady(self.place)
+
+    def receivePushedOffer(self, eventId, earningEnd, serverTime):
+        """The server starts the event while this toon is already playing, so it sends the offer unasked."""
+        now = globalClock.getRealTime()
+        cutoff = now + earningEnd - serverTime
+        if (not eventId or self.eventId or self.actor is not None or not self.avatar.tutorialAck
+                or cutoff <= now):
+            return
+        # An earlier answer of "no event yet" ended the listener and the one-request-per-login rule, so reset both.
+        self.accept('holidayIntroWalkReady', self.walkReady)
+        self.requested = True
+        self.requestSentAt = now
+        self.shard = self.avatar.defaultShard
+        self.cutoff = cutoff
+        self.eventId = eventId
+        place = self.currentPlace()
+        if place is not None:
+            self.walkReady(place)
 
     def samePlace(self):
         return (self.place is not None and self.currentPlace() is self.place and self.avatar.defaultShard == self.shard

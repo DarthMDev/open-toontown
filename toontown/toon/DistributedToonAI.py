@@ -243,6 +243,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         DistributedSmoothNodeAI.DistributedSmoothNodeAI.announceGenerate(self)
         if self.isPlayerControlled():
             self.holidayIntroAtArrival, _ = HollyJollyAI.activeIntroduction(HollyJollyAI.schedule(), time.time())
+            taskMgr.doMethodLater(self.HOLIDAY_INTRO_WATCH_SECONDS, self.__holidayIntroWatch,
+                                  self.uniqueName('holiday-intro-watch'))
             if self.WantOldGMNameBan:
                 self._checkOldGMName()
             messenger.send('avatarEntered', [self])
@@ -330,6 +332,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             if self.zoneId != ToontownGlobals.QuietZone:
                 self.announceZoneChange(ToontownGlobals.QuietZone, self.zoneId)
         taskMgr.remove(self.uniqueName('invasionBulletin'))
+        taskMgr.remove(self.uniqueName('holiday-intro-watch'))
         taskMgr.remove(self.uniqueName('ghost-fallback-expire'))
         taskName = self.uniqueName('cheesy-expires')
         taskMgr.remove(taskName)
@@ -888,6 +891,18 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         if self.air.getAvatarIdFromSender() == self.doId:
             self.holidayEventViewRequested = True
             HollyJollyAI.sendView(self)
+
+    HOLIDAY_INTRO_WATCH_SECONDS = 15
+
+    def __holidayIntroWatch(self, task):
+        # A toon already online when a holiday event begins gets its introduction now, not at the next login.
+        now = time.time()
+        event, cutoff = HollyJollyAI.pendingIntroduction(self, now)
+        if event:
+            self.holidayIntroAtArrival = self.holidayIntroOffered = event
+            # Round up so a client never extends the earning window by rounding.
+            self.sendUpdate('setHolidayIntroOffer', [event, cutoff, int(now) + 1])
+        return task.again
 
     def setHolidayIntroAcknowledgements(self, events):
         self.holidayIntroAcknowledgements = set(events)
