@@ -568,6 +568,7 @@ class EventsPage(ShtikerPage.ShtikerPage):
         self.calendarGuiMonth.closeHolidayDetails()
         if self.holidayDisplay is not None:
             self.holidayDisplay.closePreview()
+            self.holidayDisplay.hide()
         ShtikerPage.ShtikerPage.exit(self)
         self.unloadGuests()
         self.unloadActivities()
