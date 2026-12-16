@@ -13,6 +13,7 @@ from otp.chat import BadWords
 from otp.chat.TalkGlobals import *
 from otp.chat.ChatGlobals import *
 from panda3d.otp import CFSpeech, CFTimeout, CFThought
+from toontown.chat.ChatFilter import MAX_LENGTH
 ERROR_BAD_WORD = 'That word is not allowed.'
 ThoughtPrefix = '.'
 
@@ -298,27 +299,12 @@ class TalkAssistant(DirectObject.DirectObject):
         return True
 
     def checkWhisperTypedChatAvatar(self, avatarId):
-        remoteAvatar = base.cr.doId2do.get(avatarId)
-        if remoteAvatar:
-            if remoteAvatar.isUnderstandable():
-                return True
-        if base.localAvatar.commonChatFlags & OTPGlobals.SuperChat:
-            return True
-        remoteAvatarOrHandleOrInfo = base.cr.identifyAvatar(avatarId)
-        if remoteAvatarOrHandleOrInfo and hasattr(remoteAvatarOrHandleOrInfo, 'isUnderstandable'):
-            if remoteAvatarOrHandleOrInfo.isUnderstandable():
-                return True
-        info = base.cr.playerFriendsManager.findPlayerInfoFromAvId(avatarId)
-        if info:
-            if info.understandableYesNo:
-                return True
-        info = base.cr.avatarFriendsManager.getFriendInfo(avatarId)
-        if info:
-            if info.understandableYesNo:
-                return True
-        if base.cr.getFriendFlags(avatarId) & OTPGlobals.FriendChat:
-            return True
-        return False
+        return (bool(avatarId) and getattr(base.cr, 'typedWhispersEnabled', False)
+                and self.checkAnyTypedChat()
+                and base.cr.isAvatarFriend(avatarId)
+                and (avatarId in base.cr.doId2do or base.cr.isFriendOnline(avatarId))
+                and not base.cr.avatarFriendsManager.checkIgnored(avatarId)
+                and avatarId not in base.localAvatar.ignoreList)
 
     def checkWhisperSpeedChatAvatar(self, avatarId):
         return True
@@ -387,11 +373,6 @@ class TalkAssistant(DirectObject.DirectObject):
 
     def receiveWhisperTalk(self, avatarId, avatarName, accountId, accountName, toId, toName, message, scrubbed = 0):
         error = None
-        print('receiveWhisperTalk %s %s %s %s %s' % (avatarId,
-         avatarName,
-         accountId,
-         accountName,
-         message))
         if not avatarName and avatarId:
             avatarName = self.findAvatarName(avatarId)
         if not accountName and accountId:
@@ -628,22 +609,40 @@ class TalkAssistant(DirectObject.DirectObject):
         message = unicodedata.normalize('NFKD', str(message).translate(TalkAssistant._PLAIN))
         return ''.join(c for c in message if ord(c) < 127)
 
-    def whitelistText(self, message):
+    def isTrueFriend(self, avatarId):
+        return bool(avatarId and base.cr.getFriendFlags(avatarId) & OTPGlobals.FriendChat)
+
+    def whitelistText(self, message, receiverAvId=0):
         """Typed chat is limited to the original game's word list. A word that is not on it is replaced, before the message leaves this
-        client, with one of the sounds this toon makes (the same garble every other player would see), so the word itself is never sent."""
+        client, with one of the sounds this toon makes (the same garble every other player would see), so the word itself is never sent.
+        A whisper to a True Friend is not limited to the list (the bad words are still masked, by the server and by every client)."""
         wl = getattr(base, 'whiteList', None)
         la = getattr(base, 'localAvatar', None)
-        if not message or wl is None or la is None or self.isMagicWord(message):
+        if not message or wl is None or la is None or self.isMagicWord(message) or self.isTrueFriend(receiverAvId):
             return message
         words = message.split(' ')
-        return ' '.join(w if (w == '' or wl.isWord(w)) else la.chatGarbler.garbleSingle(la, w) for w in words)
+        out = []
+        for index, w in enumerate(words):
+            if w == '' or wl.isWord(w):
+                out.append(w)
+            else:
+                garbled = la.chatGarbler.garbleSingle(la, w)
+                if index == 0 and w.startswith('.'):
+                    garbled = '.' + garbled
+                out.append(garbled)
+        return ' '.join(out)
 
     def isMagicWord(self, message):
         return bool(base.cr.magicWordManager and base.cr.wantMagicWords and message and message[0] == base.cr.magicWordManager.chatPrefix)
 
+    def hasTrueFriends(self):
+        la = getattr(base, 'localAvatar', None)
+        return bool(la is not None and any(pair[1] & OTPGlobals.FriendChat for pair in la.friendsList))
+
     def sendOpenTalk(self, message):
         error = None
-        message = self.whitelistText(self.plainText(message))
+        typed = self.plainText(message)[:MAX_LENGTH]
+        message = self.whitelistText(typed)[:MAX_LENGTH]
         if base.cr.magicWordManager and base.cr.wantMagicWords and len(message) > 0 and message[0] == base.cr.magicWordManager.chatPrefix:
             messenger.send('magicWord', [message])
             self.receiveDeveloperMessage(message)
@@ -652,11 +651,17 @@ class TalkAssistant(DirectObject.DirectObject):
             if self.isThought(message):
                 chatFlags = CFThought
             # typed chat goes to the server, which filters it and passes it to the toons nearby (the clients may not broadcast it themselves)
-            base.cr.chatAgent.sendChat(message)
+            hasTF = message != typed and self.hasTrueFriends()
+            if hasTF:
+                # everyone nearby gets the restricted words; the server gives this toon's True Friends what was typed
+                base.cr.chatAgent.sendChatToTrueFriends(message, typed)
+            else:
+                base.cr.chatAgent.sendChat(message)
             # show our own message now, and swallow the copy the server sends back to us
             av = base.localAvatar
             # caught words are sent anyway (the server masks them) and garbled here too, as in the original game
-            shown = av.scrubTalk(BadWords.maskText(message), [])[0]
+            localSource = BadWords.maskText(typed) if hasTF else BadWords.maskText(message)
+            shown = av.scrubTalk(localSource, [])[0]
             av.displayTalk(shown)
             self.receiveOpenTalk(av.doId, av.getName(), 0, None, shown)
             av._talkSentLocal = getattr(av, '_talkSentLocal', 0) + 1
@@ -664,13 +669,12 @@ class TalkAssistant(DirectObject.DirectObject):
         return error
 
     def sendWhisperTalk(self, message, receiverAvId):
-        error = None
-        message = self.whitelistText(self.plainText(message))
-        # every typed whisper goes through the server, which filters it (see ToonPresenceUD.relayWhisper)
-        receiver = base.cr.identifyAvatar(receiverAvId)
-        if receiver:
+        if self.checkWhisperTypedChatAvatar(receiverAvId):
+            # every typed whisper goes through the server, which filters it again (see ToonPresenceUD.relayWhisper)
+            message = self.whitelistText(self.plainText(message), receiverAvId)[:MAX_LENGTH]
+            if not message.strip():
+                return
             base.cr.toonPresence.up_whisper(receiverAvId, 0, 0, message)
-        return error
 
     def sendAccountTalk(self, message, receiverAccount):
         error = None

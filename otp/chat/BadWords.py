@@ -114,13 +114,22 @@ def isBadWord(word):
     return False
 
 
+_NUMBER = re.compile(r'^(?:[1-9][0-9]{0,2}|1000)$')
+
+
+def _isPlainNumber(word):
+    """A typed number from 1 to 1000. Digits double as look-alike letters (455 reads as ass, 717 as tit), but a number on its
+    own is just a number; digits spaced out among other pieces are still checked as before."""
+    return bool(_NUMBER.match(word.strip(".,?!;:'\"()")))
+
+
 def badWordIndexes(words):
     """Positions in a list of words that belong to a caught word: the word itself, and runs of short pieces that spell one
     when put together ('f u c k', 'fu ck')."""
     bad = set()
     n = len(words)
     for i, word in enumerate(words):
-        if isBadWord(word):
+        if isBadWord(word) and not _isPlainNumber(word):
             bad.add(i)
     letters = [(_variants(w) or [''])[0] for w in words]
     for phrase in _PHRASES:

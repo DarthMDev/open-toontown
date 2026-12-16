@@ -541,7 +541,7 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
         OTPClientRepository.OTPClientRepository.enterPlayingGame(self, *args, **kArgs)
         resumeCtx = getattr(base.localAvatar, 'pendingResumeContext', None)
         base.localAvatar.pendingResumeContext = None
-        if resumeCtx:
+        if resumeCtx and base.localAvatar.getHp() > 0:
             self.pendingResumeStatus = resumeCtx
             shardId = resumeCtx.get('shardId')
             hoodId = resumeCtx.get('hoodId', base.localAvatar.defaultZone)
@@ -553,6 +553,8 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
         else:
             self.pendingResumeStatus = None
             defaultZone = base.localAvatar.defaultZone
+            if base.localAvatar.getHp() <= 0:
+                defaultZone = ZoneUtil.getSafeZoneId(defaultZone)
             hoodId = ZoneUtil.getHoodId(defaultZone)
             self.gameFSM.request('waitOnEnterResponses', [None,
              hoodId,
@@ -588,6 +590,7 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
             NametagGlobals.setToon(base.cam)
             del base.localAvatar
             del __builtins__['localAvatar']
+        self.localAvatarDoId = None
         if hasattr(base, 'resetMarginManager'):
             base.resetMarginManager()
         loader.abortBulkLoad()

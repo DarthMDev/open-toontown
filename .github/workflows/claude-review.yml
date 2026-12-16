@@ -1,0 +1,55 @@
+name: Claude review
+
+# Reviews a pull request into `anywhere` with the Claude API and posts ONE comment. It only comments: it cannot push, approve or merge.
+# Needs the repository secret ANTHROPIC_API_KEY; without it the job skips itself.
+# Run by hand for any open pull request: Actions > Claude review > Run workflow, with the pull request number.
+#
+# Safety: this runs on pull_request_target so that pull requests from forks can be reviewed. That trigger has the secret and a
+# write token, so the job NEVER checks out or runs the pull request's code. It checks out the base branch (trusted) and runs the
+# script and the rules from there; the change is read only as text through the GitHub API. Claude gets no tools at all, and the
+# pull request text is treated as data.
+
+on:
+  pull_request_target:
+    branches: [anywhere, remaster]
+    types: [opened, synchronize, ready_for_review, reopened]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number to review
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: claude-review-${{ github.event.pull_request.number || github.event.inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is the key set?
+        id: key
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then echo "ANTHROPIC_API_KEY is not set, skipping"; echo "have=no" >> "$GITHUB_OUTPUT"; else echo "have=yes" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Check out the base branch (never the pull request)
+        if: steps.key.outputs.have == 'yes'
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.event.repository.default_branch }}
+
+      - name: Review
+        if: steps.key.outputs.have == 'yes'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number || github.event.inputs.pr }}
+        run: python3 .github/scripts/claude_review.py

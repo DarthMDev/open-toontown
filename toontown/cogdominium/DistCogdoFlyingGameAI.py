@@ -7,6 +7,7 @@ class DistCogdoFlyingGameAI(DistCogdoGameAI):
     notify = directNotify.newCategory('DistCogdoFlyingGameAI')
     EagleExitCooldownTaskName = 'CFG_EagleExitCooldownTask-%s'
     InvulBuffRemoveTaskName = 'CFG_InvulBuffRemoveTask-%s'
+    GameTimerBuffer = 30.0
     AnnounceGameDoneTimerTaskName = 'CFG_AnnounceGameDoneTimerTask'
 
     def __init__(self, air, id):
@@ -297,7 +298,9 @@ class DistCogdoFlyingGameAI(DistCogdoGameAI):
         DistCogdoGameAI.enterGame(self)
         self._gameState = True
         if not Globals.Dev.InfiniteTimeLimit:
-            self._gameTimerExpiredTask = taskMgr.doMethodLater(Globals.Gameplay.SecondsUntilGameOver + 30.0, self.handleGameTimerExpired, self.uniqueName('CFG_GameTimerExpiredTask'), [])
+            self._scheduleGameTimer('_gameTimerExpiredTask', Globals.Gameplay.SecondsUntilGameOver + self.GameTimerBuffer, self.handleGameTimerExpired, self.uniqueName('CFG_GameTimerExpiredTask'))
+        self.updateTimerPresence()
+        self._sendGameTimer()
 
     def handleGameTimerExpired(self):
         if not self.broadcastedGameFinished:

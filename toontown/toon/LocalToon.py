@@ -35,7 +35,7 @@ from toontown.shtiker import DisguisePage
 from toontown.shtiker import PhotoAlbumPage
 from toontown.shtiker import FishPage
 from toontown.shtiker import NPCFriendPage
-from toontown.shtiker import EventsPage
+from toontown.shtiker import DoodlePage, EventsPage
 from toontown.shtiker import TIPPage
 from toontown.quest import Quests
 from toontown.quest import QuestParser
@@ -125,6 +125,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
             self.tossPieStart = None
             self.__presentingPie = 0
             self.__pieSequence = 0
+            self._pendingMovingPieFlights = {}
             self.wantBattles = base.config.GetBool('want-battles', 1)
             self.seeGhosts = base.config.GetBool('see-ghosts', 0)
             wantNameTagAvIds = base.config.GetBool('want-nametag-avids', 0)
@@ -245,6 +246,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         from otp.friends import FriendInfo
 
     def disable(self):
+        self.stopHolidayIntroduction()
         self.laffMeter.destroy()
         del self.laffMeter
         self.questMap.destroy()
@@ -292,6 +294,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
             self.LocalToon_deleted
         except:
             self.LocalToon_deleted = 1
+            self.stopHolidayIntroduction()
             Toon.unloadDialog()
             QuestParser.clear()
             DistributedToon.DistributedToon.delete(self)
@@ -331,6 +334,9 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         return
 
     def initInterface(self):
+        from toontown.toon.ChristmasIntroduction import ChristmasIntroduction
+
+        self.holidayIntroduction = ChristmasIntroduction(self)
         self.newsButtonMgr = NewsPageButtonManager.NewsPageButtonManager()
         self.newsButtonMgr.request('Hidden')
         self.book = ShtikerBook.ShtikerBook('bookDone')
@@ -402,7 +408,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         self.accept('time-delete-up', self.__endTossPie)
         self.accept('pieHit', self.__pieHit)
         self.accept('interrupt-pie', self.interruptPie)
-        self.accept('InputState-jump', self.__toonMoved)
+        self.accept('InputState-jump', lambda isSet: self.__toonMoved(isSet, jump=True))
         self.accept('InputState-forward', self.__toonMoved)
         self.accept('InputState-reverse', self.__toonMoved)
         self.accept('InputState-turnLeft', self.__toonMoved)
@@ -497,16 +503,13 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
                 self.gmNameTagEnabled = 1
             self.d_updateGMNameTag()
 
-    def displayTalkWhisper(self, fromId, avatarName, rawString, mods):
-        sender = base.cr.identifyAvatar(fromId)
-        if sender:
-            chatString, scrubbed = sender.scrubTalk(rawString, mods)
-        else:
-            chatString, scrubbed = self.scrubTalk(rawString, mods)
-        sender = self
+    def displayTalkWhisper(self, fromId, avatarName, chatString):
         sfx = self.soundWhisper
         chatString = avatarName + ': ' + chatString
-        whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal)
+        try:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal, private_chat=True)
+        except TypeError:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal)
         whisper.setClickable(avatarName, fromId)
         whisper.manage(base.marginManager)
         base.playSfx(sfx)
@@ -527,7 +530,10 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         else:
             chatString, scrubbed = self.scrubTalk(rawString, mods)
         chatString = senderName + ': ' + chatString
-        whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal)
+        try:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal, private_chat=True)
+        except TypeError:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), WhisperPopup.WTNormal)
         if playerInfo != None:
             whisper.setClickable(senderName, fromId, 1)
         whisper.manage(base.marginManager)
@@ -677,11 +683,17 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         from . import TTEmote
         from otp.avatar import Emote
         self.__stopPresentPie()
-        if self.tossTrack:
-            tossTrack = self.tossTrack
-            self.tossTrack = None
-            tossTrack.finish()
-        self.interruptPie()
+        moving = self._movingPieBoss() is not None
+        if moving:
+            # A new charge can begin at the stock in-hand cutoff, just before
+            # the previous pie is due to launch. Replace its pose, not its flight.
+            self.cleanupPieInHand()
+        else:
+            if self.tossTrack:
+                tossTrack = self.tossTrack
+                self.tossTrack = None
+                tossTrack.finish()
+            self.interruptPie()
         self.tossPieStart = time
         self.__pieSequence = self.__pieSequence + 1 & 255
         sequence = self.__pieSequence
@@ -698,9 +710,12 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
          timestamp32])
         Emote.globalEmote.disableBody(self)
         messenger.send('begin-pie')
-        ival = self.getPresentPieInterval(pos[0], pos[1], pos[2], hpr[0], hpr[1], hpr[2])
+        ival = self.getPresentPieInterval(pos[0], pos[1], pos[2], hpr[0], hpr[1], hpr[2], moving=moving)
         ival = Sequence(ival, name=self.uniqueName('localPresentPie'))
         self.tossTrack = ival
+        if moving:
+            self._movingPieTrack = ival
+            self._beginMovingPiePose()
         ival.start()
         self.makePiePowerMeter()
         self.__piePowerMeter.show()
@@ -733,39 +748,86 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         self.__piePowerMeter['value'] = self.__getPiePower(globalClock.getFrameTime())
         return Task.cont
 
+    def _finishMovingPieToss(self):
+        self.__stopPresentPie()
+        super()._finishMovingPieToss()
+
+    def _interruptMovingPies(self, restore=True):
+        if self._movingPieTrack is None and not self._pendingMovingPieFlights:
+            return
+        announce = restore and (self.tossPieStart is not None or bool(self._pendingMovingPieFlights))
+        pending = self._pendingMovingPieFlights
+        self._pendingMovingPieFlights = {}
+        for sequence, flight in pending.items():
+            if self.pieTracks.get(sequence) is flight:
+                del self.pieTracks[sequence]
+        self.tossPieStart = None
+        super()._interruptMovingPies(restore)
+        for flight in pending.values():
+            flight.pause()
+        self.__stopPresentPie()
+        if self.__piePowerMeter:
+            self.__piePowerMeter.hide()
+        if announce and self._movingPieBoss() is not None and not self.isDisconnected:
+            state = self.animFSM.getCurrentState().getName()
+            if state in ('Happy', 'neutral', 'walk', 'run'):
+                # The observer's stock setAnimState path clears its hand prop.
+                self.d_setAnimState(state)
+
     def interruptPie(self):
+        if self._movingPieTrack is not None or self._pendingMovingPieFlights:
+            self._interruptMovingPies()
+            return
         self.cleanupPieInHand()
         self.__stopPresentPie()
         if self.__piePowerMeter:
             self.__piePowerMeter.hide()
         pie = self.pieTracks.get(self.__pieSequence)
-        if pie and pie.getT() < 14.0 / 24.0:
+        # Consuming the last pie can interrupt during the committed flight's
+        # time-zero callbacks. Only the stock throw has a prelaunch flight clock.
+        if pie and pie.getT() < 14.0 / 24.0 and self._movingPieBoss() is None:
             del self.pieTracks[self.__pieSequence]
             pie.pause()
 
     def __pieInHand(self):
+        if self._movingPieBoss() is not None:
+            pending = self._pendingMovingPieFlights.get(self.__pieSequence)
+            # The zero-duration launch callback must not restart the in-hand gate.
+            return pending and pending.getDuration() > 0 and pending.getT() < 15.0 / 24.0
         pie = self.pieTracks.get(self.__pieSequence)
         return pie and pie.getT() < 15.0 / 24.0
 
-    def __toonMoved(self, isSet):
-        if isSet:
+    def __toonMoved(self, isSet, jump=False):
+        if isSet and (jump or self._movingPieBoss() is None):
             self.interruptPie()
 
     def localTossPie(self, power):
         if not self.__presentingPie:
             return
+        moving = self._movingPieTrack is not None
+        if moving:
+            boss = self._movingPieBoss()
+            if boss is None:
+                self._interruptMovingPies()
+                return
+            phase = boss.getMovingPiePhase()
         pos = self.getPos()
         hpr = self.getHpr()
         timestamp32 = globalClockDelta.getFrameNetworkTime(bits=32)
         sequence = self.__pieSequence
-        if self.tossTrack:
+        if moving:
+            self.cleanupPieInHand(restore=False)
+        elif self.tossTrack:
             tossTrack = self.tossTrack
             self.tossTrack = None
             tossTrack.finish()
         if sequence in self.pieTracks:
             pieTrack = self.pieTracks[sequence]
             del self.pieTracks[sequence]
-            pieTrack.finish()
+            if self._pendingMovingPieFlights.pop(sequence, None) is pieTrack:
+                pieTrack.pause()
+            else:
+                pieTrack.finish()
         if sequence in self.splatTracks:
             splatTrack = self.splatTracks[sequence]
             del self.splatTracks[sequence]
@@ -776,13 +838,16 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         self.__piePowerMeterSequence = sequence
         pieBubble = self.getPieBubble().instanceTo(NodePath())
 
-        def pieFlies(self = self, pos = pos, hpr = hpr, sequence = sequence, power = power, timestamp32 = timestamp32, pieBubble = pieBubble):
-            self.sendUpdate('tossPie', [pos[0],
-             pos[1],
-             pos[2],
-             hpr[0] % 360.0,
-             hpr[1],
-             hpr[2],
+        def pieFlies():
+            launchPos, launchHpr = pos, hpr
+            if moving:
+                launchPos, launchHpr = self.getPos(render), self.getHpr(render)
+            self.sendUpdate('tossPie', [launchPos[0],
+             launchPos[1],
+             launchPos[2],
+             launchHpr[0] % 360.0,
+             launchHpr[1],
+             launchHpr[2],
              sequence,
              power,
              timestamp32])
@@ -790,15 +855,53 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
                 self.setNumPies(self.numPies - 1)
             base.cTrav.addCollider(pieBubble, self.pieHandler)
 
-        toss, pie, flyPie = self.getTossPieInterval(pos[0], pos[1], pos[2], hpr[0], hpr[1], hpr[2], power, beginFlyIval=Func(pieFlies))
+        toss, pie, flyPie = self.getTossPieInterval(pos[0], pos[1], pos[2], hpr[0], hpr[1], hpr[2], power,
+                                                   beginFlyIval=Func(pieFlies), moving=moving)
         pieBubble.reparentTo(flyPie)
         flyPie.setTag('pieSequence', str(sequence))
-        toss = Sequence(toss)
-        self.tossTrack = toss
-        toss.start()
-        pie = Sequence(pie, Func(base.cTrav.removeCollider, pieBubble), Func(self.pieFinishedFlying, sequence))
-        self.pieTracks[sequence] = pie
-        pie.start()
+        if moving:
+            def commitLaunch():
+                if self._pendingMovingPieFlights.get(sequence) is not registered:
+                    return
+                del self._pendingMovingPieFlights[sequence]
+                if self.pieTracks.get(sequence) is not registered:
+                    return
+                if (self._movingPieBoss() is not boss or boss.getMovingPiePhase() is not phase
+                        or not self.allowPies or self.isDisconnected):
+                    self.pieFinishedFlying(sequence)
+                    return
+                self.pieTracks[sequence] = pie
+                pie.start()
+                # start() only schedules the interval. Evaluate its time-zero
+                # callbacks now so initialization cannot outlive this commit.
+                pie.setT(0)
+
+            def registerLaunch():
+                if (self._pendingMovingPieFlights.get(sequence) is not pending
+                        or self.pieTracks.get(sequence) is not pending):
+                    return
+                # Only the guarded callback is registered until launch commits.
+                self._pendingMovingPieFlights[sequence] = registered
+                self.pieTracks[sequence] = registered
+                registered.start()
+
+            def flightDone():
+                if self.pieTracks.get(sequence) is pie:
+                    self.pieFinishedFlying(sequence)
+
+            pie = Sequence(pie, Func(base.cTrav.removeCollider, pieBubble), Func(flightDone))
+            registered = Sequence(Func(commitLaunch))
+            pending = Sequence(Wait(16.0 / 24.0), Func(registerLaunch))
+            self._pendingMovingPieFlights[sequence] = pending
+            self.pieTracks[sequence] = pending
+            self._startMovingPieToss(toss)
+            pending.start()
+        else:
+            self.tossTrack = toss = Sequence(toss)
+            toss.start()
+            pie = Sequence(pie, Func(base.cTrav.removeCollider, pieBubble), Func(self.pieFinishedFlying, sequence))
+            self.pieTracks[sequence] = pie
+            pie.start()
         return
 
     def pieFinishedFlying(self, sequence):
@@ -809,8 +912,12 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
     def __finishPieTrack(self, sequence):
         if sequence in self.pieTracks:
             pieTrack = self.pieTracks[sequence]
-            del self.pieTracks[sequence]
+            # A pending flight cannot have collided. Keep its launch owner intact.
+            if self._pendingMovingPieFlights.get(sequence) is pieTrack:
+                return
             pieTrack.finish()
+            if self.pieTracks.get(sequence) is pieTrack:
+                del self.pieTracks[sequence]
 
     def __pieHit(self, entry):
         if not entry.hasSurfacePoint() or not entry.hasInto():
@@ -847,6 +954,7 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
         self.updatePieButton()
 
     def endAllowPies(self):
+        self._interruptMovingPies(restore=False)
         self.allowPies = 0
         self.updatePieButton()
 
@@ -920,7 +1028,11 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
             chatString = sender.getName() + ': ' + chatString
         elif whisperType == WhisperPopup.WTSystem:
             sfx = self.soundSystemMessage
-        whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType)
+        privateChat = whisperType in (WhisperPopup.WTNormal, WhisperPopup.WTQuickTalker, WhisperPopup.WTEmote)
+        try:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType, private_chat=privateChat)
+        except TypeError:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType)
         if sender != None:
             whisper.setClickable(sender.getName(), fromId)
         whisper.manage(base.marginManager)
@@ -1883,9 +1995,65 @@ class LocalToon(DistributedToon.DistributedToon, LocalAvatar.LocalAvatar):
             self.acceptOnce('phaseComplete-4', self.addEventsPage)
             return
         self.eventsPage = EventsPage.EventsPage()
+        self.eventsPage.requestHolidayView = self.requestHolidayEventView
         self.eventsPage.load()
         self.book.addPage(self.eventsPage, pageName=TTLocalizer.EventsPageName)
+        self.doodlePage = DoodlePage.DoodlePage(self)
+        self.doodlePage.load()
+        self.book.addPage(self.doodlePage, pageName=TTLocalizer.DoodlePageTitle)
         return
+
+    def setDoodlePageData(self, *values):
+        page = getattr(self, 'doodlePage', None)
+        if page is not None:
+            page.receiveData(*values)
+
+    def requestHolidayEventView(self):
+        self.sendUpdate('requestHolidayEventView', [])
+
+    def setHolidayIntroOffer(self, eventId, earningEnd, serverTime):
+        intro = getattr(self, 'holidayIntroduction', None)
+        if intro is not None:
+            intro.receiveOffer(eventId, earningEnd, serverTime)
+
+    def stopHolidayIntroduction(self):
+        intro = getattr(self, 'holidayIntroduction', None)
+        if intro is not None:
+            intro.cleanup(restoreMovement=False)
+            self.holidayIntroduction = None
+
+    def requestHolidayTierClaim(self, eventId, tierId):
+        requestId = (getattr(self, 'holidayClaimRequest', 0) + 1) & 0xffffffff
+        self.holidayClaimRequest = requestId
+        self.sendUpdate('requestHolidayTierClaim', [eventId, tierId, requestId])
+
+    def setHolidayEventView(self, *values):
+        from toontown.shtiker.HolidayEventsPanel import buildHolidayView
+
+        page = getattr(self, 'eventsPage', None)
+        if page is not None:
+            page.setHolidayEventsView(buildHolidayView(*values), self.requestHolidayTierClaim)
+
+    def setHolidayClaimResult(self, eventId, tierId, requestId, outcomes):
+        from toontown.ai.HollyJollyGlobals import ItemState
+
+        if requestId != getattr(self, 'holidayClaimRequest', None):
+            return
+        statuses = {row[2] for row in outcomes}
+        reasons = {
+            ItemState.CLOSET_FULL: 'Closet full',
+            ItemState.TRUNK_FULL: 'Trunk full',
+            ItemState.NO_TRUNK: 'accessory Trunk needed',
+            ItemState.UNAVAILABLE: 'item unavailable',
+        }
+        blocked = [text for code, text in reasons.items() if code in statuses]
+        if not outcomes:
+            message = 'These holiday rewards cannot be claimed right now.'
+        elif blocked:
+            message = 'Some holiday items are still outstanding: ' + ', '.join(blocked) + '.'
+        else:
+            message = 'All rewards in this tier have been delivered or are already owned.'
+        self.setSystemMessage(0, message)
 
     def addNewsPage(self):
         self.newsPage = NewsPage.NewsPage()

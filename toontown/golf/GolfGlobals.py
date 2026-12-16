@@ -366,16 +366,28 @@ MaxHistoryIndex = 9
 NumHistory = MaxHistoryIndex + 1
 CalcOtherHoleBest = False
 CalcOtherCourseBest = False
-TrophyRequirements = {CoursesCompleted: (4, 40, 400),
- CoursesUnderPar: (1, 10, 100),
- HoleInOneShots: (1, 10, 100),
- EagleOrBetterShots: (2, 20, 200),
- BirdieOrBetterShots: (3, 30, 300),
- ParOrBetterShots: (4, 40, 400),
- MultiPlayerCoursesCompleted: (6, 60, 600),
- CourseZeroWins: (1, 10, 100),
- CourseOneWins: (1, 10, 100),
- CourseTwoWins: (1, 10, 100)}
+TrophyRequirements = {CoursesCompleted: (4, 20, 100),
+  CoursesUnderPar: (1, 5, 25),
+  HoleInOneShots: (1, 3, 15),
+  EagleOrBetterShots: (2, 8, 30),
+  BirdieOrBetterShots: (3, 15, 75),
+  ParOrBetterShots: (4, 20, 100),
+  MultiPlayerCoursesCompleted: (3, 15, 75),
+  CourseZeroWins: (1, 5, 25),
+  CourseOneWins: (1, 4, 20),
+  CourseTwoWins: (1, 3, 15)}
+HistoryCeilings = {
+    CoursesCompleted: 400,
+    CoursesUnderPar: 100,
+    HoleInOneShots: 100,
+    EagleOrBetterShots: 200,
+    BirdieOrBetterShots: 300,
+    ParOrBetterShots: 400,  # The stock hole path increments this directly.
+    MultiPlayerCoursesCompleted: 600,
+    CourseZeroWins: 100,
+    CourseOneWins: 100,
+    CourseTwoWins: 100,
+}
 PlayerColors = [(0.925,
   0.168,
   0.168,

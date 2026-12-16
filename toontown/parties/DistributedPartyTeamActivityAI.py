@@ -162,7 +162,8 @@ class DistributedPartyTeamActivityAI(DistributedPartyActivityAI):
         """
         self.notify.debug("_removeToonFromTeam")
         
-        if type(team) != type(1):
+        # (the teams are IntEnum members, so the exact type is never int: the old test refused every removal and left toons stuck on the team)
+        if not isinstance(team, int):
             self.notify.warning("Tried to remove toonId=%s from %s, but team is not an integer" % (toonId, str(team)))
         elif not toonId in self.toonIds[team]:
             self.notify.warning("Tried to remove toonId=%s from %s when it was not on that team. Ignoring request." % (toonId, self.getTeamName(team)))

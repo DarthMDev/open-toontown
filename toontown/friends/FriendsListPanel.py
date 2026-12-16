@@ -41,8 +41,8 @@ def determineFriendName(friendTuple):
 
 
 def compareFriends(f1, f2):
-    name1 = determineFriendName(f1)
-    name2 = determineFriendName(f2)
+    name1 = determineFriendName(f1) or ''
+    name2 = determineFriendName(f2) or ''
     if name1 > name2:
         return 1
     elif name1 == name2:
@@ -667,20 +667,24 @@ class FriendsListPanel(DirectFrame, StateData.StateData):
 
     def __friendOnline(self, doId, commonChatFlags, whitelistChatFlags):
         if self.panelType == FLPOnline:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
 
     def __friendOffline(self, doId):
         if self.panelType == FLPOnline:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
 
     def __friendPlayers(self, doId):
         if self.panelType == FLPPlayers:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
 
     def __friendsListChanged(self, arg1 = None, arg2 = None):
         if self.panelType != FLPEnemies:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
 
     def __ignoreListChanged(self):
         if self.panelType == FLPEnemies:
-            self.__updateScrollList()
+            self.__refreshCurrentList()
+
+    def __refreshCurrentList(self):
+        self.listScrollIndex[self.panelType] = self.scrollList.index
+        self.__updateScrollList()

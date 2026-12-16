@@ -29,6 +29,8 @@ class CalendarGuiDay(DirectFrame):
         self.startDate = startDate
         self.myDate = myDate
         self.dayClickCallback = dayClickCallback
+        self.holidayNotices = ()
+        self.holidayDetailsCallback = None
         self.onlyFutureDaysClickable = onlyFutureDaysClickable
         DirectFrame.__init__(self, parent=parent)
         self.timedEvents = []
@@ -78,7 +80,7 @@ class CalendarGuiDay(DirectFrame):
             marker.setColor(*color)
 
     def createGuiObjects(self):
-        self.dayButton = DirectButton(parent=self.dayButtonLocator, image=self.selectedFrame, relief=None, command=self.__clickedOnDay, pressEffect=1, rolloverSound=None, clickSound=None)
+        self.dayButton = DirectButton(parent=self.dayButtonLocator, image=self.selectedFrame, relief=None, command=self.clickDayCell, pressEffect=1, rolloverSound=None, clickSound=None)
         self.numberWidget = DirectLabel(parent=self.numberLocator, relief=None, text=str(self.myDate.day), text_scale=0.04, text_align=TextNode.ACenter, text_font=ToontownGlobals.getInterfaceFont(), text_fg=Vec4(110 / 255.0, 126 / 255.0, 255 / 255.0, 1))
         self.attachMarker(self.numberLocator)
         self.listXorigin = 0
@@ -200,7 +202,7 @@ class CalendarGuiDay(DirectFrame):
         numItems = 0
         try:
             numItems = len(self.scrollList['items'])
-        except e:
+        except Exception:
             numItems = 0
 
         if numItems <= self.scrollList['numItemsVisible']:
@@ -388,7 +390,7 @@ class CalendarGuiDay(DirectFrame):
         startDate = datetime.date(self.myDate.year, holidayStart[0], holidayStart[1])
         endDate = datetime.date(self.myDate.year, holidayEnd[0], holidayEnd[1])
         if endDate < startDate:
-            endDate.year += 1
+            endDate = datetime.date(endDate.year + 1, endDate.month, endDate.day)
         if holidayId in TTLocalizer.HolidayNamesInCalendar:
             holidayName = TTLocalizer.HolidayNamesInCalendar[holidayId][0]
             holidayDesc = TTLocalizer.HolidayNamesInCalendar[holidayId][1]
@@ -504,15 +506,46 @@ class CalendarGuiDay(DirectFrame):
             self.setScale(1.0)
             self.setPos(0, 0, 0)
 
-    def changeDate(self, startDate, myDate):
+    def changeDate(self, startDate, myDate, holidayNotices=(), holidayDetailsCallback=None):
         self.startDate = startDate
         self.myDate = myDate
+        self.holidayNotices = holidayNotices
+        self.holidayDetailsCallback = holidayDetailsCallback
         self.scrollList.removeAndDestroyAllItems()
         self.update()
+
+    def addHolidayNotices(self):
+        notices = self.visibleHolidayNotices()
+        # The stock list spaces every row by the tallest item. Use its
+        # existing scroll arrows on days with a taller two-line notice.
+        self.scrollList['numItemsVisible'] = 2 if notices else 4
+        for title, deadlines in notices:
+            item = DirectButton(relief=None, text=title, text_scale=self.ScrollListTextSize, text_align=TextNode.ALeft,
+                                text_fg=(.12, .32, .21, 1), frameSize=(-.004, .219, -.040, .029),
+                                rolloverSound=None, clickSound=None, pressEffect=0,
+                                command=self.openHolidayNotice, extraArgs=[title, deadlines])
+            self.scrollList.addItem(item)
+
+    def visibleHolidayNotices(self):
+        if self.filter in (ToontownGlobals.CalendarFilterShowAll, ToontownGlobals.CalendarFilterShowOnlyHolidays):
+            return self.holidayNotices
+        return ()
+
+    def clickDayCell(self):
+        self.__clickedOnDay()
+        notices = self.visibleHolidayNotices()
+        # With one holiday notice, the whole date cell is also a touch target.
+        if len(notices) == 1:
+            self.holidayDetailsCallback(*notices[0])
+
+    def openHolidayNotice(self, title, deadlines):
+        self.__clickedOnDay()
+        self.holidayDetailsCallback(title, deadlines)
 
     def update(self):
         self.numberWidget['text'] = str(self.myDate.day)
         self.adjustForMonth()
+        self.addHolidayNotices()
         self.addWeeklyHolidays()
         self.collectTimedEvents()
         self.updateArrowButtons()

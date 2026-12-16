@@ -8,7 +8,6 @@ from direct.directnotify import DirectNotifyGlobal
 from toontown.battle import SuitBattleGlobals
 from . import SuitTimings
 from . import SuitDNA
-from toontown.toonbase import TTLocalizer
 TIME_BUFFER_PER_WPT = 0.25
 TIME_DIVISOR = 100
 DISTRIBUTE_TASK_CREATION = 0
@@ -46,10 +45,7 @@ class SuitBase:
 
     def setLevel(self, level):
         self.level = level
-        nameWLevel = TTLocalizer.SuitBaseNameWithLevel % {'name': self._name,
-         'dept': self.getStyleDept(),
-         'level': self.getActualLevel()}
-        self.setDisplayName(nameWLevel)
+        self.setCogLevelDisplayName(self.getActualLevel())
         attributes = SuitBattleGlobals.SuitAttributes[self.dna.name]
         self.maxHP = attributes['hp'][self.level]
         self.currHP = self.maxHP

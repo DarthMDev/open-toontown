@@ -67,7 +67,7 @@ class AstronNetMessenger(Messenger):
 
         messageType=self.__message2type[message]
         datagram.addUint16(messageType)
-        datagram.addString(str(dumps(sentArgs)))
+        datagram.addBlob32(dumps(sentArgs))       # (the stock code sent str(bytes), the text "b'...'", which no one can unpickle)
 
         return datagram
 
@@ -103,7 +103,7 @@ class AstronNetMessenger(Messenger):
             return
 
         message = self.__type2message[msgType]
-        sentArgs=loads(di.getBlob())
+        sentArgs=loads(di.getBlob32())
 
         if type(sentArgs) != list:
             self.notify.warning('Received non-list item in %s message: %r' %

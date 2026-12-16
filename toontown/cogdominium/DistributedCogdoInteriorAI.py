@@ -200,13 +200,17 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         return self.shopOwnerNpcId
 
     def getSOSNpcId(self):
-        return self.SOSCard
+        return self.SOSCard or 0          # a required field cannot be None (chooseSOSCard gives None for a difficulty outside 0-5)
+
+    def getFOType(self):
+        return ord(self.bldg.track)
 
     def __handleUnexpectedExit(self, toonId):
         self.notify.warning('toon: %d exited unexpectedly' % toonId)
         self.__removeToon(toonId)
         if self._game:
             self._game.handleToonDisconnected(toonId)
+            self._game.updateTimerPresence()
 
         if len(self.toons) == 0:
             self.timer.stop()
@@ -230,6 +234,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
 
         if self._game:
             self._game.handleToonWentSad(toonId)
+            self._game.updateTimerPresence()
 
         if len(self.toons) == 0:
             self.timer.stop()
@@ -253,6 +258,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self.accept(event, self.__handleUnexpectedExit, extraArgs = [
             toonId])
         self.accept('avatarDisconnected-%d' % toonId, self.__handleToonDisconnected)
+        self.accept('avatarReconnected-%d' % toonId, self.__handleToonReconnected)
         self.toons.append(toonId)
         self.responses[toonId] = 0
 
@@ -272,6 +278,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
 
         self.ignore(event)
         self.ignore('avatarDisconnected-%d' % toonId)
+        self.ignore('avatarReconnected-%d' % toonId)
         toon = self.air.doId2do.get(toonId)
         if toon:
             toon.clearInstanceInfo(self.doId if hasattr(self, 'doId') else None)
@@ -279,6 +286,8 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
     def __handleToonDisconnected(self, toonId):
         if toonId not in self.toons:
             return
+        if getattr(self, '_game', None):
+            self._game.updateTimerPresence()
         stateName = self.fsm.getCurrentState().getName()
         if stateName in ('WaitForAllToonsInside', 'Elevator', 'ReservesJoining'):
             if toonId in self.responses and self.responses[toonId] == 0:
@@ -290,6 +299,10 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
                         self.fsm.request('Game')
                     elif stateName == 'ReservesJoining':
                         self.b_setState('Battle')
+
+    def __handleToonReconnected(self, toonId):
+        if toonId in self.toons and getattr(self, '_game', None):
+            self._game.updateTimerPresence()
 
     def getCurrentFloor(self):
         return self.currentFloor
@@ -390,7 +403,6 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
             return
 
         if self.fsm.getCurrentState().getName() != 'WaitForAllToonsInside':
-            self.air.writeServerEvent('suspicious', avId, 'CogdoInteriorAI.setAvatarJoined: not in wait state')
             return
 
         avatar = self.air.doId2do.get(avId)
@@ -604,7 +616,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
 
     def exitGame(self):
         self.sendUpdate('setSOSNpcId', [
-            self.SOSCard])
+            self.SOSCard or 0])
         self.sendUpdate('setFOType', [
             ord(self.bldg.track)])
 
@@ -797,7 +809,8 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
             totalMaxHp += suit.maxHP
 
         for suit in deadSuits:
-            self.activeSuits.remove(suit)
+            if suit in self.activeSuits:
+                self.activeSuits.remove(suit)
 
         if len(self.reserveSuits) > 0 and len(self.activeSuits) < 4:
             self.joinedReserves = []

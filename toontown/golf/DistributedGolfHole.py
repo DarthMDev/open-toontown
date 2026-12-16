@@ -1,7 +1,7 @@
 import math
 import random
 import time
-from panda3d.core import TextNode, BitMask32, Point3, Vec3, Vec4, deg2Rad, Mat3, NodePath, VBase4, CollisionTraverser, CollisionSegment, CollisionNode, CollisionHandlerQueue
+from panda3d.core import TextNode, BitMask32, Point3, Vec3, Vec4, deg2Rad, Mat3, NodePath, VBase4, CollisionTraverser, CollisionSegment, CollisionNode, CollisionHandlerQueue, CollisionSphere, TransparencyAttrib
 from panda3d.ode import OdeRayGeom
 from direct.distributed import DistributedObject
 from direct.directnotify import DirectNotifyGlobal
@@ -23,7 +23,7 @@ from toontown.golf import GolfHoleBase
 from toontown.distributed import DelayDelete
 
 class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, GolfHoleBase.GolfHoleBase):
-    defaultTransitions = {'Off': ['Cleanup', 'ChooseTee', 'WatchTee'],
+    defaultTransitions = {'Off': ['Cleanup', 'ChooseTee', 'WatchTee', 'Aim', 'WatchAim'],
      'ChooseTee': ['Aim', 'Cleanup'],
      'WatchTee': ['WatchAim',
                   'Cleanup',
@@ -70,6 +70,7 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         GolfHoleBase.GolfHoleBase.__init__(self, 1)
         FSM.__init__(self, 'Golf_%s_FSM' % self.id)
         self.currentGolfer = 0
+        self.currentGolferActive = False
         self.ballDict = {}
         self.ballShadowDict = {}
         self.holeNodes = []
@@ -89,6 +90,8 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         self.inPlayBack = 0
         self.swingInterval = None
         self.sfxInterval = None
+        self.perfectIval = None
+        self.perfectText = None
         self.isLookingAtPutt = False
         self.clubs = {}
         self.camInterval = None
@@ -123,7 +126,6 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
     def announceGenerate(self):
         DistributedPhysicsWorld.DistributedPhysicsWorld.announceGenerate(self)
         self.setup()
-        self.sendReady()
         self.request('Off')
         index = 1
         for avId in self.avIdList:
@@ -134,23 +136,24 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         if self.avIdList:
             avId = self.avIdList[0]
             self.currentGolfer = avId
-        self.currentGolferActive = False
+        self.startSim()
+        self.sendReady()
 
     def delete(self):
         self.removePlayBackDelayDelete()
+        if self.golfCourseRequest:
+            self.cr.relatedObjectMgr.abortRequest(self.golfCourseRequest)
         self.request('Cleanup')
         taskMgr.remove(self.golfPowerTaskName)
         DistributedPhysicsWorld.DistributedPhysicsWorld.delete(self)
         GolfHoleBase.GolfHoleBase.delete(self)
-        if hasattr(self, 'perfectIval'):
-            self.perfectIval.pause()
-            del self.perfectIval
+        self.cancelPlaybackResult()
         self.golfCourse = None
         if self.teeInstructions:
             self.teeInstructions.destroy()
             self.teeInstructions = None
         if self.aimInstructions:
-            self.aimInstructions.destory()
+            self.aimInstructions.destroy()
             self.aimInstructions = None
         if self.powerReminder:
             self.powerReminder.destroy()
@@ -387,6 +390,7 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         self.powerBar.hide()
         self.accept('tab', self.tabKeyPressed)
         self.putAwayAllToons()
+        base.transitions.loadIris()
         base.transitions.irisOut(t=0)
         self.dropShadowModel = loader.loadModel('phase_3/models/props/drop_shadow')
         self.dropShadowModel.setColor(0, 0, 0, 0.5)
@@ -483,6 +487,8 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         self.powerBar['text'] = ''
 
     def sendSwingInfo(self):
+        if self.golfCourse.leavePending:
+            return
         kickHimOut = self.updateWarning()
         if kickHimOut:
             return
@@ -528,6 +534,8 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         return retval
 
     def assignRecordSwing(self, avId, cycleTime, power, x, y, z, dirX, dirY, commonObjectData):
+        if self.awaitingResume() or avId != self.currentGolfer or avId in self.golfCourse.exitedAvIdList:
+            return
         ball = self.ballDict[avId]['golfBall']
         holdBallPos = ball.getPosition()
         self.useCommonObjectData(commonObjectData)
@@ -614,7 +622,7 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
             self.ballFollow.headsUp(self.holeBottomNodePath)
         self.camPivot.setP(self.DefaultCamP)
         self._golfBarrierCollection = self.terrainModel.findAllMatches('**/collision?')
-        self._camAdjust = ScratchPad()
+        self._camAdjust = PythonUtil.ScratchPad()
         self._camAdjust.iters = 0
         self._camAdjust.lower = self.DefaultCamP
         self._camAdjust.upper = self.MaxCamP
@@ -768,6 +776,8 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         return
 
     def sendTeeInfo(self):
+        if self.golfCourse.leavePending:
+            return
         self.sendUpdate('setAvatarTee', [self.localTempTee])
         self.localAvatarChosenTee = True
 
@@ -995,6 +1005,7 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         self.notify.debug('Exiting Playback')
         if self.swingInterval:
             self.swingInterval.pause()
+        self.removePlayBackDelayDelete()
         av = base.cr.doId2do.get(self.currentGolfer)
         if av:
             if self.ballWillGoInHole:
@@ -1013,6 +1024,9 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
                 av.b_setAnimState('neutral')
         taskMgr.remove('playback task')
         self.curGolfBall().disable()
+        if self.currentGolfer in self.golfCourse.exitedAvIdList:
+            self.curGolfBallGeom().hide()
+            self.curBallShadow().hide()
         self.readyCurrentGolfer(None)
         self.inPlayBack = 0
         if self.powerReminder:
@@ -1077,6 +1091,7 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
                 textStr = TTLocalizer.GolfShotDesc[diff]
         perfectTextSubnode = hidden.attachNewNode(self.__genText(textStr))
         perfectText = hidden.attachNewNode('perfectText')
+        self.perfectText = perfectText
         perfectTextSubnode.reparentTo(perfectText)
         frame = self.__textGen.getCardActual()
         offsetY = -abs(frame[2] + frame[3]) / 2.0 - 1.35
@@ -1100,6 +1115,14 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
             soundTrack.append(SoundInterval(self.kickedOutSfx))
         self.perfectIval = Parallel(textTrack, soundTrack, animTrack)
         self.perfectIval.start()
+
+    def cancelPlaybackResult(self):
+        if self.perfectIval:
+            self.perfectIval.pause()
+            self.perfectIval = None
+        if self.perfectText:
+            self.perfectText.removeNode()
+        self.perfectText = None
 
     def __playbackTask(self, task):
         return self.playBackFrame(task)
@@ -1242,6 +1265,8 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         self.performSwing(self, ball, power, x, y)
 
     def ballMovie2Client(self, cycleTime, avId, movie, spinMovie, ballInFrame, ballTouchedHoleFrame, ballFirstTouchedHoleFrame, commonObjectData):
+        if self.awaitingResume():
+            return
         self.notify.debug('received Movie, number of frames %s %s ballInFrame=%d ballTouchedHoleFrame=%d ballFirstTouchedHoleFrame=%d' % (len(movie),
          len(spinMovie),
          ballInFrame,
@@ -1273,13 +1298,26 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         self.request('Playback')
 
     def golfersTurn(self, avId):
-        self.readyCurrentGolfer(avId)
+        if self.awaitingResume():
+            return
+        self.prepareNextGolfer(avId)
         if avId == localAvatar.doId:
             self.setCamera2Ball()
             self.request('Aim')
         else:
             self.setCamera2Ball()
             self.request('WatchAim')
+
+    def prepareNextGolfer(self, avId):
+        # Finish local playback cleanup while it still owns the old golfer and ball.
+        # A delayed result animation must not acknowledge the next server turn.
+        if self.state == 'Playback':
+            if self.sfxInterval:
+                self.sfxInterval.pause()
+                self.sfxInterval = None
+            self.request('Wait')
+        self.cancelPlaybackResult()
+        self.readyCurrentGolfer(avId)
 
     def readyCurrentGolfer(self, avId):
         for index in self.ballDict:
@@ -1338,13 +1376,42 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
             self.cr.relatedObjectMgr.abortRequest(self.golfCourseRequest)
             self.golfCourseRequest = self.cr.relatedObjectMgr.requestObjects([self.golfCourseDoId], eachCallback=self.__gotGolfCourse)
         else:
-            self.scoreBoard = self.golfCourse.scoreBoard
-            self.scoreBoard.hide()
+            self.__gotGolfCourse(self.golfCourse)
 
     def __gotGolfCourse(self, golfCourse):
         self.golfCourseRequest = None
         self.golfCourse = golfCourse
+        self.scoreBoard = golfCourse.scoreBoard
+        if self.scoreBoard:
+            self.scoreBoard.hide()
         return
+
+    def awaitingResume(self):
+        return getattr(self.cr, 'golfResumeCourseId', None) == self.golfCourseDoId
+
+    def restoreTurn(self, snapshot):
+        avId = snapshot['golfer']
+        balls = snapshot['balls']
+        if (self.state != 'Off' or avId not in self.ballDict or avId not in self.cr.doId2do
+                or {ball[0] for ball in balls} != set(self.ballDict)):
+            return False
+        self.scoreBoard = self.golfCourse.scoreBoard
+        self.scoreBoard.hide()
+        self.needToDoFlyOver = False
+        for golfer, tee, position, playing in balls:
+            self.teeChosen[golfer] = tee
+            if tee >= 0:
+                self.ballDict[golfer]['golfBall'].setPosition(Point3(*position))
+                if playing:
+                    self.ballDict[golfer]['golfBallGeom'].show()
+                    self.ballShadowDict[golfer].show()
+        self.placeBodies()
+        base.transitions.noIris()
+        if self.teeChosen[avId] < 0:
+            self.golferChooseTee(avId)
+        else:
+            self.golfersTurn(avId)
+        return True
 
     def __genText(self, text):
         self.__textGen.setText(text)
@@ -1411,7 +1478,9 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         return Task.cont
 
     def golferChooseTee(self, avId):
-        self.readyCurrentGolfer(avId)
+        if self.awaitingResume():
+            return
+        self.prepareNextGolfer(avId)
         self.putAwayAllToons()
         if self.needToDoFlyOver and self.doFlyOverMovie(avId):
             pass
@@ -1426,7 +1495,7 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
             self.takeOutToon(self.currentGolfer)
 
     def setAvatarTempTee(self, avId, tempTee):
-        if self.state != 'WatchTee':
+        if self.state != 'WatchTee' or avId in self.golfCourse.exitedAvIdList:
             return
         if avId != self.currentGolfer:
             self.notify.warning('setAvatarTempTee avId=%s not equal to self.currentGolfer=%s' % (avId, self.currentGolfer))
@@ -1440,6 +1509,8 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         self.changeTee(finalTee)
 
     def setTempAimHeading(self, avId, heading):
+        if avId in self.golfCourse.exitedAvIdList:
+            return
         if avId != self.currentGolfer:
             self.notify.warning('setAvatarTempTee avId=%s not equal to self.currentGolfer=%s' % (avId, self.currentGolfer))
             return
@@ -1554,10 +1625,17 @@ class DistributedGolfHole(DistributedPhysicsWorld.DistributedPhysicsWorld, FSM, 
         return True
 
     def avExited(self, avId):
-        if self.state == 'Playback' and self.currentGolfer == avId:
-            pass
-        else:
+        if self.currentGolfer == avId:
+            if self.state == 'Playback':
+                return  # Other golfers can finish watching the accepted movie.
+            if self.flyOverInterval and self.flyOverInterval.isPlaying():
+                self.flyOverInterval.pause()
+                self.titleLabel.hide()
+                base.camera.reparentTo(self.ballFollow)
+                base.camera.setPosHpr(self.camPosBallFollow, self.camHprBallFollow)
+        if avId in self.ballDict:
             self.ballDict[avId]['golfBallGeom'].hide()
+            self.ballShadowDict[avId].hide()
 
     def orientCameraRay(self):
         pos = base.camera.getPos(self.terrainModel)

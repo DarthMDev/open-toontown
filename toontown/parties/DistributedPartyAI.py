@@ -1,122 +1,247 @@
-"""A party going on (ported from the original game): its grounds, clock, decorations, guests and activities."""
-import datetime
-import traceback
-import types
+#-------------------------------------------------------------------------------
+# Contact: Shawn Patton
+# Created: Sep 2008
+#
+# Purpose: DistributedPartyAI controls message passing to the client for parties
+#
+#-------------------------------------------------------------------------------
 from direct.directnotify import DirectNotifyGlobal
 from direct.distributed.DistributedObjectAI import DistributedObjectAI
-from toontown.parties import PartyGlobals, PartyUtils
-from toontown.parties.PartyStoreAI import partyTuple
 
-A = PartyGlobals.ActivityIds
+from toontown.parties import PartyGlobals
+from toontown.parties import PartyUtils
 
+from toontown.parties.PartyActivitiesAI import ACTIVITY_CLASSES
 
-def activityClass(activityId):
-    """The server object for an activity, or None for activities that have none (the clock) or aren't made yet."""
-    from toontown.parties import PartyActivitiesAI as P
-    return P.ACTIVITY_CLASSES.get(activityId)
-
+# which server object runs each party activity (the clock has none); the Valentine's and winter versions are in this list too
+ActivityIdsToClasses = dict(ACTIVITY_CLASSES)
+ActivityIdsToClasses[PartyGlobals.ActivityIds.PartyClock] = None
 
 class DistributedPartyAI(DistributedObjectAI):
-    notify = DirectNotifyGlobal.directNotify.newCategory('DistributedPartyAI')
+    notify = DirectNotifyGlobal.directNotify.newCategory("DistributedPartyAI")
 
-    def __init__(self, air, hostId, zoneId, partyId, partyInfo, endTime):
+    def __init__(self, air, avId, zoneId, partyInfo, inviteeIds):
         DistributedObjectAI.__init__(self, air)
-        self.hostId = hostId
-        self.partyZoneId = zoneId
-        self.partyId = partyId
-        self.info = partyInfo
-        # (the activities, ported from the original game, read the party's info as attributes)
-        self.partyInfo = types.SimpleNamespace(partyId=partyId, hostId=hostId, isPrivate=partyInfo['isPrivate'],
-                                               inviteTheme=partyInfo['inviteTheme'])
-        self.endTime = endTime
-        self.inviteeIds = list(partyInfo['invitees'])
-        self.avIdsAtParty = []
-        self.startedTime = datetime.datetime.now()
-        tm = getattr(air, 'toontownTimeManager', None)
-        if tm is not None:
-            self.startedTime = tm.getCurServerDateTime().replace(tzinfo=None)
-        self.partyClockInfo = (0, 0, 0)
-        for a in partyInfo['activities']:
-            if a[0] == A.PartyClock:      # (the clock is drawn by the clients; it has no server object)
-                self.partyClockInfo = (a[1], a[2], a[3])
-        self.activityObjects = []
 
+        self.notify.debug("created with avId = %s, zoneId = %s, and partyInfo=%s" % (avId, zoneId, partyInfo))
+        self.avId = avId
+        self.zoneId = zoneId
+        self.partyInfo = partyInfo
+        self.inviteeIds = inviteeIds
+        self.partyStartedTime = self.air.toontownTimeManager.getCurServerDateTime()
+        self.partyClockInfo = (0,0,0)
+        
+        # For the party clock, we need to set aside the x, y, and h
+        for activity in self.partyInfo.activityList:
+            if activity.activityId == PartyGlobals.ActivityIds.PartyClock:
+                self.partyClockInfo = (activity.x, activity.y, activity.h)
+
+        self.hostName = ""
+        # try to get the host name at this point here
+        toon = simbase.air.doId2do.get(self.partyInfo.hostId)
+        if toon:
+            self.hostName = toon.getName()            
+                                                
+        # Keep track of the parties state for toon's coming in to the party
+        self.isPartyEnding = False
+        self.activityObjects = []
+                
+    def getPartyState(self):    
+        return self.isPartyEnding        
+        
+    def b_setPartyState(self, partyState):    
+        self.isPartyEnding = partyState 
+        self.sendUpdate("setPartyState", [partyState])       
+    
     def generate(self):
+        DistributedPartyAI.notify.debug("DistParty generate: %s" % self.doId)
         DistributedObjectAI.generate(self)
-        cannons = None
-        for a in self.info['activities']:
-            activityId, gx, gy, gh = a
-            cls = activityClass(activityId)
-            if cls is None:
+
+        self.air.writeServerEvent("party_generate",self.partyInfo.partyId, "%d|%d" % (self.doId,self.partyInfo.hostId))
+        
+        # Log that a GM party has been generated.
+        try:
+            host = simbase.air.doId2do.get(self.partyInfo.hostId)
+            if host.hasGMName():
+                self.air.writeServerEvent("party_generate_gm", self.partyInfo.partyId, "%s" % self.partyInfo.hostId)
+                assert self.notify.debug("GM-%s's party has started." % self.partyInfo.hostId)
+        except:
+            pass
+
+        # We want to initialize all the activities that are at this party.
+        # We'll loop through the activityList and see if we can import, create,
+        # and generate the relevant AI class.  This code assumes that the
+        # activity classes are named according to the enum
+        # PartyGlobals.ActivityIds
+        # for example:
+        #     PartyGlobals.ActivityIds.PartyCatch would load
+        #     DistributedPartyCatchActivityAI
+        for activity in self.partyInfo.activityList:
+            # Location and heading in the activityList is in party space, so
+            # we convert them to Panda space before passing them into the
+            # activities
+            #activityName = PartyGlobals.ActivityIds.getString(activity.activityId)
+            x = PartyUtils.convertDistanceFromPartyGrid(activity.x, 0)
+            y = PartyUtils.convertDistanceFromPartyGrid(activity.y, 1)
+            h = PartyUtils.convertDegreesFromPartyGrid(activity.h)
+            # Skip the party clock...
+            if activity.activityId == PartyGlobals.ActivityIds.PartyClock:
                 continue
-            x = PartyUtils.convertDistanceFromPartyGrid(gx, 0)
-            y = PartyUtils.convertDistanceFromPartyGrid(gy, 1)
-            h = PartyUtils.convertDegreesFromPartyGrid(gh)
+
+            # Special case for cannon, add another cannon instead of creating
+            # a new instance of the cannon activity
+            if activity.activityId == PartyGlobals.ActivityIds.PartyCannon and \
+               self.getCannonActivity():
+                self.getCannonActivity().spawnCannonAt(x, y, h)
+                continue
+
+            actClass = ActivityIdsToClasses.get(activity.activityId)
+            if actClass is None:
+                continue
             try:
-                if activityId == A.PartyCannon and cannons is not None:
-                    cannons.spawnCannonAt(x, y, h)        # (every cannon on the grounds belongs to one cannon activity)
-                    continue
-                act = cls(self.air, self.doId, x, y, h)
-                act.generateWithRequired(self.zoneId)    # (the cannon activity places its first cannon itself)
-                self.activityObjects.append(act)
-                if activityId == A.PartyCannon:
-                    cannons = act
+                newAct = actClass(self.air, self.doId, x, y ,h)
+                newAct.generateWithRequired(self.zoneId)
+                self.activityObjects.append(newAct)
             except Exception:
-                self.notify.warning('could not make activity %s: %s' % (activityId, traceback.format_exc()))
-
-    def delete(self):
+                import traceback
+                self.notify.warning('could not make activity %s: %s' % (activity.activityId, traceback.format_exc()))
+                
+    def getCannonActivity(self):
+        result = None
         for act in self.activityObjects:
-            if not act.isDeleted():
-                act.requestDelete()
-        self.activityObjects = []
-        DistributedObjectAI.delete(self)
+            if "DistributedPartyCannonActivityAI" in str(act.__class__):
+                result = act
+                break
+        return result
 
-    # required fields
     def getPartyClockInfo(self):
         return self.partyClockInfo
+
+    def getAvIdsAtParty(self):
+        return self.air.partyManager.zoneIdToGuestAvIds[self.zoneId]
+
+    def getPartyStartedTime(self):
+        return self.partyStartedTime.strftime("%Y-%m-%d %H:%M:%S")
 
     def getInviteeIds(self):
         return self.inviteeIds
 
-    def getPartyState(self):
-        return False              # (True means the party is ending)
-
     def getPartyInfoTuple(self):
-        info = dict(self.info)
-        info['status'] = PartyGlobals.PartyStatus.Started
-        return partyTuple(self.partyId, info)
+        startTime = self.partyInfo.startTime
+        endTime = self.partyInfo.endTime
+        formattedActivities = []
+        for activity in self.partyInfo.activityList:
+            oneActivity = (activity.activityId,
+                           activity.x,
+                           activity.y,
+                           activity.h,
+                           )
+            formattedActivities.append(oneActivity)
+        formattedDecors = []
+        for decor in self.partyInfo.decors:
+            oneDecor = (decor.decorId,
+                        decor.x,
+                        decor.y,
+                        decor.h,
+                        )
+            formattedDecors.append(oneDecor)
+        isPrivate = self.partyInfo.isPrivate
+        inviteTheme = self.partyInfo.inviteTheme
+            
+        return (
+            self.partyInfo.partyId,
+            self.partyInfo.hostId,
+            startTime.year,
+            startTime.month,
+            startTime.day,
+            startTime.hour,
+            startTime.minute,
+            endTime.year,
+            endTime.month,
+            endTime.day,
+            endTime.hour,
+            endTime.minute,
+            isPrivate,
+            inviteTheme,
+            formattedActivities,
+            formattedDecors,
+            self.partyInfo.status,
+        )
 
-    def getAvIdsAtParty(self):
-        return self.avIdsAtParty
+    def delete(self):
+        DistributedPartyAI.notify.debug("DistParty delete: %s" % self.doId)
+        self.ignoreAll()
+        try:
+            self.Party_deleted
+            DistributedPartyAI.notify.debug("party already deleted: %s" % self.Party_deleted)
+        except:
+            DistributedPartyAI.notify.debug("completing party delete: %s" % self.__dict__.get("zoneId"))
+            self.air.writeServerEvent("party_delete",self.partyInfo.partyId, "%d|%d" % (self.doId,self.partyInfo.hostId))
+            self.Party_deleted = self.zoneId
+            for activityObj in self.activityObjects:
+                activityObj.requestDelete()
+            self.activityObjects = []
+            DistributedObjectAI.delete(self)
+            
 
-    def getPartyStartedTime(self):
-        return self.startedTime.strftime('%Y-%m-%d %H:%M:%S')
+    def unload(self):
+        self.notify.debug("unload")
 
-    def getHostName(self):
-        return self.info.get('hostName', '')
-
-    def isInActivity(self, avId):
-        return any(act.isInActivity(avId) for act in self.activityObjects if hasattr(act, 'isInActivity'))
-
-    def b_setPartyState(self, ending):
-        self.sendUpdate('setPartyState', [ending])
-
-    # guests
     def avIdEnteredParty(self, avId):
         senderId = self.air.getAvatarIdFromSender()
-        if senderId != avId or avId in self.avIdsAtParty:
+        if senderId != avId:
+            self.air.writeServerEvent('suspicious', senderId, 'someone else trying to enter a party for this avatar: avId = %d' % avId)
             return
-        self.avIdsAtParty.append(avId)
-        self.sendUpdate('setAvIdsAtParty', [self.avIdsAtParty])
-        self.air.partyManager.guestArrived(self, avId)
+        if not self.hostName and self.avId == self.partyInfo.hostId:
+            # if we don't have a hostname yet try again
+            toon = simbase.air.doId2do.get(self.partyInfo.hostId)
+            if toon:
+                toonName = toon.getName()
+                if toonName:
+                    self.b_setHostName(toonName)
+            
+        self.sendUpdate("setAvIdsAtParty", [self.air.partyManager.zoneIdToGuestAvIds[self.zoneId]])
+        totalMoney = -1
+        av = simbase.air.doId2do.get(avId)
+        if av:
+            totalMoney = av.getTotalMoney()
+        self.air.writeServerEvent("party_enter",self.partyInfo.partyId, "%d|%d" % (avId,totalMoney))
 
-    def avIdLeft(self, avId):
-        if avId in self.avIdsAtParty:
-            self.avIdsAtParty.remove(avId)
-            if not self.isDeleted():
-                self.sendUpdate('setAvIdsAtParty', [self.avIdsAtParty])
-        for act in self.activityObjects:
-            try:
-                act.toonLeftParty(avId)
-            except Exception:
-                pass
+    def initPartyData(self):
+        pass
+
+    def destroyPartyData(self):
+        if hasattr(self, "Party_deleted"):
+            DistributedPartyAI.notify.debug("destroyPartyData: party already deleted: %s" % self.Party_deleted)
+            return
+        DistributedPartyAI.notify.debug("destroyPartyData: %s" % self.__dict__.get("zoneId"))
+        self.releaseZoneData()
+
+    def getHostName(self):
+        """Return the host name."""
+        return self.hostName
+
+    def setHostName(self, newName):
+        """Set the hostname on the AI only."""
+        self.hostName = newName
+
+    def b_setHostName(self, newName):
+        """Set the hostname on the ai and client"""
+        self.setHostName(newName)
+        self.d_setHostName(newName)
+
+    def d_setHostName(self, newName):
+        """Send the host name to the client."""
+        self.sendUpdate("setHostName", [newName])        
+    
+    def isInActivity(self, avId):
+        """Return true if the avId is busy with an activity."""
+        result = False
+        for actObj in self.activityObjects:
+            if actObj.isInActivity(avId):
+                result = True
+                break
+        return result
+        
+    
+    

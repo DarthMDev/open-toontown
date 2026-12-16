@@ -612,6 +612,7 @@ class LoginScreen(StateData.StateData, GuiScreen.GuiScreen):
                 self.cr.whiteListChatEnabled = 1
             else:
                 self.cr.whiteListChatEnabled = 0
+            self.cr.typedWhispersEnabled = responseData.get('typedWhispersEnabled') is True
             self.lastLoggedInStr = responseData.get('lastLoggedInStr')
             self.cr.lastLoggedIn = datetime.now()
             if hasattr(self.cr, "toontownTimeManager"):

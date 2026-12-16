@@ -5,6 +5,7 @@ from direct.gui.DirectGui import *
 from panda3d.core import *
 from . import NPCToons
 from toontown.toonbase import TTLocalizer
+from toontown.toonbase import ToontownGlobals
 from toontown.fishing import FishSellGUI
 from direct.task.Task import Task
 
@@ -18,6 +19,7 @@ class DistributedNPCFisherman(DistributedNPCToonBase):
         self.popupInfo = None
         self.fishGui = None
         self.lerpCameraSeq = None
+        self.estatePost = None
         return
 
     def disable(self):
@@ -51,6 +53,12 @@ class DistributedNPCFisherman(DistributedNPCToonBase):
         if not npcOrigin.isEmpty():
             self.reparentTo(npcOrigin)
             self.clearMat()
+        elif getattr(self.cr.playGame.hood, 'id', None) == ToontownGlobals.MyEstate:
+            # an estate has no npc_fisherman_origin node: the fisherman stands at the pond, at the spot the server and this game agree on
+            from toontown.estate import HouseGlobals
+            self.reparentTo(render)
+            self.estatePost = HouseGlobals.estateFishermanPosHpr
+            self.setPosHpr(*self.estatePost)
         else:
             self.notify.warning('announceGenerate: Could not find npc_fisherman_origin_' + str(self.posIndex))
         return
@@ -87,6 +95,10 @@ class DistributedNPCFisherman(DistributedNPCToonBase):
         self.startLookAround()
         self.detectAvatars()
         self.clearMat()
+        if self.estatePost is not None:
+            # clearMat sends him to the origin of whatever he hangs from; in an estate that is the whole world's origin, so
+            # put him back at his post instead of leaving him wherever that is
+            self.setPosHpr(*self.estatePost)
         if self.isLocalToon:
             self.freeAvatar()
         return Task.done

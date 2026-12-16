@@ -72,6 +72,8 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
 
     def setAvatarReadyHole(self):
         self.notify.debugStateCall(self)
+        if self.golfCourse.currentHole is not self:
+            return
         avId = self.air.getAvatarIdFromSender()
         self.golfCourse.avatarReadyHole(avId)
 
@@ -104,6 +106,7 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
 
         if safety != 50:
             golferId = self.golfCourse.getGolferIds()[self.activeGolferIndex]
+            self.activeGolferId = golferId
             if self.teeChosen[golferId] == -1:
                 self.sendUpdate('golferChooseTee', [golferId])
                 self.request('WaitTee')
@@ -133,23 +136,26 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
             return False
 
     def turnDone(self):
-        self.notify.debug('Turn Done')
-        avId = self.air.getAvatarIdFromSender()
-        if self.barrierPlayback:
-            self.barrierPlayback.clear(avId)
+        self.acknowledgePlayback(self.air.getAvatarIdFromSender())
 
-    def ballInHole(self, golferId=None):
-        self.notify.debug('ballInHole')
-        if golferId:
-            avId = golferId
-        else:
-            avId = self.air.getAvatarIdFromSender()
-        self.golfCourse.setBallIn(avId)
-        if self.golfCourse.isCurHoleDone():
-            self.notify.debug('ballInHole doing nothing')
-        else:
-            self.notify.debug('ballInHole calling self.selectNextGolfer')
-            self.selectNextGolfer()
+    def ballInHole(self):
+        # Legacy client notification: only the accepted shot can finish the hole.
+        avId = self.air.getAvatarIdFromSender()
+        if avId == self.activeGolferId:
+            self.acknowledgePlayback(avId)
+
+    def acknowledgePlayback(self, avId):
+        barrier = self.barrierPlayback
+        if (self.isCurrentHole() and self.state == 'WaitPlayback' and barrier
+                and self.golfCourse.hasParticipant(avId) and avId in barrier.getPendingToons()):
+            barrier.clear(avId)
+
+    def isCurrentHole(self):
+        return self.golfCourse.currentHole is self and self.golfCourse.state == 'PlayHole'
+
+    def canPlayTurn(self, avId, state):
+        return (self.isCurrentHole() and self.state == state and avId == self.activeGolferId
+                and self.golfCourse.checkGolferPlaying(avId))
 
     def getHoleId(self):
         return self.holeId
@@ -221,6 +227,8 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
 
     def postSwing(self, cycleTime, power, x, y, z, dirX, dirY):
         avId = self.air.getAvatarIdFromSender()
+        if not self.canPlayTurn(avId, 'WaitSwing') or self.storeAction is not None:
+            return
         self.storeAction = [
          avId, cycleTime, power, x, y, z, dirX, dirY]
         if self.commonHoldData:
@@ -228,73 +236,71 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
 
     def postSwingState(self, cycleTime, power, x, y, z, dirX, dirY, curAimTime, commonObjectData):
         self.notify.debug('postSwingState')
-        if not self.golfCourse.getStillPlayingAvIds():
-            return
         avId = self.air.getAvatarIdFromSender()
+        if not self.canPlayTurn(avId, 'WaitSwing') or self.storeAction is not None:
+            return
+        simulator = self.choosePlayerToSimulate()
+        if not simulator:
+            return
         self.storeAction = [avId, cycleTime, power, x, y, z, dirX, dirY]
         self.commonHoldData = commonObjectData
-        self.trustedPlayerId = self.choosePlayerToSimulate()
+        self.trustedPlayerId = simulator
         self.sendUpdateToAvatarId(self.trustedPlayerId, 'assignRecordSwing', [avId, cycleTime, power, x, y, z, dirX, dirY, commonObjectData])
         self.golfCourse.addAimTime(avId, curAimTime)
 
     def choosePlayerToSimulate(self):
-        stillPlaying = self.golfCourse.getStillPlayingAvIds()
-        playerId = 0
+        stillPlaying = [avId for avId in self.golfCourse.getStillPlayingAvIds()
+                        if avId not in self.golfCourse.resumingGolfers]
+        if not stillPlaying:
+            return 0
         if simbase.air.config.GetBool('golf-trust-driver-first', 0):
-            if stillPlaying:
-                playerId = stillPlaying[0]
-        else:
-            playerId = random.choice(stillPlaying)
-        return playerId
+            return stillPlaying[0]
+        return random.choice(stillPlaying)
 
     def ballMovie2AI(self, cycleTime, avId, movie, spinMovie, ballInFrame, ballTouchedHoleFrame, ballFirstTouchedHoleFrame, commonObjectData):
         sentFromId = self.air.getAvatarIdFromSender()
-        if sentFromId == self.trustedPlayerId:
-            lastFrameNum = len(movie) - 2
-            if lastFrameNum < 0:
-                lastFrameNum = 0
-            lastFrame = movie[lastFrameNum]
-            lastPos = Vec3(lastFrame[1], lastFrame[2], lastFrame[3])
-            self.ballPos[avId] = lastPos
-            self.golfCourse.incrementScore(avId)
-            for id in self.golfCourse.getStillPlayingAvIds():
-                if not id == sentFromId:
-                    self.sendUpdateToAvatarId(id, 'ballMovie2Client', [cycleTime, avId, movie, spinMovie, ballInFrame, ballTouchedHoleFrame, ballFirstTouchedHoleFrame, commonObjectData])
+        if (not self.canPlayTurn(avId, 'WaitSwing') or not self.storeAction
+                or self.storeAction[0] != avId or sentFromId != self.trustedPlayerId
+                or not self.golfCourse.hasParticipant(sentFromId)):
+            return
+        if len(movie) < 2 or len(spinMovie) < 2:
+            self.doAction()
+            return
+        lastFrame = movie[-2]
+        self.ballPos[avId] = Vec3(lastFrame[1], lastFrame[2], lastFrame[3])
+        self.clearPendingSwing()
+        self.golfCourse.incrementScore(avId)
+        self.request('WaitPlayback')
+        for golfer in self.golfCourse.getStillPlayingAvIds():
+            if golfer != sentFromId:
+                self.sendUpdateToAvatarId(golfer, 'ballMovie2Client', [cycleTime, avId, movie, spinMovie, ballInFrame, ballTouchedHoleFrame, ballFirstTouchedHoleFrame, commonObjectData])
 
-            if self.state == 'WaitPlayback' or self.state == 'WaitTee':
-                self.notify.warning('ballMovie2AI requesting from %s to WaitPlayback' % self.state)
-            self.request('WaitPlayback')
-        else:
-            if self.trustedPlayerId == None:
-                return
-            else:
-                self.doAction()
+    def clearPendingSwing(self):
+        self.storeAction = None
+        self.commonHoldData = None
         self.trustedPlayerId = None
-        return
 
     def performReadyAction(self):
         avId = self.storeAction[0]
-        if self.state == 'WaitPlayback':
-            self.notify.debugStateCall(self)
-            self.notify.debug('ignoring the postSwing for avId=%d since we are in WaitPlayback' % avId)
+        if not self.canPlayTurn(avId, 'WaitSwing'):
             return
-        if avId == self.activeGolferId:
-            self.golfCourse.incrementScore(self.activeGolferId)
-        else:
-            self.notify.warning('activGolferId %d not equal to sender avId %d' % (self.activeGolferId, avId))
+        self.golfCourse.incrementScore(avId)
         if avId not in self.golfCourse.drivingToons:
             position = self.ballPos[avId]
         else:
             position = Vec3(self.storeAction[3], self.storeAction[4], self.storeAction[5])
         self.useCommonObjectData(self.commonHoldData)
         newPos = self.trackRecordBodyFlight(self.ball, self.storeAction[1], self.storeAction[2], position, self.storeAction[6], self.storeAction[7])
-        if self.state == 'WaitPlayback' or self.state == 'WaitTee':
-            self.notify.warning('performReadyAction requesting from %s to WaitPlayback' % self.state)
-        self.request('WaitPlayback')
-        self.sendUpdate('ballMovie2Client', [self.storeAction[1], avId, self.recording, self.aVRecording, self.ballInHoleFrame, self.ballTouchedHoleFrame, self.ballFirstTouchedHoleFrame, self.commonHoldData])
         self.ballPos[avId] = newPos
         self.trustedPlayerId = None
+        self.request('WaitPlayback')
+        self.sendUpdate('ballMovie2Client', [self.storeAction[1], avId, self.recording, self.aVRecording, self.ballInHoleFrame, self.ballTouchedHoleFrame, self.ballFirstTouchedHoleFrame, self.commonHoldData])
         return
+
+    def upSetCommonObjects(self, objectData):
+        avId = self.air.getAvatarIdFromSender()
+        if self.canPlayTurn(avId, 'WaitSwing') and self.trustedPlayerId is None:
+            DistributedPhysicsWorldAI.DistributedPhysicsWorldAI.upSetCommonObjects(self, objectData)
 
     def postResult(self, cycleTime, avId, recording, aVRecording, ballInHoleFrame, ballTouchedHoleFrame, ballFirstTouchedHoleFrame):
         pass
@@ -328,10 +334,18 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
         return retval
 
     def handleWaitPlaybackDone(self):
-        if self.isCurBallInHole(self.activeGolferId) or self.hasCurGolferReachedMaxSwing():
-            if self.activeGolferId:
-                self.ballInHole(self.activeGolferId)
-        else:
+        barrier = self.barrierPlayback
+        if not barrier or not self.isCurrentHole() or self.state != 'WaitPlayback':
+            return
+        # An ack, a timeout and a departure may all reach this path for the same shot.
+        self.barrierPlayback = None
+        barrier.cleanup()
+        avId = self.activeGolferId
+        if self.golfCourse.checkGolferPlaying(avId):
+            holed = self.isCurBallInHole(avId)
+            if holed or self.hasCurGolferReachedMaxSwing():
+                self.golfCourse.setBallIn(avId, strokeCap=not holed)
+        if self.isCurrentHole() and not self.golfCourse.isCurHoleDone():
             self.selectNextGolfer()
 
     def isCurBallInHole(self, golferId):
@@ -373,16 +387,24 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
 
     def avatarDropped(self, avId):
         self.notify.warning('avId %d dropped, self.state=%s' % (avId, self.state))
-        if self.barrierPlayback:
-            self.barrierPlayback.clear(avId)
-        else:
-            if avId == self.trustedPlayerId:
-                self.doAction()
-            if avId == self.activeGolferId and not self.golfCourse.haveAllGolfersExited():
-                self.selectNextGolfer()
+        if not self.isCurrentHole():
+            return
+        if self.state == 'WaitPlayback':
+            barrier = self.barrierPlayback
+            if barrier and avId in barrier.getPendingToons():
+                barrier.clear(avId)
+            return
+        if avId == self.activeGolferId:
+            self.clearPendingSwing()
+            self.selectNextGolfer()
+        elif avId == self.trustedPlayerId and self.storeAction:
+            # The departing Toon was simulating another golfer's pending shot.
+            self.doAction()
 
     def setAvatarTee(self, chosenTee):
         golferId = self.air.getAvatarIdFromSender()
+        if not self.canPlayTurn(golferId, 'WaitTee') or not 0 <= chosenTee < len(self.teePositions):
+            return
         self.teeChosen[golferId] = chosenTee
         self.ballPos[golferId] = self.teePositions[chosenTee]
         self.sendUpdate('setAvatarFinalTee', [golferId, chosenTee])
@@ -390,6 +412,8 @@ class DistributedGolfHoleAI(DistributedPhysicsWorldAI.DistributedPhysicsWorldAI,
         self.request('WaitSwing')
 
     def setBox(self, pos0, pos1, pos2, quat0, quat1, quat2, quat3, anV0, anV1, anV2, lnV0, lnV1, lnV2):
+        if not self.isCurrentHole() or not self.golfCourse.hasParticipant(self.air.getAvatarIdFromSender()):
+            return
         self.sendUpdate('sendBox', [
          pos0, pos1, pos2, quat0, quat1, quat2, quat3, anV0, anV1, anV2, lnV0, lnV1, lnV2])
 

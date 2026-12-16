@@ -18,6 +18,7 @@ class DistributedPetProxy(DistributedObject.DistributedObject):
         self.trickAptitudes = []
         self.ghostMode = False
         self.bFake = False
+        self.holidayDoodleLook = 0
 
     def generate(self):
         DistributedObject.DistributedObject.generate(self)
@@ -26,6 +27,9 @@ class DistributedPetProxy(DistributedObject.DistributedObject):
 
     def getSetterName(self, valueName, prefix = 'set'):
         return '%s%s%s' % (prefix, valueName[0].upper(), valueName[1:])
+
+    def setHolidayDoodleLook(self, look):
+        self.holidayDoodleLook = look
 
     def setOwnerId(self, ownerId):
         self.ownerId = ownerId

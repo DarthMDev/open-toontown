@@ -37,6 +37,7 @@ class DistributedSuitBase(DistributedAvatar.DistributedAvatar, Suit.Suit, SuitBa
         DistributedAvatar.DistributedAvatar.__init__(self, cr)
         Suit.Suit.__init__(self)
         SuitBase.SuitBase.__init__(self)
+        self.nametag.setCogLevelScale(base.cogLevelFontScale)
         self.activeShadow = 0
         self.virtual = 0
         self.battleDetectName = None
@@ -71,16 +72,10 @@ class DistributedSuitBase(DistributedAvatar.DistributedAvatar, Suit.Suit, SuitBa
         self.skeleRevives = num
         if num > self.maxSkeleRevives:
             self.maxSkeleRevives = num
+        level = self.getActualLevel()
         if self.getSkeleRevives() > 0:
-            nameInfo = TTLocalizer.SuitBaseNameWithLevel % {'name': self._name,
-             'dept': self.getStyleDept(),
-             'level': '%s%s' % (self.getActualLevel(), TTLocalizer.SkeleRevivePostFix)}
-            self.setDisplayName(nameInfo)
-        else:
-            nameInfo = TTLocalizer.SuitBaseNameWithLevel % {'name': self._name,
-             'dept': self.getStyleDept(),
-             'level': self.getActualLevel()}
-            self.setDisplayName(nameInfo)
+            level = '%s%s' % (level, TTLocalizer.SkeleRevivePostFix)
+        self.setCogLevelDisplayName(level)
         return
 
     def getSkeleRevives(self):

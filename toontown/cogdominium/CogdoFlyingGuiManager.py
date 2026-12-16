@@ -32,6 +32,7 @@ class CogdoFlyingGuiManager:
         self._memoGui.posNextToLaffMeter()
 
     def _initTimer(self):
+        self._timerDuration = Globals.Gameplay.SecondsUntilGameOver
         self._timer = ToontownTimer()
         self._timer.hide()
         # Hang from the top-right screen corner so wide screens and the browser client keep it in the corner.
@@ -75,7 +76,7 @@ class CogdoFlyingGuiManager:
         self.hideTimer()
 
     def getTimeLeft(self):
-        return Globals.Gameplay.SecondsUntilGameOver - self._timer.getElapsedTime()
+        return self._timerDuration - self._timer.getElapsedTime()
 
     def isTimeRunningOut(self):
         return self.getTimeLeft() < Globals.Gameplay.TimeRunningOutSeconds
@@ -83,6 +84,7 @@ class CogdoFlyingGuiManager:
     def startTimer(self, duration, timerExpiredCallback = None, keepHidden = False):
         if self._timer is None:
             self._initTimer()
+        self._timerDuration = duration
         self._timer.setTime(duration)
         self._timer.countdown(duration, timerExpiredCallback)
         if keepHidden:
@@ -90,6 +92,17 @@ class CogdoFlyingGuiManager:
         else:
             self.showTimer()
         return
+
+    def syncTimer(self, paused, remaining, callback):
+        if self._timer is None:
+            self._initTimer()
+        self._timer.stop()
+        self._timerDuration = remaining
+        self._timer.taskTime = 0.0
+        self._timer.setTime(int(remaining))
+        self._timer.show()
+        if not paused:
+            self._timer.countdown(remaining, callback)
 
     def stopTimer(self):
         if hasattr(self, '_timer') and self._timer is not None:

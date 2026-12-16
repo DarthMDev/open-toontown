@@ -148,6 +148,9 @@ class DistributedLevel(DistributedObject.DistributedObject, Level.Level):
         self.curVisibleZoneNums = list2dict(self.zoneNums)
         if LevelConstants.UberZoneEntId in self.curVisibleZoneNums:
             del self.curVisibleZoneNums[LevelConstants.UberZoneEntId]
+        # Rebuild interests even before the camera finds its first floor. Doors
+        # wait for this completion event before removing their inner collision.
+        self.forceSetZoneThisFrame()
 
     def announceLeaving(self):
         DistributedLevel.notify.debug('announceLeaving')
@@ -414,6 +417,9 @@ class DistributedLevel(DistributedObject.DistributedObject, Level.Level):
         if zoneNum is None:
             zoneNum = self.curZoneNum
             if zoneNum is None:
+                if self.fForceSetZoneThisFrame:
+                    self.setVisibility(list(self.curVisibleZoneNums.keys()))
+                    self.fForceSetZoneThisFrame = 0
                 return
         if hasattr(self, 'lockVizZone'):
             zoneNum = self.lockVizZone

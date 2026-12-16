@@ -51,6 +51,7 @@ class Place(StateData, FriendsListManager):
         self._tempFSM = self.fsm
 
     def unload(self):
+        taskMgr.remove('resumeFacilityPosition-%s' % id(self))
         StateData.unload(self)
         FriendsListManager.unload(self)
         self.notify.info('Unloading Place (%s). Fsm in %s' % (self.zoneId, self._tempFSM.getCurrentState().getName()))
@@ -238,6 +239,7 @@ class Place(StateData, FriendsListManager):
         base.localAvatar.questMap.acceptOnscreenHooks()
         self.walkStateData.fsm.request('walking')
         self.enablePeriodTimer()
+        messenger.send('holidayIntroWalkReady', [self])
 
     def exitWalk(self):
         self.exitFLM()
@@ -748,6 +750,7 @@ class Place(StateData, FriendsListManager):
         base.localAvatar.setSystemMessage(0, message)
 
     def enterTeleportIn(self, requestStatus):
+        taskMgr.remove('resumeFacilityPosition-%s' % id(self))
         self._tiDone = False
         self._tiToken = self.addSetZoneCompleteCallback(Functor(self._placeTeleportInPostZoneComplete, requestStatus), 100)
         # if the zone never reports complete the screen stays grey for good (only a relog helped): carry on after a while
@@ -767,6 +770,47 @@ class Place(StateData, FriendsListManager):
         self._applyResumeFacilityVisibility()
         taskMgr.remove('resumeFacilityVisibility')
         taskMgr.doMethodLater(0.1, self._applyResumeFacilityVisibilityTask, 'resumeFacilityVisibility')
+
+    def _restoreResumePosition(self, posHpr):
+        key = {'FactoryInterior': 'factory', 'MintInterior': 'mint',
+               'StageInterior': 'stage', 'CountryClubInterior': 'countryClub'}.get(type(self).__name__)
+        if key is None:
+            # Other places retain their existing parent-relative restoration.
+            base.localAvatar.setPosHpr(*posHpr)
+            return
+        if not self._tryRestoreFacilityPosition(key, posHpr):
+            taskMgr.doMethodLater(0.1, self._retryResumeFacilityPosition,
+                                  'resumeFacilityPosition-%s' % id(self),
+                                  extraArgs=[key, posHpr], appendTask=True)
+
+    def _retryResumeFacilityPosition(self, key, posHpr, task):
+        if self._tryRestoreFacilityPosition(key, posHpr):
+            return task.done
+        return task.again
+
+    def _tryRestoreFacilityPosition(self, key, posHpr):
+        facility = bboard.get(key)
+        if facility is None or getattr(facility, 'geom', None) is None:
+            return False
+        if key == 'factory':
+            ready = getattr(base, 'factoryReady', False)
+        else:
+            ready = bboard.get(facility.ReadyPost) is facility and bool(facility.rooms)
+        if not ready:
+            return False
+        # Wait for assembled rooms and their initial interests before restoring
+        # render-space coordinates or testing their collision geometry.
+        base.localAvatar.b_setParent(ToontownGlobals.SPRender)
+        base.localAvatar.setPosHpr(render, *posHpr)
+        self._applyResumeFacilityVisibility()
+        from otp.level import LevelUtil
+        if not LevelUtil.hasFloorBelow(facility.geom, base.localAvatar):
+            self.notify.warning('Invalid %s resume position %s; using entrance' % (key, posHpr))
+            if key == 'factory':
+                facility.placeLocalToon()
+            else:
+                facility.rooms[0].placeLocalToon()
+        return True
 
     def _applyResumeFacilityVisibilityTask(self, task):
         self._applyResumeFacilityVisibility()
@@ -823,7 +867,7 @@ class Place(StateData, FriendsListManager):
                 import traceback
                 teleportNotify.warning('could not place the toon next to friend %s: %s' % (avId, traceback.format_exc()))
         elif 'resumePosHpr' in requestStatus and requestStatus['resumePosHpr']:
-            base.localAvatar.setPosHpr(*requestStatus['resumePosHpr'])
+            self._restoreResumePosition(requestStatus['resumePosHpr'])
 
         base.transitions.irisIn()
         self.nextState = requestStatus.get('nextState', 'walk')

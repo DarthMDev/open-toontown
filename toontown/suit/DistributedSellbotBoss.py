@@ -126,6 +126,7 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
 
     def disable(self):
         global OneBossCog
+        self.__interruptMovingPies(restore=False)
         DistributedBossCog.DistributedBossCog.disable(self)
         self.request('Off')
         self.unloadEnvironment()
@@ -715,6 +716,7 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         DistributedBossCog.DistributedBossCog.enterBattleOne(self)
         self.reparentTo(render)
         self.setPosHpr(*ToontownGlobals.SellbotBossBattleOnePosHpr)
+        self.loop('Ff_neutral')
         self.clearChat()
         self.cagedToon.clearChat()
         self.rampA.request('retract')
@@ -811,6 +813,7 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         localAvatar.inventory.setBattleCreditMultiplier(mult)
         self.reparentTo(render)
         self.setPosHpr(*ToontownGlobals.SellbotBossBattleTwoPosHpr)
+        self.loop('Ff_neutral')
         self.clearChat()
         self.cagedToon.clearChat()
         self.rampA.request('retract')
@@ -840,9 +843,14 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         self.clearChat()
         self.cagedToon.clearChat()
         self.reparentTo(render)
-        self.rampA.request('retract')
-        self.rampB.request('retract')
-        self.rampC.request('extend')
+        if self.rampC.getCurrentState().getName() == 'off':
+            self.rampA.request('retracted')
+            self.rampB.request('retracted')
+            self.rampC.request('extended')
+        else:
+            self.rampA.request('retract')
+            self.rampB.request('retract')
+            self.rampC.request('extend')
         self.setCageIndex(4)
         camera.reparentTo(render)
         camera.setPosHpr(self.cage, 0, -17, 3.3, 0, 0, 0)
@@ -866,14 +874,20 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         self.betweenBattleMusic.stop()
 
     def enterBattleThree(self):
+        self._movingPiePhase = ('BattleThree', globalClockDelta.getFrameNetworkTime(bits=32))
         DistributedBossCog.DistributedBossCog.enterBattleThree(self)
         localAvatar.setPieType(4)
         self.clearChat()
         self.cagedToon.clearChat()
         self.reparentTo(render)
-        self.rampA.request('retract')
-        self.rampB.request('retract')
-        self.rampC.request('extend')
+        if self.rampC.getCurrentState().getName() == 'off':
+            self.rampA.request('retracted')
+            self.rampB.request('retracted')
+            self.rampC.request('extended')
+        else:
+            self.rampA.request('retract')
+            self.rampB.request('retract')
+            self.rampC.request('extend')
         self.setCageIndex(4)
         self.happy = 0
         self.raised = 1
@@ -894,6 +908,11 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         self.resetMaxDamage()
         self.bossDamageToMovie = self.bossDamageMovie.getDuration() / self.bossMaxDamage
         self.bossDamageMovie.setT(self.bossDamage * self.bossDamageToMovie)
+        if self.rays and self.cqueue:
+            trav = CollisionTraverser('sellbotBossSnapToFloor')
+            trav.addCollider(self.rays, self.cqueue)
+            trav.traverse(render)
+            self.rollBoss(0, self.getPos(), Vec3(0, 0, 0))
         base.playMusic(self.battleThreeMusic, looping=1, volume=0.9)
 
     def __doneBattleThree(self):
@@ -901,6 +920,7 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         self.unstickBoss()
 
     def exitBattleThree(self):
+        self.__interruptMovingPies()
         DistributedBossCog.DistributedBossCog.exitBattleThree(self)
         bossDoneEventName = self.uniqueName('DestroyedBoss')
         self.ignore(bossDoneEventName)
@@ -924,6 +944,7 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         return
 
     def enterNearVictory(self):
+        self._movingPiePhase = ('NearVictory', globalClockDelta.getFrameNetworkTime(bits=32))
         self.cleanupIntervals()
         self.reparentTo(render)
         self.setPos(*ToontownGlobals.SellbotBossDeathPos)
@@ -948,6 +969,7 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         base.playMusic(self.battleThreeMusic, looping=1, volume=0.9, time=self.battleThreeMusicTime)
 
     def exitNearVictory(self):
+        self.__interruptMovingPies()
         self.ignore('enterCage')
         self.ignore('pieSplat')
         self.ignore('localPieSplat')
@@ -959,6 +981,21 @@ class DistributedSellbotBoss(DistributedBossCog.DistributedBossCog, FSM.FSM):
         self.setDizzy(0)
         self.battleThreeMusicTime = self.battleThreeMusic.getTime()
         self.battleThreeMusic.stop()
+
+    def getMovingPiePhase(self):
+        return getattr(self, '_movingPiePhase', None)
+
+    def __interruptMovingPies(self, restore=True):
+        self._movingPiePhase = None
+        for avId in self.involvedToons:
+            toon = self.cr.doId2do.get(avId)
+            if toon:
+                toon._interruptMovingPies(restore)
+
+    def doZapToon(self, toon, pos=None, hpr=None, ts=0, fling=1, shake=1):
+        if toon != localAvatar:
+            toon._interruptMovingPies(restore=False)
+        return super().doZapToon(toon, pos, hpr, ts, fling, shake)
 
     def enterVictory(self):
         self.cleanupIntervals()

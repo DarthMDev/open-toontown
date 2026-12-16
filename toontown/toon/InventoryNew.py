@@ -582,7 +582,7 @@ class InventoryNew(InventoryBase.InventoryBase, DirectFrame):
             self.loadStorePurchaseFrame()
         self.storePurchaseFrame.show()
         self.invFrame.reparentTo(self.storePurchaseFrame)
-        self.invFrame.setPos(-0.23, 0, 0.505)
+        self.invFrame.setPos(-0.07, 0, 0.505)
         self.invFrame.setScale(0.81)
         self.detailFrame.setPos(1.175, 0, 0)
         self.detailFrame.setScale(1.25)
@@ -626,7 +626,7 @@ class InventoryNew(InventoryBase.InventoryBase, DirectFrame):
             self.loadStorePurchaseFrame()
         self.storePurchaseFrame.show()
         self.invFrame.reparentTo(self.storePurchaseFrame)
-        self.invFrame.setPos(-0.23, 0, 0.505)
+        self.invFrame.setPos(-0.07, 0, 0.505)
         self.invFrame.setScale(0.81)
         self.detailFrame.setPos(1.175, 0, 0)
         self.detailFrame.setScale(1.25)
@@ -750,7 +750,7 @@ class InventoryNew(InventoryBase.InventoryBase, DirectFrame):
             self.loadStorePurchaseFrame()
         self.storePurchaseFrame.show()
         self.invFrame.reparentTo(self.storePurchaseFrame)
-        self.invFrame.setPos(-0.23, 0, 0.505)
+        self.invFrame.setPos(-0.07, 0, 0.505)
         self.invFrame.setScale(0.81)
         self.detailFrame.setPos(1.175, 0, 0)
         self.detailFrame.setScale(1.25)
@@ -1212,10 +1212,129 @@ class InventoryNew(InventoryBase.InventoryBase, DirectFrame):
 
     def loadStorePurchaseFrame(self):
         storePurchaseModels = loader.loadModel('phase_4/models/gui/gag_shop_purchase_gui')
-        self.storePurchaseFrame = DirectFrame(relief=None, image=storePurchaseModels.find('**/gagShopPanel'), image_pos=(-0.21, 0, 0.18), parent=self)
+        stockPanel = storePurchaseModels.find('**/gagShopPanel')
+        panel = NodePath('gagShopPanel')
+        texture = stockPanel.findTexture('*')
+
+        def section(frame, uv, sort=0):
+            card = CardMaker('gagShopPanelSection')
+            card.setFrame(*frame)
+            card.setUvRange(Point2(uv[0], uv[2]), Point2(uv[1], uv[3]))
+            piece = panel.attachNewNode(card.generate(), sort)
+            piece.setTexture(texture)
+            piece.setTransparency(TransparencyAttrib.MAlpha)
+            return piece
+
+        backdrop = self.makeStoreBackdrop(texture)
+        if backdrop is not None:
+            body = section((-1.85, 1.24, -0.43, 0.76), (0, 1, 0, 1))
+            body.setTexture(backdrop, 1)
+        else:
+            # Keep the accepted continuous panel if the texture cannot be read back.
+            x = (-1.85, -1.70, 1.09, 1.24)
+            z = (-0.43, -0.31, 0.64, 0.76)
+            u = (38 / 256, 57 / 256, 200 / 256, 217 / 256)
+            v = (1, 238 / 256, 238 / 256, 1)
+            for column in range(3):
+                for row in range(3):
+                    section((x[column], x[column + 1], z[row], z[row + 1]),
+                            (u[column], u[column + 1], v[row], v[row + 1]))
+
+        # Reuse the stock inset behind the gag grid and the actual yellow plate.
+        section((-0.785, 0.642, -0.161, 0.597),
+                (50 / 256, 200 / 256, 55 / 256, 217 / 256), 1)
+        plate = storePurchaseModels.find('**/yellowPanel')
+        detail = plate.copyTo(panel, 2)
+        detail.setPos(0.88, 0, 0.322)
+
+        # Keep the stock yellow plate's bevels and fill the cyan inset area
+        # with the plain stock yellow band from below it.
+        minimum, maximum = plate.getTightBounds()
+        left, right = -1.095 + minimum.x * 1.39, -1.095 + maximum.x * 1.39
+        low, high = 0.168 + minimum.z * 1.68, 0.168 + maximum.z * 1.68
+        plateState = plate.node().getGeomState(0)
+        for start, end, sampleStart in ((2, 14, 2), (14, 98, 65), (98, 115, 98)):
+            top = high - (high - low) * ((start - 2) / 113)
+            bottom = high - (high - low) * ((end - 2) / 113)
+            section((left, right, bottom, top),
+                    (2 / 256, 109 / 256, 1 - end / 256, 1 - sampleStart / 256), 2).setState(plateState)
+        self.storePurchaseFrame = DirectFrame(relief=None, image=panel, parent=self)
+        panel.removeNode()
         self.storePurchaseFrame.hide()
         storePurchaseModels.removeNode()
         return
+
+    @staticmethod
+    def makeStoreBackdrop(texture):
+        """Fit the stock bevels and jar recess to one continuous compact panel."""
+        source = PNMImage()
+        if not texture.store(source) or not source.hasAlpha():
+            return None
+
+        def sample(left, top, right, bottom, width, height):
+            # Coordinates refer to the stock 256x256 painting, regardless
+            # of its packaged texture resolution.
+            x0, x1 = (round(x * source.getXSize() / 256) for x in (left, right))
+            y0, y1 = (round(y * source.getYSize() / 256) for y in (top, bottom))
+            crop = PNMImage(x1 - x0, y1 - y0, 4)
+            crop.copySubImage(source, 0, 0, x0, y0)
+            result = PNMImage(width, height, 4)
+            result.quickFilterFrom(crop)
+            return result
+
+        def smooth(fraction):
+            return fraction * fraction * (3 - 2 * fraction)
+
+        width, height = 512, 256
+        # Give the stock bevel more room. Match the projected texel proportions
+        # of the wider texture so curved corners are not stretched sideways.
+        edge, stockEdge = 32, 24
+        topHeight, bottomHeight = 45, 47
+        bottomY = height - bottomHeight
+        surface = PNMImage(width, height, 4)
+        # The stock cap cuts both terminate on the same plain green.
+        surface.fill(*sample(80, 26, 81, 27, 1, 1).getXel(0, 0))
+        surface.alphaFill(1)
+
+        # Use the actual top cap and the separately lit bottom of the stock
+        # trash tab. Only the straight, flat runs between corners are widened.
+        for y, top, bottom, right, capHeight in (
+                (0, 0, 27, 194, topHeight), (bottomY, 228, 256, 94, bottomHeight)):
+            surface.copySubImage(sample(38, top, 38 + stockEdge, bottom, edge, capHeight), 0, y)
+            surface.copySubImage(sample(80, top, 81, bottom, width - 2 * edge, capHeight), edge, y)
+            surface.copySubImage(sample(right, top, right + stockEdge, bottom, edge, capHeight), width - edge, y)
+
+        # Join the two measured side profiles in the same RGB/alpha surface.
+        # Filtering across this single texture does not expose tile boundaries.
+        for x in (*range(edge), *range(width - edge, width)):
+            upper = surface.getXelA(x, topHeight - 1)
+            lower = surface.getXelA(x, bottomY)
+            for y in range(topHeight, bottomY):
+                t = smooth((y - topHeight + 1) / (bottomY - topHeight + 1))
+                surface.setXelA(x, y, upper * (1 - t) + lower * t)
+
+        # Transfer the baked stock jar recess underneath the unchanged jar.
+        # Fade the crop along a rounded perimeter, leaving the stock shading
+        # at its core and preserving the panel's existing opacity.
+        recess = sample(8, 67, 54, 195, 70, 118)
+        for y in range(recess.getYSize()):
+            vertical = 2 * y / (recess.getYSize() - 1) - 1
+            for x in range(recess.getXSize()):
+                horizontal = 2 * x / (recess.getXSize() - 1) - 1
+                distance = horizontal * horizontal + vertical * vertical
+                amount = smooth(max(0, min(1, (1 - distance) / 0.52)))
+                targetX, targetY = x + 7, y + 59
+                under = surface.getXel(targetX, targetY)
+                shaded = recess.getXel(x, y)
+                surface.setXel(targetX, targetY, under * (1 - amount) + shaded * amount)
+
+        backdrop = Texture('compact-gag-shop-backdrop')
+        backdrop.load(surface)
+        backdrop.setMinfilter(texture.getMinfilter())
+        backdrop.setMagfilter(texture.getMagfilter())
+        backdrop.setWrapU(Texture.WMClamp)
+        backdrop.setWrapV(Texture.WMClamp)
+        return backdrop
 
     def buttonLookup(self, track, level):
         return self.invModels[track][level]

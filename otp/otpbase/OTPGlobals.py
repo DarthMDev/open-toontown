@@ -16,7 +16,7 @@ DefaultCameraFar = 400.0
 DefaultCameraNear = 1.0
 AICollisionPriority = 10
 AICollMovePriority = 8
-MaxFriends = 50
+MaxFriends = 200
 MaxPlayerFriends = 300
 MaxBackCatalog = 48
 FriendChat = 1
@@ -197,6 +197,8 @@ ToonForwardSlowSpeed = 6.0
 ToonJumpSlowForce = 4.0
 ToonReverseSlowSpeed = 2.5
 ToonRotateSlowSpeed = 33.0
+ToonForwardSprintSpeed = 32.0 * ToonSpeedFactor
+ToonReverseSprintSpeed = 15.0 * ToonSpeedFactor
 MoeSpeed = 5.0
 MillieSpeed = 3.2
 DudleySpeed = 3.68
@@ -217,6 +219,8 @@ MapHotkeyOn = 'delete'
 MapHotkeyOff = 'delete-up'
 DetectGarbageHotkey = 'shift-f11'
 PrintCamPosHotkey = 'f12'
+SprintHotkey = 'shift'
+SprintHotkeyOff = 'shift-up'
 GlobalDialogColor = (1,
  1,
  0.75,

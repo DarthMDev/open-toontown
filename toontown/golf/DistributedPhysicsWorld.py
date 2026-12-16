@@ -39,12 +39,10 @@ class DistributedPhysicsWorld(DistributedObject.DistributedObject, PhysicsWorldB
     def generate(self):
         DistributedObject.DistributedObject.generate(self)
         self.setupSimulation()
-        self.startSim()
 
     def delete(self):
         DistributedObject.DistributedObject.delete(self)
         PhysicsWorldBase.PhysicsWorldBase.delete(self)
-        taskMgr.remove('simulation task')
         self.ignoreAll()
         for index in self.physicsSfxDict:
             sfxPair = self.physicsSfxDict[index]

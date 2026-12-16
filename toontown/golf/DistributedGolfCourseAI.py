@@ -6,7 +6,12 @@ from panda3d.core import *
 from direct.fsm.FSM import FSM
 from toontown.ai.ToonBarrier import *
 from toontown.golf import GolfGlobals
+from toontown.golf.GolfJellybeanRewards import GolfJellybeanSettlement, VerifiedHole
+from toontown.ai import HollyJollyAI
 import functools
+import json
+import math
+import time
 INITIAL = 0
 EXITED = 1
 EXPECTED = 2
@@ -31,6 +36,7 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.currentHole = None
         self.avIdList = []
         self.avStateDict = {}
+        self.resumingGolfers = set()
         self.addExpectedGolfers(avIds)
         self.courseId = courseId
         self.preferredHoleId = preferredHoleId
@@ -59,6 +65,9 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.newHoleBest = {}
         self.newCourseBest = {}
         self.newCups = {}
+        self.courseResultsProcessed = False
+        self.jellybeanSettlement = None
+        self.activityHoles = {}
         self.drivingToons = []
         self.__barrier = None
         self.winnerByTieBreak = 0
@@ -134,7 +143,7 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         return self.avIdList
 
     def checkGolferPlaying(self, avId):
-        if self.avStateDict[avId] == ONHOLE:
+        if self.avStateDict.get(avId) == ONHOLE:
             return 1
         else:
             return 0
@@ -171,34 +180,40 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.notify.debug('GOLF COURSE: setGameExit')
 
     def handleExitedAvatar(self, avId):
-        self.notify.warning('GOLF COURSE: handleExitedAvatar: avatar id exited: ' + str(avId))
+        if not self.hasParticipant(avId) or self.state in ('Off', 'Cleanup'):
+            return
+        self.avStateDict[avId] = EXITED
+        self.notify.info('Golf departure: Toon %s left course %s in %s' % (avId, self.doId, self.state))
+        self.resumingGolfers.discard(avId)
         self.ignore('avatarDisconnected-%d' % avId)
-        self.ignore('avatarReconnected-%d' % avId)
+        self.ignore(self.air.getAvatarExitEvent(avId))
         toon = self.air.doId2do.get(avId)
         if toon:
             toon.clearInstanceInfo(self.doId)
-        self.avStateDict[avId] = EXITED
         self.sendUpdate('avExited', [avId])
-        if self.currentHole and not self.haveAllGolfersExited():
-            self.currentHole.avatarDropped(avId)
         if self.haveAllGolfersExited():
             self.setCourseAbort()
-        elif self.isCurHoleDone():
-            if self.isPlayingLastHole():
-                if self.state not in ['WaitReward', 'WaitReadyHole']:
-                    self.safeDemand('WaitReward')
-            else:
-                self.notify.debug('allBalls are in holes, calling holeOver')
-                self.holeOver()
-        if hasattr(self, 'rewardBarrier'):
-            if self.rewardBarrier:
-                self.rewardBarrier.clear(avId)
-        if hasattr(self, '__barrier'):
-            if self.__barrier:
-                self.__.clear(avId)
+            return
+        if self.state == 'PlayHole':
+            hole = self.currentHole
+            if hole:
+                hole.avatarDropped(avId)
+                # Clearing playback may synchronously finish this hole.
+                if self.currentHole is hole:
+                    self.finishHoleIfDone()
+            return
+        barrier = getattr(self, 'rewardBarrier', None) if self.state == 'WaitReward' else self.__barrier
+        if barrier and barrier.isActive() and avId in barrier.getPendingToons():
+            barrier.clear(avId)
+
+    def hasParticipant(self, avId):
+        return self.avStateDict.get(avId, EXITED) != EXITED
 
     def startNextHole(self):
         self.notify.debugStateCall(self)
+        for avId, state in self.avStateDict.items():
+            if state in (ONHOLE, BALLIN):
+                self.avStateDict[avId] = READY
         holeId = self.holeIds[self.numHolesPlayed]
         self.currentHole = DistributedGolfHoleAI.DistributedGolfHoleAI(self.zoneId, golfCourse=self, holeId=holeId)
         self.currentHole.generateWithRequired(self.zoneId)
@@ -213,6 +228,8 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.safeDemand('WaitLeaveHole')
 
     def setCourseAbort(self):
+        if self.state in ('Off', 'Cleanup'):
+            return
         self.notify.debug('GOLF COURSE: setGameAbort')
         self.normalExit = 0
         self.sendUpdate('setCourseAbort', [0])
@@ -230,7 +247,6 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
             self.avStateDict[avId] = EXPECTED
             self.acceptOnce(self.air.getAvatarExitEvent(avId), self.handleExitedAvatar, extraArgs=[avId])
             self.accept('avatarDisconnected-%d' % avId, self.__handleGolferDisconnected)
-            self.accept('avatarReconnected-%d' % avId, self.__handleGolferReconnected)
             toon = self.air.doId2do.get(avId)
             if toon:
                 toon.setInstanceInfo({
@@ -240,7 +256,8 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
                     'zoneId': self.zoneId,
                     'loader': 'safeZoneLoader',
                     'where': 'golfcourse',
-                    'extra': {'courseId': self.courseId},
+                    'extra': {'courseId': self.courseId, 'golfCourseDoId': self.doId},
+                    'resetPos': True,
                 })
 
         def allAvatarsJoined(self=self):
@@ -268,6 +285,13 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
 
     def setAvatarJoined(self):
         avId = self.air.getAvatarIdFromSender()
+        if avId in self.resumingGolfers:
+            if self.state != 'PlayHole' or not self.currentHole:
+                self.rejectResume(avId)
+            # The hole's ready message tells us when this client can receive the turn.
+            return
+        if self.state != 'WaitJoin' or self.avStateDict.get(avId) != EXPECTED:
+            return
         self.notify.debug('GOLF COURSE: setAvatarJoined: avatar id joined: ' + str(avId))
         self.avStateDict[avId] = JOINED
         self.notify.debug('GOLF COURSE: setAvatarJoined: new states: ' + str(self.avStateDict))
@@ -285,6 +309,9 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
 
         def allAvatarsInCourse(self=self):
             self.notify.debug('GOLF COURSE: all avatars ready course')
+            if self.jellybeanSettlement is None:
+                self.jellybeanSettlement = GolfJellybeanSettlement(
+                    self.air, self.doId, self.holeIds, self.getStillPlayingAvIds())
             for avId in self.avIdList:
                 blankScoreList = [
                  0] * self.numHoles
@@ -301,13 +328,18 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
             else:
                 allAvatarsInCourse()
 
-        self.__barrier = ToonBarrier('WaitReadyCourse', self.uniqueName('WaitReadyCourse'), self.avIdList, READY_TIMEOUT, allAvatarsInCourse, handleTimeout)
-        for avId in list(self.avStateDict.keys()):
-            if self.avStateDict[avId] == READY:
-                self.__barrier.clear(avId)
+        pending = [avId for avId in self.getStillPlayingAvIds() if self.avStateDict[avId] != READY]
+        if not pending:
+            allAvatarsInCourse()
+            return
+        self.__barrier = ToonBarrier('WaitReadyCourse', self.uniqueName('WaitReadyCourse'),
+                                     pending, READY_TIMEOUT, allAvatarsInCourse, handleTimeout)
 
     def setAvatarReadyCourse(self):
         avId = self.air.getAvatarIdFromSender()
+        if (self.state not in ('WaitJoin', 'WaitReadyCourse')
+                or self.avStateDict.get(avId) != JOINED):
+            return
         self.notify.debug('GOLF COURSE: setAvatarReadyCourse: avatar id ready: ' + str(avId))
         self.avStateDict[avId] = READY
         self.notify.debug('GOLF COURSE: setAvatarReadyCourse: new avId states: ' + str(self.avStateDict))
@@ -316,8 +348,9 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
 
     def exitWaitReadyCourse(self):
         self.notify.debugStateCall(self)
-        self.__barrier.cleanup()
-        self.__barrier = None
+        if self.__barrier:
+            self.__barrier.cleanup()
+            self.__barrier = None
         return
 
     def enterWaitReadyHole(self):
@@ -330,21 +363,20 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
 
         def handleTimeout(avIds, self=self):
             self.notify.debug("GOLF COURSE: Hole timed out waiting for clients %s to report 'ready'" % avIds)
-            if self.haveAllGolfersExited():
-                self.setCourseAbort()
-            else:
-                if self.safeDemand('PlayHole'):
-                    self.d_setPlayHole()
+            for avId in avIds:
+                self.handleExitedAvatar(avId)
+            if not self.haveAllGolfersExited():
+                allAvatarsInHole()
 
         stillPlaying = self.getStillPlayingAvIds()
+        if not stillPlaying:
+            self.setCourseAbort()
+            return
         self.__barrier = ToonBarrier('WaitReadyHole', self.uniqueName('WaitReadyHole'), stillPlaying, READY_TIMEOUT, allAvatarsInHole, handleTimeout)
-        for avId in list(self.avStateDict.keys()):
-            if self.avStateDict[avId] == ONHOLE:
-                self.__barrier.clear(avId)
 
     def exitWaitReadyHole(self):
         self.notify.debugStateCall(self)
-        if hasattr(self, '__barrier'):
+        if self.__barrier:
             self.__barrier.cleanup()
             self.__barrier = None
         return
@@ -360,14 +392,15 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         return retval
 
     def avatarReadyHole(self, avId):
-        if self.state not in ['WaitJoin', 'WaitReadyCourse', 'WaitReadyHole']:
-            self.notify.debug('GOLF COURSE: Ignoring setAvatarReadyHole message')
+        if not self.hasParticipant(avId):
             return
-        self.notify.debug('GOLF COURSE: setAvatarReadyHole: avatar id ready: ' + str(avId))
+        if avId in self.resumingGolfers:
+            self.restoreGolfer(avId)
+            return
+        if self.state != 'WaitReadyHole' or avId not in self.__barrier.getPendingToons():
+            return
         self.avStateDict[avId] = ONHOLE
-        self.notify.debug('GOLF COURSE: setAvatarReadyHole: new avId states: ' + str(self.avStateDict))
-        if self.state == 'WaitReadyHole':
-            self.__barrier.clear(avId)
+        self.__barrier.clear(avId)
 
     def enterPlayHole(self):
         self.notify.debug('GOLF COURSE: enterPlayHole')
@@ -392,13 +425,17 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         pass
 
     def enterWaitReward(self):
+        if self.courseResultsProcessed:
+            return
+        self.courseResultsProcessed = True
         self.updateHistoryForCourseComplete()
-        self.awardTrophies()
-        self.awardCups()
+        previousHistories = self.awardTrophies()
+        self.awardCups(previousHistories)
         self.awardHoleBest()
         self.awardCourseBest()
         self.recordHoleInOne()
         self.recordCourseUnderPar()
+        self.settleCourseJellybeans()
         trophiesList = []
         for index in range(len(self.avIdList)):
             avId = self.avIdList[index]
@@ -488,7 +525,6 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         self.notify.debug('GOLF COURSE: enterCleanup')
         for avId in self.avIdList:
             self.ignore('avatarDisconnected-%d' % avId)
-            self.ignore('avatarReconnected-%d' % avId)
             toon = self.air.doId2do.get(avId)
             if toon:
                 toon.clearInstanceInfo(self.doId)
@@ -523,20 +559,52 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         retval = self.numHoles - self.numHolesPlayed == 1
         return retval
 
-    def setBallIn(self, avId):
+    def setBallIn(self, avId, strokeCap=False):
         self.notify.debug('setBallIn %d' % avId)
-        if self.avStateDict[avId] == BALLIN:
-            self.notify.debug('setBallIn already in BALLIN state, just returning')
+        if self.state != 'PlayHole' or not self.checkGolferPlaying(avId):
             return
         self.avStateDict[avId] = BALLIN
         self.updateHistoryForBallIn(avId)
-        if self.isCurHoleDone():
-            if self.isPlayingLastHole():
-                if self.state != 'WaitReward':
-                    self.safeDemand('WaitReward')
-            else:
-                self.notify.debug('allBalls are in holes, calling holeOver')
-                self.holeOver()
+        if self.jellybeanSettlement:
+            strokes = self.getCurHoleScore(avId)
+            result = VerifiedHole(avId, self.numHolesPlayed, strokes, strokeCap)
+            try:
+                self.jellybeanSettlement.settle_hole(result)
+            except Exception as error:
+                self.notify.warning('Golf %s hole jellybean settlement failed for %s: %s'
+                                    % (self.doId, avId, error))
+        # This player's round is accepted now, even if other golfers are still
+        # playing. A later departure cannot undo that accepted final hole.
+        holes = self.activityHoles.setdefault(avId, set())
+        holeIndex = self.numHolesPlayed
+        if holeIndex not in holes and not self.courseResultsProcessed:
+            holes.add(holeIndex)
+            if (self.isPlayingLastHole() and self.numHoles in (3, 6, 9)
+                    and len(holes) == self.numHoles and avId not in self.resumingGolfers):
+                toon = self.air.doId2do.get(avId)
+                if toon:
+                    HollyJollyAI.recordCompletion(toon, 'golf', time.time())
+        self.finishHoleIfDone()
+
+    def settleCourseJellybeans(self):
+        settlement = self.jellybeanSettlement
+        if not settlement or not self.isPlayingLastHole():
+            return
+        settlement.finalize(self.getStillPlayingAvIds())
+        for avId in settlement.final_scores:
+            try:
+                settlement.settle_course(avId)
+            except Exception as error:
+                self.notify.warning('Golf %s course jellybean settlement failed for %s: %s'
+                                    % (self.doId, avId, error))
+
+    def finishHoleIfDone(self):
+        if self.state != 'PlayHole' or not self.isCurHoleDone():
+            return
+        if self.isPlayingLastHole():
+            self.safeDemand('WaitReward')
+        else:
+            self.holeOver()
 
     def updateHistoryForBallIn(self, avId):
         if self.currentHole == None:
@@ -568,8 +636,8 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
         return
 
     def incrementEndingHistory(self, avId, historyIndex):
-        if avId in self.endingHistory and historyIndex in GolfGlobals.TrophyRequirements:
-            maximumAmount = GolfGlobals.TrophyRequirements[historyIndex][-1]
+        if avId in self.endingHistory and historyIndex in GolfGlobals.HistoryCeilings:
+            maximumAmount = GolfGlobals.HistoryCeilings[historyIndex]
             if self.endingHistory[avId][historyIndex] < maximumAmount:
                 self.endingHistory[avId][historyIndex] += 1
 
@@ -762,12 +830,15 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
             self.winnerByTieBreak = winnerAvId
 
     def awardTrophies(self):
+        previousHistories = {}
         stillPlaying = self.getStillPlayingAvIds()
         for avId in stillPlaying:
             av = simbase.air.doId2do.get(avId)
             if av:
-                oldHistory = self.startingHistory[avId]
-                endingHistory = self.endingHistory[avId]
+                oldHistory = av.getGolfHistory()[:]
+                previousHistories[avId] = oldHistory
+                endingHistory = [max(saved, earned)
+                                 for saved, earned in zip(oldHistory, self.endingHistory[avId])]
                 oldTrophies = GolfGlobals.calcTrophyListFromHistory(oldHistory)
                 endingTrophies = GolfGlobals.calcTrophyListFromHistory(endingHistory)
                 av.b_setGolfHistory(endingHistory)
@@ -782,29 +853,28 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
                         newTrophies.append(False)
 
                 self.newTrophies[avId] = newTrophies
+        return previousHistories
 
-    def awardCups(self):
+    def awardCups(self, previousHistories):
         stillPlaying = self.getStillPlayingAvIds()
         for avId in stillPlaying:
             av = simbase.air.doId2do.get(avId)
-            if av:
+            if av and avId in previousHistories and avId not in self.newCups:
                 oldHistory = self.startingHistory[avId]
                 endingHistory = self.endingHistory[avId]
                 oldCups = GolfGlobals.calcCupListFromHistory(oldHistory)
+                currentCups = GolfGlobals.calcCupListFromHistory(previousHistories[avId])
                 endingCups = GolfGlobals.calcCupListFromHistory(endingHistory)
-                newCups = []
-                for index in range(len(oldCups)):
-                    if not oldCups[index] and endingCups[index]:
+                newCups = [earned and not old and not current
+                           for old, current, earned in zip(oldCups, currentCups, endingCups)]
+                self.newCups[avId] = newCups
+                for index, earned in enumerate(newCups):
+                    if earned:
                         self.notify.debug('New Trophy %d' % index)
-                        newCups.append(True)
                         self.air.writeServerEvent('golf_cup', avId, '%s' % index)
                         newMaxHp = av.getMaxHp() + 1
                         av.b_setMaxHp(newMaxHp)
                         av.toonUp(newMaxHp)
-                    else:
-                        newCups.append(False)
-
-                self.newCups[avId] = newCups
 
     def awardHoleBest(self):
         stillPlaying = self.getStillPlayingAvIds()
@@ -996,18 +1066,46 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
             self.aimTimes[avId] += aimTime
 
     def __handleGolferDisconnected(self, avId):
-        if avId not in self.avIdList:
+        if avId not in self.avStateDict or self.avStateDict[avId] == EXITED:
             return
+        self.resumingGolfers.add(avId)
         if len(self.getStillPlayingAvIds()) > 1:
-            barrier = getattr(self, '_DistributedGolfCourseAI__barrier', None)
-            if barrier is not None:
+            barrier = getattr(self, 'rewardBarrier', None) if self.state == 'WaitReward' else self.__barrier
+            if (self.state != 'WaitReadyHole' and barrier and barrier.isActive()
+                    and avId in barrier.getPendingToons()):
                 barrier.clear(avId)
-            rewardBarrier = getattr(self, 'rewardBarrier', None)
-            if rewardBarrier is not None:
-                rewardBarrier.clear(avId)
 
-    def __handleGolferReconnected(self, avId):
-        if avId not in self.avIdList:
+    def rejectResume(self, avId):
+        self.notify.info('Golf resume unavailable for Toon %s in course %s' % (avId, self.doId))
+        self.handleExitedAvatar(avId)
+
+    def restoreGolfer(self, avId):
+        hole = self.currentHole
+        toon = self.air.doId2do.get(avId)
+        if (self.state != 'PlayHole' or not hole or not toon
+                or hole.state not in ('WaitTee', 'WaitSwing') or hole.trustedPlayerId is not None
+                or not self.checkGolferPlaying(hole.activeGolferId)):
+            self.rejectResume(avId)
             return
-        if self.currentHole and hasattr(self.currentHole, 'd_setActiveGolfer'):
-            self.currentHole.d_setActiveGolfer(self.currentHole.activeGolferId)
+        balls = []
+        for golfer in hole.getGolferIds():
+            position = list(hole.ballPos[golfer])
+            if not all(math.isfinite(coordinate) for coordinate in position):
+                self.rejectResume(avId)
+                return
+            balls.append([golfer, hole.teeChosen[golfer], position, self.checkGolferPlaying(golfer)])
+        self.resumingGolfers.discard(avId)
+        self.sendUpdateToAvatarId(avId, 'setCourseReady', [self.numHoles, self.holeIds, self.calcCoursePar()])
+        scores = [score for golfer in self.avIdList for score in self.scores[golfer]]
+        self.sendUpdateToAvatarId(avId, 'setScores', [scores])
+        for golfer in self.drivingToons:
+            self.sendUpdateToAvatarId(avId, 'changeDrivePermission', [golfer, 1])
+        self.sendUpdateToAvatarId(avId, 'setPlayHole', [])
+        # An owner-only response, separate from the location saved in StateServer RAM.
+        context = {
+            'shardId': self.air.districtId, 'zoneId': self.zoneId,
+            'hoodId': ToontownGlobals.GolfZone, 'loader': 'safeZoneLoader', 'where': 'golfcourse',
+            'golfTurn': {'course': self.doId, 'hole': hole.doId, 'golfer': hole.activeGolferId, 'balls': balls},
+        }
+        toon.sendUpdateToAvatarId(avId, 'setResumeContext', [json.dumps(context)])
+        self.notify.info('Golf resume sent for Toon %s in course %s, hole %s' % (avId, self.doId, hole.doId))

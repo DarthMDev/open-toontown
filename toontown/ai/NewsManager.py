@@ -39,6 +39,10 @@ class NewsManager(DistributedObject.DistributedObject):
         base.cr.newsManager = self
         base.localAvatar.inventory.setInvasionCreditMultiplier(1)
         self.weeklyCalendarHolidays = []
+        self.yearlyCalendarHolidays = []
+        self.oncelyCalendarHolidays = []
+        self.relativelyCalendarHolidays = []
+        self.multipleStartHolidays = []
         return
 
     def delete(self):
@@ -53,7 +57,7 @@ class NewsManager(DistributedObject.DistributedObject):
         messenger.send('newPopulation', [population])
 
     def getPopulation(self):
-        return population
+        return self.population
 
     def sendSystemMessage(self, message, style):
         base.localAvatar.setSystemMessage(style, message)
@@ -134,7 +138,7 @@ class NewsManager(DistributedObject.DistributedObject):
             elif holidayId == ToontownGlobals.MORE_XP_HOLIDAY:
                 self.setMoreXpHolidayStart()
             elif holidayId == ToontownGlobals.JELLYBEAN_DAY:
-                pass
+                self.setJellybeanDayStart()
             elif holidayId == ToontownGlobals.CIRCUIT_RACING_EVENT:
                 self.setGrandPrixWeekendStart()
             elif holidayId == ToontownGlobals.HYDRANT_ZERO_HOLIDAY:
@@ -249,7 +253,7 @@ class NewsManager(DistributedObject.DistributedObject):
             elif holidayId == ToontownGlobals.MORE_XP_HOLIDAY:
                 self.setMoreXpHolidayEnd()
             elif holidayId == ToontownGlobals.JELLYBEAN_DAY:
-                pass
+                self.setJellybeanDayEnd()
             elif holidayId == ToontownGlobals.CIRCUIT_RACING_EVENT:
                 self.setGrandPrixWeekendEnd()
             elif holidayId == ToontownGlobals.APRIL_FOOLS_COSTUMES:
@@ -612,7 +616,7 @@ class NewsManager(DistributedObject.DistributedObject):
 
                     if ((nDay > sDay and
                         item[i+1][0] == item[i][0] and
-                        (item[i+1][1] - item[i][1]) <= (nDay - sDay + abs(eWeekday - sWeekday))/7) or
+                        (item[i+1][1] - item[i][1]) <= (nDay - sDay + abs(eWeekday - sWeekday)) // 7) or
                         item[i+1][0] != item[i][0]):
                         break
 

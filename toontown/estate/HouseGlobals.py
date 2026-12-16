@@ -8,6 +8,11 @@ CLEANUP_DELAY_AFTER_BOOT = 2
 WANT_TELEPORT_TIMEOUT = 0
 TELEPORT_TIMEOUT = 15
 defaultEntryPoint = (23.875, -13.052, 10.092, 7.52, 0, 0)
+# The fisherman of an estate's pond (the playgrounds' ponds each have one), on the east shore, facing west towards the water. The four
+# fishing docks are at x 41 to 49 (y -145 to -114, estate_1.dna); he stands 21 units behind the nearest one so he is not on top of the
+# docks, on level ground (the terrain is flat there: z 0). Position and heading in the estate's own coordinates.
+estateFishermanNpcId = 2012
+estateFishermanPosHpr = (70.0, -129.0, 0.0, 90.0, 0.0, 0.0)
 houseModels = ['phase_5.5/models/estate/houseA.bam',
  'phase_5.5/models/estate/tt_m_ara_est_house_tiki.bam',
  'phase_5.5/models/estate/tt_m_ara_est_house_tepee.bam',

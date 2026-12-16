@@ -82,6 +82,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.bFake = bFake
         self.isDisconnected = 0
         self.pendingResumeContext = None
+        self.holidayDoodleEntitlements = 0
         self.kart = None
         self._isGM = False
         self._gmType = None
@@ -119,9 +120,14 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.savedCheesyEffect = CENormal
         self.savedCheesyHoodId = 0
         self.savedCheesyExpireTime = 0
-        if hasattr(base, 'wantPets') and base.wantPets:
-            self.petTrickPhrases = []
-            self.petDNA = None
+        self.petTrickPhrases = []
+        self.petDNA = None
+        self.emoteAccess = []
+        self.maxClothes = 0
+        self.maxAccessories = 0
+        self.fishingRod = 0
+        self.gardenStarted = 0
+        self.nametagStyle = 0
         self.customMessages = []
         self.resistanceMessages = []
         self.cogSummonsEarned = []
@@ -142,12 +148,16 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.onAwardOrder = CatalogItemList.CatalogItemList(store=CatalogItem.Customization | CatalogItem.DeliveryDate)
         self.splash = None
         self.tossTrack = None
+        self._movingPieTrack = None
+        self._vpPiePresentation = None
+        self._vpPieLastToss = None
         self.pieTracks = {}
         self.splatTracks = {}
         self.lastTossedPie = 0
         self.clothesTopsList = []
         self.clothesBottomsList = []
         self.hatList = []
+        self.hatEarOverrides = {}
         self.glassesList = []
         self.backpackList = []
         self.shoesList = []
@@ -307,6 +317,16 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
     def setHat(self, idx, textureIdx, colorIdx):
         Toon.Toon.setHat(self, idx, textureIdx, colorIdx)
 
+    def setHatEarOverrides(self, overrides):
+        self.hatEarOverrides = {(model, texture, color): mode for model, texture, color, mode in overrides}
+
+    def getHatEarOverride(self, hat):
+        return self.hatEarOverrides.get(hat, ToonDNA.HAT_EARS_DEFAULT)
+
+    def setHatEarMode(self, model, texture, color, mode):
+        self.hatEarMode = (model, texture, color, mode)
+        self.applyHatEarVisibility()
+
     def setGlasses(self, idx, textureIdx, colorIdx):
         Toon.Toon.setGlasses(self, idx, textureIdx, colorIdx)
 
@@ -438,9 +458,11 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
                 messenger.send('friendsListChanged')
             return
         if online:
+            wasOnline = friendId in cr.friendsOnline
             handle = cr.friendsMap.get(friendId) or cr.identifyFriend(friendId)       # (the details may still be on their way)
             cr.friendsOnline[friendId] = handle
-            messenger.send('friendOnline', [friendId, 0, 0])
+            if not wasOnline:
+                messenger.send('friendOnline', [friendId, 0, 0])
         elif friendId in cr.friendsOnline:
             del cr.friendsOnline[friendId]
             messenger.send('friendOffline', [friendId])
@@ -524,8 +546,16 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         if base.config.GetBool('want-sleep-reply-on-regular-chat', 0):
             if base.localAvatar.sleepFlag == 1:
                 self.sendUpdate('setSleepAutoReply', [base.localAvatar.doId], fromAV)
-        newText, scrubbed = self.scrubTalk(chat, mods)
-        self.displayTalk(newText)
+        # a True Friend's message as they typed it (the server sent it only to their True Friends; this message is the restricted one)
+        isTrueFriend = bool(base.cr.getFriendFlags(fromAV) & ToontownGlobals.FriendChat)
+        typed = base.cr.chatAgent.takeTrueFriendTalk(fromAV, chat) if (flags and isTrueFriend) else None
+        if typed is not None:
+            newText, scrubbed = self.scrubTalk(typed, mods)
+        else:
+            newText, scrubbed = self.scrubTalk(chat, mods)
+            if flags and isTrueFriend and hasattr(base.cr.chatAgent, 'rememberPendingTrueFriendTalk'):
+                base.cr.chatAgent.rememberPendingTrueFriendTalk(fromAV, chat, newText)
+        self.displayTalk(newText, public=(fromAV == self.doId))
         base.talkAssistant.receiveOpenTalk(fromAV, avatarName, fromAC, None, newText)
         return
 
@@ -533,9 +563,8 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         return base.cr.isFriend(avId) or base.cr.playerFriendsManager.isAvatarOwnerPlayerFriend(avId)
 
     def setTalkWhisper(self, fromAV, fromAC, avatarName, chat, mods, flags):
-        if not localAvatar.acceptingNonFriendWhispers:
-            if not self.isAvFriend(fromAV):
-                return
+        if self is not getattr(base, 'localAvatar', None) or not base.cr.isAvatarFriend(fromAV):
+            return
         if base.cr.avatarFriendsManager.checkIgnored(fromAV):
             self.d_setWhisperIgnored(fromAV)
             return
@@ -544,12 +573,13 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             return
         if base.config.GetBool('ignore-whispers', 0):
             return
-        if base.localAvatar.sleepFlag == 1:
-            if not base.cr.identifyAvatar(fromAV) == base.localAvatar:
-                self.sendUpdate('setSleepAutoReply', [base.localAvatar.doId], fromAV)
-        newText, scrubbed = self.scrubTalk(chat, mods)
-        self.displayTalkWhisper(fromAV, avatarName, chat, mods)
-        base.talkAssistant.receiveWhisperTalk(fromAV, avatarName, fromAC, None, self.doId, self.getName(), newText)
+        sender = base.cr.identifyAvatar(fromAV)
+        if not self._isValidWhisperSource(sender):
+            return
+        avatarName = sender.getName()
+        newText, scrubbed = sender.scrubTalk(chat, mods)
+        self.displayTalkWhisper(fromAV, avatarName, newText)
+        base.talkAssistant.receiveWhisperTalk(fromAV, avatarName, fromAC, None, self.doId, self.getName(), newText, scrubbed)
         return
 
     def setSleepAutoReply(self, fromId):
@@ -690,7 +720,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         return self.shoesList
 
     def isTrunkFull(self, extraAccessories = 0):
-        numAccessories = (len(self.hatList) + len(self.glassesList) + len(self.backpackList) + len(self.shoesList)) / 3
+        numAccessories = ToonDNA.countStoredAccessories(self.hatList, self.glassesList, self.backpackList, self.shoesList)
         return numAccessories + extraAccessories >= self.maxAccessories
 
     def setMaxClothes(self, max):
@@ -894,11 +924,16 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         if base.config.GetBool('check-invalid-anims', True):
             if animMultiplier > 1.0 and animName in ['neutral']:
                 animMultiplier = 1.0
+        interrupted = self._movingPieTrack is not None
+        previousState = self.animFSM.getCurrentState() if interrupted else None
+        self._interruptMovingPies(restore=False)
         if self.animFSM.getStateNamed(animName):
             self.animFSM.request(animName, [animMultiplier,
-             ts,
-             callback,
-             extraArgs])
+              ts,
+              callback,
+              extraArgs])
+        if interrupted and self.animFSM.getCurrentState() is previousState:
+            self._restoreMovingPieLocomotion()
         self.cleanupPieInHand()
         return
 
@@ -1429,18 +1464,110 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
 
         return True
 
+    def _vpPieEncounter(self):
+        from toontown.suit.DistributedSellbotBoss import DistributedSellbotBoss
+        playGame = getattr(self.cr, 'playGame', None)
+        place = playGame.getPlace() if playGame else None
+        boss = getattr(place, 'bossCog', None)
+        if isinstance(boss, DistributedSellbotBoss) and self.doId in boss.involvedToons:
+            return boss
+        return None
+
+    def _movingPieBoss(self):
+        boss = self._vpPieEncounter()
+        if boss and boss.getMovingPiePhase() is not None:
+            return boss
+        return None
+
+    @staticmethod
+    def _pieTimeBefore(timestamp, reference):
+        return bool((timestamp - reference) & 0x80000000)
+
+    def _vpPieReplayPhase(self, boss, timestamp):
+        phase = boss.getMovingPiePhase()
+        if phase is None or self.isLocal() or self.isDisconnected:
+            return None
+        if self._pieTimeBefore(timestamp, phase[1]):
+            return None
+        return phase
+
+    def _beginMovingPiePose(self):
+        self.stop()
+        self._movingPiePose = True
+
+    def _endMovingPiePose(self, restore):
+        self.stop('throw')
+        self._movingPiePose = False
+        self.playingAnim = None
+        if restore:
+            self._restoreMovingPieLocomotion()
+
+    def _restoreMovingPieLocomotion(self):
+        if self.standWalkRunReverse is not None:
+            self.setSpeed(self.forwardSpeed, self.rotateSpeed)
+        else:
+            # A remote Toon can still be in a fixed locomotion state while
+            # its normal walking state is synchronizing.
+            state = self.animFSM.getCurrentState().getName()
+            if state in ('neutral', 'walk', 'run'):
+                self.loop(state)
+                self.playingAnim = state
+
+    def _canReplayMovingPiePose(self, boss):
+        zap = boss.activeIntervals.get(self.uniqueName('zap'))
+        state = self.animFSM.getCurrentState().getName()
+        return (state in ('Happy', 'neutral', 'walk', 'run')
+                and not self.isStunned and not self.isDisconnected
+                and not (zap and zap.isPlaying()))
+
+    def _startMovingPieToss(self, toss, delay=0, startTime=0):
+        def begin():
+            if self._movingPieTrack is track:
+                self._beginMovingPiePose()
+
+        def finish():
+            if self._movingPieTrack is track:
+                self._finishMovingPieToss()
+
+        track = Sequence(Wait(delay), Func(begin), toss, Func(finish))
+        self.tossTrack = self._movingPieTrack = track
+        track.start(startTime)
+
+    def _finishMovingPieToss(self):
+        self.tossTrack = self._movingPieTrack = None
+        self._endMovingPiePose(restore=True)
+
+    def _interruptMovingPies(self, restore=True):
+        if self._movingPieTrack is not None:
+            self.cleanupPieInHand(restore)
+
     def presentPie(self, x, y, z, h, p, r, timestamp32):
         if self.numPies <= 0:
             return
         if not launcher.getPhaseComplete(5):
             return
+        boss = self._vpPieEncounter()
+        moving = boss is not None
+        if moving:
+            phase = self._vpPieReplayPhase(boss, timestamp32)
+            if phase is None or not self._canReplayMovingPiePose(boss):
+                return
+            previous = self._vpPiePresentation
+            if previous and previous[0] is phase and (
+                    timestamp32 == previous[1] or self._pieTimeBefore(timestamp32, previous[1])):
+                return
+            previousToss = self._vpPieLastToss
+            if previousToss and previousToss[0] is phase and self._pieTimeBefore(timestamp32, previousToss[1]):
+                return
+            self._vpPiePresentation = (phase, timestamp32)
+        self._interruptMovingPies()
         lastTossTrack = Sequence()
         if self.tossTrack:
             lastTossTrack = self.tossTrack
             tossTrack = None
         ts = globalClockDelta.localElapsedTime(timestamp32, bits=32)
         ts -= self.smoother.getDelay()
-        ival = self.getPresentPieInterval(x, y, z, h, p, r)
+        ival = self.getPresentPieInterval(x, y, z, h, p, r, moving=moving)
         if ts > 0:
             startTime = ts
             lastTossTrack.finish()
@@ -1448,21 +1575,53 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             ival = Sequence(Wait(-ts), ival)
             lastTossTrack.finish()
             startTime = 0
-        ival = Sequence(ival)
-        ival.start(startTime)
+        if moving:
+            def expire():
+                if self._movingPieTrack is presentation:
+                    self._finishMovingPieToss()
+                    self.cleanupPieModel()
+
+            # Older senders do not announce silent cancels. Bound the observer
+            # pose without putting a timeout on the owning Toon's charge.
+            presentation = Sequence(ival, Wait(3.0), Func(expire))
+            ival = presentation
+        else:
+            ival = Sequence(ival)
         self.tossTrack = ival
+        if moving:
+            # Track for cleanup, but never give remote charging locomotion priority.
+            self._movingPieTrack = ival
+        ival.start(startTime)
         return
 
     def tossPie(self, x, y, z, h, p, r, sequence, power, timestamp32):
+        boss = self._vpPieEncounter()
+        moving = boss is not None
+        replacePose = True
+        if moving:
+            phase = self._vpPieReplayPhase(boss, timestamp32)
+            if phase is None:
+                return
+            previous = self._vpPieLastToss
+            if previous and previous[0] is phase and (
+                    timestamp32 == previous[1] or self._pieTimeBefore(timestamp32, previous[1])):
+                return
+            lastPresentation = self._vpPiePresentation
+            replacePose = not (lastPresentation and lastPresentation[0] is phase
+                               and self._pieTimeBefore(timestamp32, lastPresentation[1]))
         if self.numPies <= 0:
             return
+        if moving:
+            self._vpPieLastToss = (phase, timestamp32)
         if self.numPies != ToontownGlobals.FullPies:
             self.setNumPies(self.numPies - 1)
         self.lastTossedPie = globalClock.getFrameTime()
         if not launcher.getPhaseComplete(5):
             return
+        if replacePose:
+            self._interruptMovingPies()
         lastTossTrack = Sequence()
-        if self.tossTrack:
+        if replacePose and self.tossTrack:
             lastTossTrack = self.tossTrack
             tossTrack = None
         lastPieTrack = Sequence()
@@ -1471,20 +1630,33 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             del self.pieTracks[sequence]
         ts = globalClockDelta.localElapsedTime(timestamp32, bits=32)
         ts -= self.smoother.getDelay()
-        toss, pie, flyPie = self.getTossPieInterval(x, y, z, h, p, r, power)
+        toss, pie, flyPie = self.getTossPieInterval(x, y, z, h, p, r, power,
+                                                   moving=moving, replayLaunchPose=moving)
         if ts > 0:
             startTime = ts
             lastTossTrack.finish()
             lastPieTrack.finish()
         else:
-            toss = Sequence(Wait(-ts), toss)
+            if not moving:
+                toss = Sequence(Wait(-ts), toss)
             pie = Sequence(Wait(-ts), pie)
             lastTossTrack.finish()
             lastPieTrack.finish()
             startTime = 0
-        self.tossTrack = toss
-        toss.start(startTime)
-        pie = Sequence(pie, Func(self.pieFinishedFlying, sequence))
+        if moving:
+            if replacePose and self._canReplayMovingPiePose(boss):
+                self._startMovingPieToss(toss, max(0, -ts), startTime)
+        else:
+            self.tossTrack = toss
+            toss.start(startTime)
+        if moving:
+            def flightDone():
+                if self.pieTracks.get(sequence) is pie:
+                    self.pieFinishedFlying(sequence)
+
+            pie = Sequence(pie, Func(flightDone))
+        else:
+            pie = Sequence(pie, Func(self.pieFinishedFlying, sequence))
         self.pieTracks[sequence] = pie
         pie.start(startTime)
         return
@@ -1528,6 +1700,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         splat.start(startTime)
 
     def cleanupPies(self):
+        self._interruptMovingPies(restore=False)
         for track in list(self.pieTracks.values()):
             track.finish()
 
@@ -1538,10 +1711,16 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.splatTracks = {}
         self.cleanupPieInHand()
 
-    def cleanupPieInHand(self):
+    def cleanupPieInHand(self, restore=True):
         if self.tossTrack:
-            self.tossTrack.finish()
+            toss = self.tossTrack
             self.tossTrack = None
+            if toss is self._movingPieTrack:
+                self._movingPieTrack = None
+                toss.pause()
+                self._endMovingPiePose(restore)
+            else:
+                toss.finish()
         self.cleanupPieModel()
         return
 
@@ -1788,6 +1967,11 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         def getKartingPersonalBestAll(self):
             return self.kartingPersonalBest + self.kartingPersonalBest2
 
+    def setHolidayDoodleEntitlements(self, entitlements):
+        self.holidayDoodleEntitlements = entitlements
+        if self.isLocal():
+            messenger.send('doodleEntitlementsChanged')
+
     if hasattr(base, 'wantPets') and base.wantPets:
 
         def setPetId(self, petId):
@@ -1796,6 +1980,8 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
                 self.petDNA = None
             elif self.isLocal():
                 base.cr.addPetToFriendsMap()
+            if self.isLocal():
+                messenger.send('ownedDoodleChanged')
             return
 
         def getPetId(self):
@@ -2288,12 +2474,26 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         self.nametag.setChat(chatString, chatFlags)
         self.playCurrentDialogue(dialogue, chatFlags - CFSpeech, interrupt)
 
-    def displayTalk(self, chatString, mods = None):
+    def _battleChatToken(self, chatString):
+        local = getattr(base, 'localAvatar', None)
+        battleChat = getattr(local, '_battleChat', None)
+        if battleChat is not None and local is not self:
+            return battleChat.receive(self, chatString)
+        return None
+
+    def _displayPublicSpeedChat(self, chatString, quiet=0):
+        token = self._battleChatToken(chatString)
+        flags = CFSpeech | CFQuicktalker | CFTimeout
+        self.nametag.setChat(chatString, flags, battle_chat=token, public_chat=True)
+        self.playCurrentDialogue(None, flags, 1)
+
+    def displayTalk(self, chatString, mods = None, public=False):
         flags = CFSpeech | CFTimeout
         if base.talkAssistant.isThought(chatString):
             flags = CFThought
             chatString = base.talkAssistant.removeThoughtPrefix(chatString)
-        self.nametag.setChat(chatString, flags)
+        token = self._battleChatToken(chatString) if public and flags & CFSpeech else None
+        self.nametag.setChat(chatString, flags, battle_chat=token, public_chat=bool(flags & CFSpeech))
         if base.toonChatSounds:
             self.playCurrentDialogue(None, flags, interrupt=1)
         return
@@ -2523,6 +2723,13 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
                 scrubbed = 1
             elif base.whiteList.isWord(word):
                 newwords.append(word)
+            elif base.cr.getFriendFlags(self.doId) & ToontownGlobals.FriendChat:
+                # True Friends may say words that are not on the list (to each other: anyone else's copy was limited to the list before it was sent)
+                newwords.append(word)
+            elif self.isLocal() and hasattr(base, 'talkAssistant') and base.talkAssistant.hasTrueFriends():
+                # Speaker with True Friends sees their own off-list words italicized, matching the original game
+                newwords.append('\x01WLDisplay\x01' + word + '\x02')
+                scrubbed = 1
             else:
                 # the original game's server marked these words and every client garbled them; this one has no such server, so do it here
                 newwords.append('\x01WLDisplay\x01' + self.chatGarbler.garbleSingle(self, word) + '\x02')
@@ -2683,13 +2890,23 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         if getattr(self, 'isDisconnected', 0) and not newState:
             self._lastReconnectTime = globalClock.getRealTime()
         self.isDisconnected = newState
+        if newState:
+            self._interruptMovingPies()
 
     def setResumeContext(self, context):
         if context:
             try:
-                self.pendingResumeContext = json.loads(context)
-            except Exception:
-                self.pendingResumeContext = None
+                context = json.loads(context)
+            except ValueError:
+                context = None
+            if isinstance(context, dict) and 'golfTurn' in context:
+                snapshot = context['golfTurn']
+                if getattr(self.cr, 'golfResumeCourseId', None) == snapshot['course']:
+                    course = self.cr.doId2do.get(snapshot['course'])
+                    if course:
+                        course.restoreHole(snapshot)
+                return
+            self.pendingResumeContext = context
         else:
             self.pendingResumeContext = None
 

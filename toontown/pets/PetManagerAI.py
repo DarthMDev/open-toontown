@@ -154,6 +154,8 @@ class PetManagerAI:
             pet.setEyeColor(dna[7])
             pet.setGender(dna[8])
             pet.setOwnerId(avId)
+            if fields.get('setOwnerId', (0,))[0] == avId:
+                pet.setHolidayDoodleLook(av.holidayDoodleLookFor(petId))
             if zoneId == av.zoneId and (av.getX() or av.getY()):
                 pet.spawnNear = (av.getX(), av.getY())       # appear beside its owner, not at a fixed spot (the owner's position is known once they have moved)
             pet.setPetName(f('setPetName', 'Doodle'))
@@ -200,6 +202,9 @@ class PetManagerAI:
                 proxy.setEyeColor(f('setEyeColor'))
                 proxy.setGender(f('setGender'))
                 proxy.setOwnerId(avId)
+                owner = self.air.doId2do.get(avId)
+                if owner and fields.get('setOwnerId', (0,))[0] == avId:
+                    proxy.setHolidayDoodleLook(owner.holidayDoodleLookFor(petId))
                 proxy.setPetName(f('setPetName', 'Doodle'))
                 proxy.setTraitSeed(f('setTraitSeed'))
                 proxy.setSafeZone(f('setSafeZone', zoneId))
@@ -300,6 +305,7 @@ class PetManagerAI:
                 return
             owner = self.air.doId2do.get(avId)
             if owner:
+                owner.b_setHolidayDoodleSelection(0, 0)
                 owner.b_setPetId(petId)
 
         self.air.dbInterface.createObject(self.air.dbId, self.air.dclassesByName['DistributedPetAI'], fields, created)
@@ -307,4 +313,5 @@ class PetManagerAI:
     def deleteToonsPet(self, avId):
         av = self.air.doId2do.get(avId)
         if av is not None and av.getPetId() != 0:
+            av.b_setHolidayDoodleSelection(0, 0)
             av.b_setPetId(0)

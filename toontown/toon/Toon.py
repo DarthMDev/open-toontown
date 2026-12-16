@@ -492,12 +492,15 @@ class Toon(Avatar.Avatar, ToonHead):
         self.pieType = 0
         self.pieModel = None
         self.__pieModelType = None
+        self._movingPiePose = False
         self.pieScale = 1.0
         self.hatNodes = []
         self.holidayAnimations = None
         self.glassesNodes = []
         self.backpackNodes = []
         self.hat = (0, 0, 0)
+        self.hatEarMode = (*ToonDNA.NO_ACCESSORY, ToonDNA.HAT_EARS_DEFAULT)
+        self.hatEarPreview = None
         self.glasses = (0, 0, 0)
         self.backpack = (0, 0, 0)
         self.shoes = (0, 0, 0)
@@ -875,6 +878,7 @@ class Toon(Avatar.Avatar, ToonHead):
             self.loadAnims(HeadAnimDict[self.style.head], 'head', '1000')
             self.loadAnims(HeadAnimDict[self.style.head], 'head', '500')
             self.loadAnims(HeadAnimDict[self.style.head], 'head', '250')
+        self.applyHatEarVisibility()
 
     def swapToonHead(self, headStyle, copy = 1):
         self.stopLookAroundNow()
@@ -891,7 +895,7 @@ class Toon(Avatar.Avatar, ToonHead):
         self.resetHeight()
         self.eyelids.request('open')
         self.startLookAround()
-        if self.getHat()[0] == ToonDNA.REINDEER_ANTLERS:
+        if self.getHat()[0]:
             self.generateHat()
 
     def generateToonColor(self):
@@ -1014,21 +1018,19 @@ class Toon(Avatar.Avatar, ToonHead):
 
             shirtFrames = sleeveFrames = bottomFrames = None
             white = ToonDNA.ClothesColors[ToonDNA.MERRY_BRIGHT_TINT]
-            if self.style.topTex == ToonDNA.MERRY_BRIGHT_SHIRT:
+            if self.style.topTex in (ToonDNA.MERRY_BRIGHT_SHIRT, ToonDNA.SNOWFLAKE_SHIRT):
                 shirtFrames = HolidayCosmetics.clothingFrames(ToonDNA.Shirts[self.style.topTex], shirtTex)
                 shirtColor = white
-            if self.style.sleeveTex == ToonDNA.MERRY_BRIGHT_SLEEVES:
+            if self.style.sleeveTex in (ToonDNA.MERRY_BRIGHT_SLEEVES, ToonDNA.SNOWFLAKE_SLEEVES):
                 sleeveFrames = HolidayCosmetics.clothingFrames(ToonDNA.Sleeves[self.style.sleeveTex], sleeveTex)
                 sleeveColor = white
             if self.style.getGender() == 'm':
-                holidayBottom = self.style.botTex == ToonDNA.MERRY_BRIGHT_BOY_SHORTS
-                bottomPath = ToonDNA.BoyShorts[ToonDNA.MERRY_BRIGHT_BOY_SHORTS]
+                holidayBottom = self.style.botTex in (ToonDNA.MERRY_BRIGHT_BOY_SHORTS, ToonDNA.SNOWFLAKE_BOY_SHORTS)
             else:
-                holidayBottom = self.style.botTex in (ToonDNA.MERRY_BRIGHT_GIRL_SHORTS, ToonDNA.MERRY_BRIGHT_SKIRT)
-                if holidayBottom:
-                    bottomPath = ToonDNA.GirlBottoms[self.style.botTex][0]
+                holidayBottom = self.style.botTex in (ToonDNA.MERRY_BRIGHT_GIRL_SHORTS, ToonDNA.MERRY_BRIGHT_SKIRT,
+                                                      ToonDNA.SNOWFLAKE_GIRL_SHORTS, ToonDNA.SNOWFLAKE_SKIRT)
             if holidayBottom:
-                bottomFrames = HolidayCosmetics.clothingFrames(bottomPath, bottomTex)
+                bottomFrames = HolidayCosmetics.clothingFrames(texName, bottomTex)
                 bottomColor = white
                 darkBottomColor = Vec4(.07, .11, .20, 1)
             else:
@@ -1062,6 +1064,22 @@ class Toon(Avatar.Avatar, ToonHead):
 
         return swappedTorso
 
+    def previewHatEars(self, choice):
+        self.hatEarPreview = choice
+        self.applyHatEarVisibility()
+
+    def applyHatEarVisibility(self):
+        hat = self.getHat()
+        mode = ToonDNA.HAT_EARS_DEFAULT
+        if self.hatEarPreview is not None and self.hatEarPreview[:3] == hat:
+            mode = self.hatEarPreview[3]
+        elif self.hatEarMode[:3] == hat:
+            mode = self.hatEarMode[3]
+        if ToonDNA.hatHidesEars(hat, mode):
+            self.hideEars()
+        else:
+            self.showEars()
+
     def generateHat(self, fromRTM = False):
         hat = self.getHat()
         if hat[0] >= len(ToonDNA.HatModels):
@@ -1077,8 +1095,7 @@ class Toon(Avatar.Avatar, ToonHead):
         if hat[0] != 0 and self.style:
             hatGeom = loader.loadModel(ToonDNA.HatModels[hat[0]], okMissing=True)
             if hatGeom:
-                if hat[0] == 54:
-                    self.hideEars()
+                self.applyHatEarVisibility()
                 if hat[1] != 0:
                     texName = ToonDNA.HatTextures[hat[1]]
                     tex = loader.loadTexture(texName, okMissing=True)
@@ -1099,6 +1116,8 @@ class Toon(Avatar.Avatar, ToonHead):
                         return
                 if hat[0] == ToonDNA.REINDEER_ANTLERS:
                     transOffset = HolidayCosmetics.antlerTransform(self.getPart('head', '1000'), self.style.head, transOffset)
+                elif hat[0] == ToonDNA.SANTA_CAP:
+                    transOffset = HolidayCosmetics.santaCapTransform(self.getPart('head', '1000'), self.style.head, transOffset)
                 hatGeom.setPos(transOffset[0][0], transOffset[0][1], transOffset[0][2])
                 hatGeom.setHpr(transOffset[1][0], transOffset[1][1], transOffset[1][2])
                 hatGeom.setScale(transOffset[2][0], transOffset[2][1], transOffset[2][2])
@@ -1189,8 +1208,10 @@ class Toon(Avatar.Avatar, ToonHead):
                     transOffset = AccessoryGlobals.BackpackTransTable.get(self.style.torso[:1])
                     if transOffset is None:
                         return
-                if backpack[0] == ToonDNA.WINTER_GLOBE:
+                if backpack[0] in (ToonDNA.WINTER_GLOBE, ToonDNA.CHRISTMAS_SURPRISE):
                     transOffset = HolidayCosmetics.globeTransform(self.style.torso[0])
+                elif backpack[0] == ToonDNA.BAG_OF_GIFTS:
+                    transOffset = HolidayCosmetics.giftSackTransform(self.style.torso[0], transOffset)
                 geom.setPos(transOffset[0][0], transOffset[0][1], transOffset[0][2])
                 geom.setHpr(transOffset[1][0], transOffset[1][1], transOffset[1][2])
                 geom.setScale(transOffset[2][0], transOffset[2][1], transOffset[2][2])
@@ -1199,8 +1220,11 @@ class Toon(Avatar.Avatar, ToonHead):
                     theNode = node.attachNewNode('backpackNode')
                     self.backpackNodes.append(theNode)
                     geom.instanceTo(theNode)
-                if self.backpackNodes and backpack[0] == ToonDNA.WINTER_GLOBE:
-                    self.setHolidayAnimation('backpack', HolidayCosmetics.globeAnimation(geom))
+                if self.backpackNodes:
+                    if backpack[0] == ToonDNA.WINTER_GLOBE:
+                        self.setHolidayAnimation('backpack', HolidayCosmetics.globeAnimation(geom))
+                    elif backpack[0] == ToonDNA.CHRISTMAS_SURPRISE:
+                        self.setHolidayAnimation('backpack', HolidayCosmetics.surpriseAnimation(geom))
 
         return
 
@@ -1423,6 +1447,8 @@ class Toon(Avatar.Avatar, ToonHead):
                 action = OTPGlobals.WALK_INDEX
             else:
                 action = OTPGlobals.STAND_INDEX
+            if self._movingPiePose:
+                return action
             anim, rate = self.standWalkRunReverse[action]
             self.motion.enter()
             self.motion.setState(anim, rate)
@@ -2909,7 +2935,7 @@ class Toon(Avatar.Avatar, ToonHead):
             self.pieScale = self.pieModel.getScale()
         return self.pieModel
 
-    def getPresentPieInterval(self, x, y, z, h, p, r):
+    def getPresentPieInterval(self, x, y, z, h, p, r, moving=False):
         from toontown.toonbase import ToontownBattleGlobals
         from toontown.battle import BattleProps
         from toontown.battle import MovieUtil
@@ -2921,10 +2947,17 @@ class Toon(Avatar.Avatar, ToonHead):
         if pieType == 'actor':
             animPie = ActorInterval(pie, pieName, startFrame=0, endFrame=31)
             pingpongPie = Func(pie.pingpong, pieName, fromFrame=32, toFrame=47)
-        track = Sequence(Func(self.setPosHpr, x, y, z, h, p, r), Func(pie.reparentTo, self.rightHand), Func(pie.setPosHpr, 0, 0, 0, 0, 0, 0), Parallel(pie.scaleInterval(1, self.pieScale, startScale=MovieUtil.PNT3_NEARZERO), ActorInterval(self, 'throw', startFrame=0, endFrame=31), animPie), Func(self.pingpong, 'throw', fromFrame=32, toFrame=47), pingpongPie)
+        track = Sequence()
+        if not moving:
+            track.append(Func(self.setPosHpr, x, y, z, h, p, r))
+        track.extend((Func(pie.reparentTo, self.rightHand), Func(pie.setPosHpr, 0, 0, 0, 0, 0, 0),
+                      Parallel(pie.scaleInterval(1, self.pieScale, startScale=MovieUtil.PNT3_NEARZERO),
+                               ActorInterval(self, 'throw', startFrame=0, endFrame=31), animPie),
+                      Func(self.pingpong, 'throw', fromFrame=32, toFrame=47), pingpongPie))
         return track
 
-    def getTossPieInterval(self, x, y, z, h, p, r, power, beginFlyIval = Sequence()):
+    def getTossPieInterval(self, x, y, z, h, p, r, power, beginFlyIval = Sequence(),
+                           moving=False, replayLaunchPose=False):
         from toontown.toonbase import ToontownBattleGlobals
         from toontown.battle import BattleProps
         pie = self.getPieModel()
@@ -2941,11 +2974,42 @@ class Toon(Avatar.Avatar, ToonHead):
         proj = ProjectileInterval(None, startPos=Point3(0, 0, 0), endPos=Point3(0, dist, 0), duration=time)
         relVel = proj.startVel
 
-        def getVelocity(toon = self, relVel = relVel):
-            return render.getRelativeVector(toon, relVel)
+        def positionPie():
+            if replayLaunchPose:
+                # VP messages carry the flight's launch pose, not an animation root pose.
+                launch = render.attachNewNode('pieLaunch')
+                launch.setPosHpr(x, y, z, h, p, r)
+                launch.setScale(self.getScale(render))
+                try:
+                    flyPie.setPosHpr(launch, 0.52, 0.97, 2.24, 89.42, -10.56, 87.94)
+                finally:
+                    launch.removeNode()
+            else:
+                flyPie.setPosHpr(self, 0.52, 0.97, 2.24, 89.42, -10.56, 87.94)
 
-        toss = Track((0, Sequence(Func(self.setPosHpr, x, y, z, h, p, r), Func(pie.reparentTo, self.rightHand), Func(pie.setPosHpr, 0, 0, 0, 0, 0, 0), Parallel(ActorInterval(self, 'throw', startFrame=48), animPie), Func(self.loop, 'neutral'))), (16.0 / 24.0, Func(pie.detachNode)))
-        fly = Track((14.0 / 24.0, SoundInterval(sound, node=self)), (16.0 / 24.0, Sequence(Func(flyPie.reparentTo, render), Func(flyPie.setScale, self.pieScale), Func(flyPie.setPosHpr, self, 0.52, 0.97, 2.24, 89.42, -10.56, 87.94), beginFlyIval, ProjectileInterval(flyPie, startVel=getVelocity, duration=3), Func(flyPie.detachNode))))
+        def getVelocity():
+            if replayLaunchPose:
+                transform = TransformState.makePosHprScale(Point3(x, y, z), Vec3(h, p, r), self.getScale(render))
+                return transform.getMat().xformVec(relVel)
+            return render.getRelativeVector(self, relVel)
+
+        anim = Sequence()
+        if not moving:
+            anim.append(Func(self.setPosHpr, x, y, z, h, p, r))
+        anim.extend((Func(pie.reparentTo, self.rightHand), Func(pie.setPosHpr, 0, 0, 0, 0, 0, 0),
+                     Parallel(ActorInterval(self, 'throw', startFrame=48), animPie)))
+        if not moving:
+            anim.append(Func(self.loop, 'neutral'))
+        toss = Track((0, anim), (16.0 / 24.0, Func(pie.detachNode)))
+        flight = Sequence(Func(flyPie.reparentTo, render), Func(flyPie.setScale, self.pieScale),
+                          Func(positionPie), beginFlyIval, ProjectileInterval(flyPie, startVel=getVelocity, duration=3),
+                          Func(flyPie.detachNode))
+        if moving and not replayLaunchPose:
+            # Only the still-owned launch callback starts the real projectile.
+            toss.append((14.0 / 24.0, SoundInterval(sound, node=self)))
+            fly = flight
+        else:
+            fly = Track((14.0 / 24.0, SoundInterval(sound, node=self)), (16.0 / 24.0, flight))
         return (toss, fly, flyPie)
 
     def getPieSplatInterval(self, x, y, z, pieCode):

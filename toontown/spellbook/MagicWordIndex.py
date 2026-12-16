@@ -996,13 +996,11 @@ class PartyNow(MagicWord):
             for pid, p in data['parties'].items():
                 if p['hostId'] == toon.doId and p['status'] == PartyGlobals.PartyStatus.Pending:
                     p['start'] = self.air.partyManager.now().strftime(PartyStoreAI.TIME_FORMAT)
-                    p['status'] = PartyGlobals.PartyStatus.CanStart
                     changed = pid
                     break
         if changed is None:
             return f"{toon.getName()} has no planned party waiting to start."
-        toon.sendUpdate('setPartyCanStart', [int(changed)])
-        self.air.partyManager.pushToToon(toon)
+        self.air.partyManager.forceCheckStart()          # (the party UberDOG marks it ready and tells the host)
         return f"{toon.getName()}'s party {changed} can start now (Events page)."
 
 
@@ -1012,11 +1010,7 @@ class EndParty(MagicWord):
     execLocation = MagicWordConfig.EXEC_LOC_SERVER
 
     def handleWord(self, invoker, avId, toon, *args):
-        mgr = self.air.partyManager
-        if toon.doId not in mgr.parties:
-            return f"{toon.getName()} isn't hosting a party in this district."
-        mgr._DistributedPartyManagerAI__endParty(toon.doId)
-        return f"Ended {toon.getName()}'s party."
+        return self.air.partyManager.magicWordEnd(toon.doId)
 
 
 class SpawnFieldOffice(MagicWord):

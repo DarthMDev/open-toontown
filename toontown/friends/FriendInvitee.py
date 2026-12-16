@@ -16,7 +16,7 @@ class FriendInvitee(ToonHeadDialog.ToonHeadDialog):
         self.avDNA = avDNA
         self.context = context
         self.avName = avName
-        if len(base.localAvatar.friendsList) >= MaxFriends:
+        if len(base.localAvatar.friendsList) >= OTPGlobals.MaxFriends and not base.cr.isFriend(avId):
             base.cr.friendManager.up_inviteeFriendResponse(3, self.context)
             self.context = None
             text = OTPLocalizer.FriendInviteeTooManyFriends % self.avName

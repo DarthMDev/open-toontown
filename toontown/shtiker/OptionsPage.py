@@ -165,8 +165,10 @@ class DeviceTabPage(DirectFrame):
         except Exception:
             self.notify.warning('could not read the device settings', exc_info=True)
             self.rows = []
-        top, step = 0.45, 0.115
-        for i, row in enumerate(self.rows[:9]):
+        visibleRows = self.rows[:11]
+        top = 0.45
+        step = min(0.115, 0.92 / max(1, len(visibleRows) - 1))
+        for i, row in enumerate(visibleRows):
             z = top - i * step
             label = DirectLabel(parent=self, relief=None, text=row.get('label', ''), text_align=TextNode.ALeft, text_scale=0.052, text_wordwrap=15, pos=(-0.72, 0, z))
             kind = row.get('type')

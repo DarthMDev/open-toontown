@@ -927,7 +927,11 @@ class LocalAvatar(DistributedAvatar.DistributedAvatar, DistributedSmoothNode.Dis
         senderName = playerInfo.playerName
         if whisperType == WhisperPopup.WTNormal or whisperType == WhisperPopup.WTQuickTalker:
             chatString = senderName + ': ' + chatString
-        whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType)
+        privateChat = whisperType in (WhisperPopup.WTNormal, WhisperPopup.WTQuickTalker, WhisperPopup.WTEmote)
+        try:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType, private_chat=privateChat)
+        except TypeError:
+            whisper = WhisperPopup(chatString, OTPGlobals.getInterfaceFont(), whisperType)
         if sender != None:
             whisper.setClickable(senderName, fromId)
         whisper.manage(base.marginManager)
@@ -1182,8 +1186,10 @@ class LocalAvatar(DistributedAvatar.DistributedAvatar, DistributedSmoothNode.Dis
         if self.oldFriendsList != None:
             now = globalClock.getFrameTime()
             elapsed = now - self.timeFriendsListChanged
-            if elapsed < 10.0 and self.oldFriendsList.count(doId) == 0:
-                self.oldFriendsList.append(doId)
+            wasOldFriend = any((entry[0] == doId if isinstance(entry, (tuple, list)) else entry == doId)
+                               for entry in self.oldFriendsList)
+            if elapsed < 10.0 and not wasOldFriend:
+                self.oldFriendsList.append((doId, 0))
                 return
         if friend != None:
             self.setSystemMessage(doId, OTPLocalizer.WhisperFriendComingOnline % friend.getName())

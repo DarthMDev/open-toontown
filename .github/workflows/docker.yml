@@ -6,10 +6,10 @@ name: Docker image
 
 on:
   push:
-    branches: [anywhere]
+    branches: [anywhere, remaster]
     tags: ['v*']
   pull_request:
-    branches: [anywhere]
+    branches: [anywhere, remaster]
   workflow_dispatch:
 
 permissions:
@@ -39,6 +39,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=raw,value=anywhere,enable=${{ github.ref == 'refs/heads/anywhere' }}
+            type=raw,value=remaster,enable=${{ github.ref == 'refs/heads/remaster' }}
             type=semver,pattern={{version}}
             type=sha,format=short
 

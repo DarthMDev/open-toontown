@@ -39,6 +39,7 @@ from toontown.pets.PetManagerAI import PetManagerAI
 from toontown.quest.QuestManagerAI import QuestManagerAI
 from toontown.fishing.FishManagerAI import FishManagerAI
 from toontown.estate.EstateManagerAI import EstateManagerAI
+from toontown.estate.DistributedBankMgrAI import DistributedBankMgrAI
 from toontown.racing import RaceGlobals
 from toontown.fishing.DistributedFishingPondAI import DistributedFishingPondAI
 from toontown.safezone.DistributedFishingSpotAI import DistributedFishingSpotAI
@@ -82,6 +83,7 @@ class ToontownAIRepository(ToontownInternalRepository):
         self.zoneAllocator = None
         self.zoneId2owner = {}
         self.estateMgr = None
+        self.bankMgr = None
         self.questManager = None
         self.promotionMgr = None
         self.cogPageManager = None
@@ -117,6 +119,17 @@ class ToontownAIRepository(ToontownInternalRepository):
         self.district = ToontownDistrictAI(self)
         self.district.setName(self.districtName)
         self.district.generateWithRequiredAndId(self.districtId, self.getGameDoId(), OTP_ZONE_ID_DISTRICTS)
+
+        # Notify AstronLoginManagerUD if this district AI disconnects/crashes.
+        almDclass = self.dclassesByName['AstronLoginManager']
+        districtDownDg = almDclass.aiFormatUpdate(
+            'handleDistrictDown',
+            OTP_DO_ID_ASTRON_LOGIN_MANAGER,
+            OTP_DO_ID_ASTRON_LOGIN_MANAGER,
+            self.ourChannel,
+            [self.districtId],
+        )
+        self.addPostRemove(districtDownDg)
 
         # Claim ownership of that district...
         self.notify.info('Declaring ownership...')
@@ -276,6 +289,10 @@ class ToontownAIRepository(ToontownInternalRepository):
         self.estateMgr = EstateManagerAI(self)
         self.estateMgr.generateWithRequired(OTP_ZONE_ID_MANAGEMENT)
 
+        # Generate our bank manager...
+        self.bankMgr = DistributedBankMgrAI(self)
+        self.bankMgr.generateWithRequired(OTP_ZONE_ID_MANAGEMENT)
+
         # Generate our party manager...
         self.partyManager = DistributedPartyManagerAI(self)
         self.partyManager.generateWithRequired(OTP_ZONE_ID_MANAGEMENT)
@@ -428,7 +445,12 @@ class ToontownAIRepository(ToontownInternalRepository):
     def loadDNAFileAI(self, dnaStore, dnaFileName):
         return loadDNAFileAI(dnaStore, dnaFileName)
 
-    def findFishingPonds(self, dnaData, zoneId, area):
+    def loadDNAFile(self, dnaStore, dnaFile, cs=CSDefault):
+        return loadDNAFile(dnaStore, dnaFile, cs)
+
+    def findFishingPonds(self, dnaData, zoneId, area, overrideDNAZone=False):
+        """overrideDNAZone: keep the zone that was given instead of the one a visgroup in the DNA names. An estate lives in a zone of its own,
+        not in the zone its DNA names ("30000:estate"), so its ponds and fishing spots must be generated in the estate's zone."""
         fishingPonds, fishingPondGroups = [], []
 
         if "fishing_pond" in dnaData.getName():
@@ -439,13 +461,13 @@ class ToontownAIRepository(ToontownInternalRepository):
             pond.createTargets()
             fishingPonds.append(pond)
         else:
-            if isinstance(dnaData, DNAVisGroup):
+            if isinstance(dnaData, DNAVisGroup) and not overrideDNAZone:
                 name = dnaData.getName()
                 visId = int(name.split(":", 1)[0]) % 1000
                 zoneId = ZoneUtil.getHoodId(zoneId) + visId
 
             for i in range(dnaData.getNumChildren()):
-                foundFishingPonds, foundFishingPondGroups = self.findFishingPonds(dnaData.at(i), zoneId, area)
+                foundFishingPonds, foundFishingPondGroups = self.findFishingPonds(dnaData.at(i), zoneId, area, overrideDNAZone)
                 fishingPonds.extend(foundFishingPonds)
                 fishingPondGroups.extend(foundFishingPondGroups)
 

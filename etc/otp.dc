@@ -541,4 +541,6 @@ dclass AstronLoginManager : DistributedObject {
   makeoverResponse(uint32, uint8);
   requestCleanDisconnect() clsend;
   handleAvatarConnectionLost(uint32, uint32, uint32);
+  handleDistrictDown(uint32);
+  setAvatarDistrict(uint32, uint32);
 };

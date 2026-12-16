@@ -432,6 +432,34 @@ struct FriendDetail {
   uint8 online;
 };
 
+struct HatEarOverride {
+  uint8 model;
+  uint8 texture;
+  uint8 color;
+  uint8 mode;
+};
+
+struct HolidayEventProgress {
+  uint32 eventId;
+  uint32 golfCount;
+  uint32 raceCount;
+  uint16[] pendingRewardIds;
+  uint16[] deliveredRewardIds;
+};
+
+struct HolidayRewardStatus {
+  uint16 rewardId;
+  uint16 cardId;
+  uint8 state;
+};
+
+struct HolidayTierView {
+  uint8 tierId;
+  uint32 threshold;
+  uint8(0-1) canClaim;
+  HolidayRewardStatus[] rewards;
+};
+
 dclass DistributedToon : DistributedPlayer {
   setDNAString(blob) required broadcast ownrecv db;
   setGM(uint8 = 0) required broadcast ownrecv db;
@@ -472,6 +500,8 @@ dclass DistributedToon : DistributedPlayer {
   setGlasses(uint8 = 0, uint8 = 0, uint8 = 0) required broadcast db ownrecv;
   setBackpack(uint8 = 0, uint8 = 0, uint8 = 0) required broadcast db ownrecv;
   setShoes(uint8 = 0, uint8 = 0, uint8 = 0) required broadcast db ownrecv;
+  setHatEarOverrides(HatEarOverride[] = []) required ownrecv db;
+  setHatEarMode(uint8 model = 0, uint8 texture = 0, uint8 color = 0, uint8 mode = 0) required broadcast ownrecv;
   setGardenSpecials(gardenSpecial [] = []) required ownrecv db airecv;
   setEarnedExperience(uint16[]) ownrecv;
   setTunnelIn(int16, int16/10, int16/10, int16/10, int16/100, int32/100) ownsend broadcast;
@@ -620,6 +650,19 @@ dclass DistributedToon : DistributedPlayer {
   setResumeContext(string = "") required ownrecv ram;
   requestSameInstanceTeleport(uint32) ownsend airecv;
   sameInstanceTeleportResponse(uint32, uint8, string) ownrecv;
+  setHolidayEventProgress(HolidayEventProgress[] = []) required db;
+  setHolidayDoodleEntitlements(uint8(0-3) = 0) required ownrecv db;
+  setHolidayDoodleSelection(uint32 = 0, uint8(0-2) = 0) required db;
+  requestHolidayEventView() ownsend airecv;
+  requestHolidayTierClaim(uint32, uint8, uint32) ownsend airecv;
+  setHolidayEventView(uint32, uint8, uint32, uint32, uint32, uint32, uint32, HolidayTierView[]) ownrecv;
+  setHolidayClaimResult(uint32, uint8, uint32, HolidayRewardStatus[]) ownrecv;
+  requestDoodlePage(uint32, uint32, int8(-1-2)) ownsend airecv;
+  setDoodlePageData(uint32, uint8(0-3), uint32, string, int8[], uint16/10000(0-1) [], uint8(0-2)) ownrecv;
+  setHolidayIntroAcknowledgements(uint32[] = []) required db;
+  requestHolidayIntro() ownsend airecv;
+  setHolidayIntroOffer(uint32, uint32, uint32) ownrecv;
+  acknowledgeHolidayIntro(uint32, uint8(0-1)) ownsend airecv;
 };
 
 dclass DistributedPartyGate : DistributedObject {
@@ -1582,8 +1625,8 @@ dclass DistributedCogdoInterior : DistributedObject {
   setNumFloors(int8) required broadcast ram;
   setCurrentFloor(int8 = 0) required broadcast ram;
   setShopOwnerNpcId(uint32) required broadcast ram;
-  setSOSNpcId(uint32) broadcast ram;
-  setFOType(int8) broadcast ram;
+  setSOSNpcId(uint32) required broadcast ram;
+  setFOType(int8) required broadcast ram;
   setToons(uint32[], uint16) broadcast ram;
   setSuits(uint32[], uint32[], uint16[]) broadcast ram;
   setState(string, int16) required broadcast ram;
@@ -1603,12 +1646,14 @@ dclass DistCogdoGame : DistributedObject {
   setInteriorId(uint32) required broadcast ram;
   setExteriorZone(uint32) broadcast ram required;
   setDifficultyOverrides(int32, int32) broadcast ram required;
+  setGameState(string = "Off", int16 = 0) required broadcast ram;
   setVisible() broadcast;
   setIntroStart() broadcast;
   setToonSad(uint32) broadcast;
   setToonDisconnect(uint32) broadcast;
   setAvatarReady() airecv clsend;
   setGameStart(int16) broadcast;
+  setGameTimer(uint8, float64, int16) broadcast ram;
   setGameFinish(int16) broadcast;
 };
 
@@ -1629,6 +1674,8 @@ dclass DistCogdoMazeGame : DistCogdoGame {
   requestAction(uint8, uint32) airecv clsend;
   doAction(uint8, uint32, int16) broadcast;
   setNumSuits(uint8 [3]) required broadcast;
+  setDeadSuits(uint8[] = []) required broadcast ram;
+  setDoorOpen(uint8 = 0, int16 = 0) required broadcast ram;
   requestUseGag(int16/10, int16/10, int16/10, int16) clsend airecv;
   toonUsedGag(uint32, int16/10, int16/10, int16/10, int16) broadcast;
   requestSuitHitByGag(uint8, uint8) clsend airecv;
@@ -1823,6 +1870,8 @@ dclass DistributedNPCScientist : DistributedNPCToonBase {
 dclass DistributedNPCClerk : DistributedNPCToonBase {
   setMovie(uint8, uint32, uint32, int16) broadcast ram;
   setInventory(blob, int16, uint8) airecv clsend;
+  requestPresetRestock(int16, uint32, uint8, blob, blob, blob, uint16) airecv clsend;
+  presetRestockResult(uint32, uint8, blob, int16) ownrecv;
 };
 
 dclass DistributedNPCTailor : DistributedNPCToonBase {
@@ -2110,6 +2159,7 @@ dclass DistributedTrunk : DistributedCloset {
   removeItem(uint8, uint8, uint8, uint8) airecv clsend;
   setDNA(uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, int8, uint8) airecv clsend;
   setCustomerDNA(uint32, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8, uint8) broadcast ram;
+  setHatEarPreview(uint8 model, uint8 texture, uint8 color, uint8 mode) airecv clsend;
 };
 
 dclass DistributedPhone : DistributedFurnitureItem {
@@ -2408,6 +2458,7 @@ dclass DistributedPet : DistributedSmoothNode {
   avatarInteract(uint32);
   setMovie(uint8, uint32, int16) broadcast ram;
   freeAvatar();
+  setHolidayDoodleLook(uint8(0-2) = 0) required broadcast ram;
 };
 
 dclass DistributedPetProxy : DistributedPet {
@@ -2811,10 +2862,12 @@ dclass DistributedVineGame : DistributedMinigame {
 dclass ChatAgent : DistributedObject {
   chatMessage(string(0-256), uint16) airecv clsend;
   chatBlocked(uint16);
+  chatMessageToTrueFriends(string(0-256), string(0-256)) airecv clsend;
+  trueFriendTalk(uint32, string(0-256));
 };
 
 dclass ToonPresence : DistributedObject {
-  avatarOnline(uint32, uint32[], string) airecv;
+  avatarOnline(uint32, uint32[], string, uint32[]) airecv;
   avatarOffline(uint32, string) airecv;
   districtSweep(string, uint32[]) airecv;
   friendshipMade(uint32, uint32) airecv;

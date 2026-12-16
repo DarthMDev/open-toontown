@@ -21,6 +21,8 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
         DistributedObjectGlobalUD.__init__(self, air)
         self.online = {}                    # avId -> set of that toon's friends' avIds (kept a moment after it leaves, see LEFT_GRACE)
         self.district = {}                  # avId -> name of the district the toon is in: the toons playing right now
+        self.trueFriends = {}               # avId -> the toon's True Friends (friends with the friend code set): who may read its open chat as typed
+        self.typedWhispersEnabled = simbase.config.GetBool('want-typed-private-whispers', False)
         self.detailsAsked = {}              # avId of a client -> when it last asked for a toon's details
         taskMgr.doMethodLater(self.STATUS_EVERY, self.__writeStatus, 'toonPresenceStatus')
         self.initGroups()                   # the group tracker (ToonGroupsUD.py)
@@ -46,10 +48,11 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
     # so its friends are told it left only if it has not turned up again by then.
     LEFT_GRACE = 30.0
 
-    def avatarOnline(self, avId, friends, districtName):
-        if self.online.get(avId) == set(friends) and self.district.get(avId) == districtName:
-            return                       # already known (the districts repeat this every minute to keep the list true)
-        self.notify.info('toon %s is playing in %s' % (avId, districtName))
+    def avatarOnline(self, avId, friends, districtName, trueFriends=()):
+        self.trueFriends[avId] = set(trueFriends)
+        if self.online.get(avId) != set(friends) or self.district.get(avId) != districtName:
+            self.notify.info('toon %s is playing in %s' % (avId, districtName))
+        arrived = self.district.get(avId) != districtName
         # returning: this toon is already known (it just changed district, and the new district may report it before the old one reports it gone)
         returning = avId in self.online or taskMgr.hasTaskNamed(self.__leftTask(avId))
         taskMgr.remove(self.__leftTask(avId))
@@ -59,11 +62,19 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
         for friendId in friends:
             if friendId in self.district:
                 if returning and friendId in known:
-                    # no log on message for a toon that only changed district, but its own client may have lost who is online: say so quietly (2)
+                    # Either client may have missed an update while reconnecting. Resync both, including on the
+                    # district's periodic refresh, without repeating the log on message (2 means quiet).
+                    self.sendUpdateToAvatarId(friendId, 'friendOnline', [avId, 2])
                     self.sendUpdateToAvatarId(avId, 'friendOnline', [friendId, 2])
                 else:
                     self.sendUpdateToAvatarId(friendId, 'friendOnline', [avId, 1])
                     self.sendUpdateToAvatarId(avId, 'friendOnline', [friendId, 1])
+            elif friendId not in self.online:
+                # A friend's departure may have happened while this client was disconnected. Keep the district-change
+                # grace period for friends still in self.online, but clear friends already known to have left.
+                self.sendUpdateToAvatarId(avId, 'friendOnline', [friendId, 0])
+        if arrived:
+            messenger.send('toonPresenceOnline', [avId])          # (the party UberDOG sends the toon its invites and parties)
 
     def avatarOffline(self, avId, districtName):
         if avId not in self.online or self.district.get(avId) != districtName:
@@ -81,7 +92,9 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
         if avId in self.district:
             return                       # it came back
         self.groupsToonGone(avId)
+        messenger.send('toonPresenceOffline', [avId])
         friends = self.online.pop(avId, set())
+        self.trueFriends.pop(avId, None)
         for friendId in friends:
             if friendId in self.district:
                 self.sendUpdateToAvatarId(friendId, 'friendOnline', [avId, 0])
@@ -93,16 +106,35 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
             self.avatarOffline(avId, districtName)
 
     def friendshipMade(self, avIdA, avIdB):
+        alreadyA = avIdB in self.online.get(avIdA, ())
+        alreadyB = avIdA in self.online.get(avIdB, ())
         for me, other in ((avIdA, avIdB), (avIdB, avIdA)):
             if me in self.online:
                 self.online[me].add(other)
         if avIdA in self.district and avIdB in self.district:
-            self.sendUpdateToAvatarId(avIdA, 'friendOnline', [avIdB, 1])
-            self.sendUpdateToAvatarId(avIdB, 'friendOnline', [avIdA, 1])
+            if not alreadyA:
+                self.sendUpdateToAvatarId(avIdA, 'friendOnline', [avIdB, 1])
+            if not alreadyB:
+                self.sendUpdateToAvatarId(avIdB, 'friendOnline', [avIdA, 1])
+
+    def trueFriendsPlaying(self, avId):
+        """The toons that are playing now and are True Friends of this toon, from both sides (each has the other as a True Friend)."""
+        return [friendId for friendId in self.trueFriends.get(avId, ())
+                if friendId in self.district and avId in self.trueFriends.get(friendId, ())]
+
+    def trueFriendsInSameDistrict(self, avId):
+        """Mutual True Friends currently playing in the same district as avId."""
+        here = self.district.get(avId)
+        if not here:
+            return []
+        return [friendId for friendId in self.trueFriends.get(avId, ())
+                if self.district.get(friendId) == here and avId in self.trueFriends.get(friendId, ())]
 
     # ---- ending a friendship: the other toon's phone is told, and asks its own district to forget the friend
     def relayRemoveFriend(self, toAvId):
         fromAvId = self.air.getAvatarIdFromSender()
+        self.trueFriends.get(fromAvId, set()).discard(toAvId)
+        self.trueFriends.get(toAvId, set()).discard(fromAvId)
         if fromAvId in self.online:
             self.online[fromAvId].discard(toAvId)
         if toAvId in self.online:
@@ -114,15 +146,24 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
     def relayWhisper(self, toAvId, kind, value, text):
         fromAvId = self.air.getAvatarIdFromSender()
         if kind == 0:
-            # typed text goes to any toon that is playing (the receiving toon decides whether it takes whispers from strangers),
-            # but only after the chat filter has seen it
-            if not fromAvId or fromAvId not in self.district or toAvId not in self.district:
+            if not self.typedWhispersEnabled or fromAvId == toAvId:
+                return
+            # Friendship comes from the districts. Check both directions so one
+            # stale list cannot authorize delivery after a friendship is removed.
+            if not (self.__friends(fromAvId, toAvId) and self.__friends(toAvId, fromAvId)):
+                return
+            login = self.air.astronLoginManager
+            # District presence can outlive a disconnected or unloaded Toon.
+            # Login owns the authenticated avatar sessions and puppet channels.
+            if (login.avatarAccounts.get(fromAvId) != self.air.getAccountIdFromSender()
+                    or fromAvId not in login.avatarSessionTokens or toAvId not in login.avatarSessionTokens
+                    or fromAvId in login.disconnectedAvatars or toAvId in login.disconnectedAvatars):
                 return
             allowed, clean, seconds = POLICY.check(fromAvId, text, 'whisper', toAvId)
             if allowed:
-                self.sendUpdateToAvatarId(toAvId, 'whisperFrom', [fromAvId, 0, value, clean])
+                self.sendUpdateToAvatarId(toAvId, 'whisperFrom', [fromAvId, 0, 0, clean])
             elif getattr(self.air, 'chatAgent', None) is not None:
-                self.air.chatAgent.notifyBlocked(fromAvId, seconds)
+                self.air.chatAgent.notifyWhisperBlocked(fromAvId, seconds)
         elif kind in (1, 2, 3) and self.__friends(fromAvId, toAvId):
             self.sendUpdateToAvatarId(toAvId, 'whisperFrom', [fromAvId, kind, value, text[:256]])
 

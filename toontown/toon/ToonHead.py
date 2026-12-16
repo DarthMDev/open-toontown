@@ -100,6 +100,8 @@ class ToonHead(Actor.Actor):
             self.__stareAtName = 'stareAt-' + self.toonName
             self.__lookName = 'look-' + self.toonName
             self.lookAtTrack = None
+            self._hatEarNodes = []
+            self._stashedHatEars = []
             self.__eyes = None
             self.__eyelashOpen = None
             self.__eyelashClosed = None
@@ -222,6 +224,7 @@ class ToonHead(Actor.Actor):
         return
 
     def generateToonHead(self, copy, style, lods, forGui = 0):
+        self.showEars()
         headStyle = style.head
         fix = None
         if headStyle == 'dls':
@@ -399,6 +402,9 @@ class ToonHead(Actor.Actor):
         self.eyelids.request('closed')
         self.eyelids.request('open')
         self.setupMuzzles(style)
+        partLods = ('lodRoot',) if len(lods) == 1 else lods
+        self._hatEarNodes = [ear for lod in partLods
+                             for ear in self.getPart('head', lod).findAllMatches('**/ears*')]
         return headHeight
 
     def loadPumpkin(self, headStyle, lod, copy):
@@ -532,10 +538,21 @@ class ToonHead(Actor.Actor):
         return
 
     def hideEars(self):
-        self.findAllMatches('**/ears*;+s').stash()
+        for ear in self._hatEarNodes:
+            if not ear.isEmpty() and not ear.isStashed():
+                ear.stash()
+                self._stashedHatEars.append(ear)
 
     def showEars(self):
-        self.findAllMatches('**/ears*;+s').unstash()
+        # Only restore the nodes this toggle stashed. Alternate head parts keep
+        # the visibility assigned by the head generator.
+        for ear in self._stashedHatEars:
+            if not ear.isEmpty() and ear.isStashed():
+                ear.unstash()
+        self._stashedHatEars = []
+
+    def hasHideableEars(self):
+        return any(not ear.isEmpty() for ear in self._hatEarNodes)
 
     def hideEyelashes(self):
         if self.__eyelashOpen:

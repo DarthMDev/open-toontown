@@ -1984,6 +1984,34 @@ PetPanelOwner = 'Show Owner'
 PetPanelDetail = 'Pet Details'
 PetPanelScratch = 'Scratch'
 PetDetailPanelTitle = 'Trick Training'
+DoodlePageTitle = 'Doodle'
+ChristmasFlippyName = 'Jolly Ranger'
+ChristmasIntroCloseBook = "Golf and competitive races earn progress. Claim your presents here! Now close your Shticker Book."
+ChristmasIntroLines = (
+    "Ho, ho, hello there, Toon! I'm the Jolly Ranger!",
+    'The Holly Jolly Games have arrived! Complete Golf rounds and competitive races to earn some exclusive holiday presents!',
+    'Let me show you where to find your presents! First, open your Shticker Book.',
+    'Now, click on the Events tab on the right side of your book.',
+    'Wonderful! Click Holiday Events to see your progress and rewards.',
+    "That's all there is to it! On your marks, get set, Snow! Happy Holidays, Toon!",
+)
+DoodlePageNoPet = "You don't have a Doodle yet!\nVisit a Pet Shop to adopt one."
+DoodlePageLoading = 'Looking up your Doodle…'
+DoodlePageUnavailable = "Couldn't load your Doodle. Try again."
+DoodlePageSaving = 'Applying costume…'
+DoodlePageEquipped = 'Equipped: %s'
+DoodlePageOwned = 'Owned'
+DoodlePagePreviewLocked = 'Locked preview'
+DoodlePageCostumes = 'Costume collection'
+DoodlePageLooks = {0: 'Original', 1: 'Reindeer', 2: 'Elf'}
+DoodlePageApply = 'Apply'
+DoodlePageRetry = 'Retry'
+DoodlePageTraining = 'Trick training'
+DoodlePageTrainingHint = 'Tap a trick for a preview!'
+DoodlePageMaxed = 'Maxed'
+DoodlePageUnavailableTrick = 'Not learned'
+DoodlePageTrainingNote = 'The bar fills toward the next Laff point.\nPreviews do not train your Doodle.'
+
 PetTrickStrings = {0: 'Jump',
  1: 'Beg',
  2: 'Play dead',
@@ -3596,6 +3624,13 @@ PartyHasStartedAcceptedInvite = '%s party has started!  Click the host then "Go 
 PartyHasStartedNotAcceptedInvite = '%s party has started! You can still go to it by teleporting to the host.'
 EventsPageName = 'Events'
 EventsPageCalendarTabName = 'Calendar'
+EventsPageHolidayTabName = 'Holiday Events'
+HollyJollyCalendarHeadings = ('Holly Jolly Games\nBegins', 'Holly Jolly Games\nLast day to earn',
+                             'Holly Jolly Games\nLast day to claim')
+HollyJollyCalendarDescription = ('Celebrate the Holly Jolly Games! Complete Golf rounds and competitive races '
+                                'to earn exclusive holiday rewards. Visit Holiday Events in your Shticker Book '
+                                'to view your progress and claim your presents!')
+HollyJollyCalendarDates = 'Earn: %s through %s\nClaim by: %s\nDates inclusive (UTC).'
 EventsPageCalendarTabParty = 'Party'
 EventsPageToontownTimeIs = 'TOONTOWN TIME IS'
 EventsPageConfirmCancel = 'If you cancel, you will get a %d%% refund. Are you sure you want to cancel your party?'
@@ -4896,6 +4931,37 @@ GagShopYouHave = 'You have %s jellybeans to spend'
 GagShopYouHaveOne = 'You have 1 jellybean to spend'
 GagShopTooManyProps = 'Sorry, you have too many props'
 GagShopDoneShopping = 'DONE\nSHOPPING'
+GagPresetsHeading = 'Gag Presets'
+GagPresetsNew = 'New Preset'
+GagPresetsAdd = '+ Add Preset'
+GagPresetsSave = 'Save Current Preset'
+GagPresetsRename = 'Rename'
+GagPresetsDelete = 'Delete'
+GagPresetsApply = 'Apply Preset'
+GagPresetsNameTitle = 'Name Preset'
+GagPresetsNameInstruction = 'Enter a name for this preset.'
+GagPresetsRenameTitle = 'Rename Preset'
+GagPresetsRenameInstruction = 'Enter a new name for this preset.'
+GagPresetsDefaultName = 'Preset %s'
+GagPresetsSaved = 'Preset saved on this device.'
+GagPresetsDeleted = 'Preset deleted.'
+GagPresetsStorageError = 'Could not save presets on this device.'
+GagPresetsInvalidName = 'Enter a name between 1 and %s characters.'
+GagPresetsReplaceConfirm = 'Overwrite "%s" with the gags you carry now?'
+GagPresetsDeleteConfirm = 'Delete "%s"?'
+GagPresetsApplyConfirm = ('Apply "%s"?\nDiscard: %s   Buy: %s   Cost: %s jellybeans\n'
+                           'Gags after applying: %s\n'
+                           'Discarded gags are lost. You get no jellybeans back.')
+GagPresetsWaiting = 'Checking your purchase with the clerk...'
+GagPresetsApplied = 'Preset applied for %s jellybeans!'
+GagPresetsChanged = 'Your gags or price changed. Review the new quote before buying.'
+GagPresetsEquipUnavailable = 'This preset would change a gag the shop cannot sell, including level 7. Nothing changed.'
+GagPresetsItemLimit = 'A missing gag would go over its limit. Nothing was purchased.'
+GagPresetsBagFull = 'Not enough room for all the missing gags.'
+GagPresetsNoBeans = 'Not enough pocket jellybeans for all the missing gags. No gags changed.'
+GagPresetsEquipSatisfied = 'Your carried gags already match this preset.'
+GagPresetsInvalid = 'The clerk could not use this preset. Nothing was purchased.'
+GagPresetsShopClosed = 'This shopping session ended. Reopen the shop to try again.'
 GagShopTooManyOfThatGag = 'Sorry, you have enough %s already'
 GagShopInsufficientSkill = 'You do not have enough skill for that yet'
 GagShopYouPurchased = 'You purchased %s'
@@ -5351,7 +5417,8 @@ HatStylesDescriptions = {'hbb1': 'Green Baseball Cap',
  'hhw2': 'Toonosaur Hat',
  'hob1': 'Jamboree Hat',
  'hbn1': 'Bird Hat by Brianna',
- 'holiday-antlers': 'Light-Up Reindeer Antlers'}
+ 'holiday-antlers': 'Light-Up Reindeer Antlers',
+ 'holiday-santa-cap': 'Santa Christmas Cap'}
 GlassesStylesDescriptions = {'grd1': 'Round Glasses',
  'gmb1': 'White Mini Blinds',
  'gnr1': 'Purple Narrow Glasses',
@@ -5407,7 +5474,9 @@ BackpackStylesDescriptions = {'bpb1': 'Blue Backpack',
  'bob1': 'Jamboree Pack',
  'bfg1': 'Gag Attack Pack',
  'bfl1': 'Cog Pack by Savanah',
- 'holiday-globe': 'Winter in a Globe'}
+ 'holiday-globe': 'Winter in a Globe',
+ 'holiday-surprise': 'Jack-in-the-Box Surprise Backpack',
+ 'holiday-gift-sack': 'Bag of Gifts Backpack'}
 ShoesStylesDescriptions = {'sat1': 'Green Athletic Shoes',
  'sat2': 'Red Athletic Shoes',
  'smb1': 'Green Toon Boots',
@@ -5809,6 +5878,9 @@ TrunkHatGUI = 'Hats'
 TrunkGlassesGUI = 'Glasses'
 TrunkBackpackGUI = 'Backpacks'
 TrunkShoesGUI = 'Shoes'
+TrunkNoneGUI = '%s: None'
+TrunkHideEars = 'Hide Ears'
+TrunkUnequipFull = 'Your trunk is full. An accessory could not be put away. It is still equipped.'
 ChatItemQuotes = '"%s"'
 FurnitureNames = {100: 'Armchair',
  105: 'Armchair',
@@ -8385,9 +8457,9 @@ KartTrophyDescriptions = [str(RaceGlobals.QualifiedRaces[0]) + ' ' + RaceHoodSpe
  str(RaceGlobals.WonRaces[1]) + ' ' + RaceHoodUrban + ' ' + Races + ' ' + RaceWon,
  str(RaceGlobals.WonRaces[2]) + ' ' + RaceHoodUrban + ' ' + Races + ' ' + RaceWon,
  str(RaceGlobals.TotalWonRaces) + ' ' + Total + ' ' + Races + ' ' + RaceWon,
- str(RaceGlobals.WonCircuitRaces[0]) + ' ' + RaceTypeCircuit + ' ' + Race + ' ' + RaceQualified,
- str(RaceGlobals.WonCircuitRaces[1]) + ' ' + RaceTypeCircuit + ' ' + Races + ' ' + RaceQualified,
- str(RaceGlobals.WonCircuitRaces[2]) + ' ' + RaceTypeCircuit + ' ' + Races + ' ' + RaceQualified,
+ str(RaceGlobals.QualifiedCircuitRaces[0]) + ' ' + RaceTypeCircuit + ' ' + Race + ' ' + RaceQualified,
+ str(RaceGlobals.QualifiedCircuitRaces[1]) + ' ' + RaceTypeCircuit + ' ' + Races + ' ' + RaceQualified,
+ str(RaceGlobals.QualifiedCircuitRaces[2]) + ' ' + RaceTypeCircuit + ' ' + Races + ' ' + RaceQualified,
  str(RaceGlobals.WonCircuitRaces[0]) + ' ' + RaceTypeCircuit + ' ' + Race + ' ' + RaceWon,
  str(RaceGlobals.WonCircuitRaces[1]) + ' ' + RaceTypeCircuit + ' ' + Races + ' ' + RaceWon,
  str(RaceGlobals.WonCircuitRaces[2]) + ' ' + RaceTypeCircuit + ' ' + Races + ' ' + RaceWon,
@@ -8779,6 +8851,11 @@ VineGameTitle = 'Jungle Vines'
 VineGameInstructions = 'Get to the rightmost vine in time. Press Up or Down to climb the vine.  Press Left or Right to change facing and jump.  The lower you are on the vine, the faster you jump off.  Collect the bananas if you can, but avoid the bats and spiders.'
 ValentinesDayStart = "Happy ValenToon's Day!"
 ValentinesDayEnd = "That's all for ValenToon's Day!"
+GolfLeaveCourse = 'Leave Golf Course'
+GolfLeaveTitle = 'Leave Golf Course?'
+GolfLeavePrompt = 'Are you sure you want to leave? You will forfeit your unfinished course progress.'
+GolfLeaveConfirm = 'Leave Course'
+GolfKeepPlaying = 'Keep Playing'
 GolfCourseNames = {0: 'Walk In The Par',
  1: 'Hole Some Fun',
  2: 'The Hole Kit And Caboodle'}

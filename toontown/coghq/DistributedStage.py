@@ -103,7 +103,9 @@ class DistributedStage(DistributedObject.DistributedObject):
                 self.allRooms.append(hallway)
                 self.listenForFloorEvents(hallway)
 
-        self.placeToon()
+        resuming = bool(self.rooms and self.rooms[0]._isResuming())
+        if not resuming:
+            self.placeToon()
 
         def handleCameraRayFloorCollision(collEntry, self = self):
             name = collEntry.getIntoNode().getName()
@@ -137,12 +139,17 @@ class DistributedStage(DistributedObject.DistributedObject):
         base.cr.sendSetZoneMsg(self.zoneId, zoneList)
         self.accept('takingScreenshot', self.handleScreenshot)
         base.transitions.irisIn()
-        taskMgr.doMethodLater(0.25, self._delayedInit, 'delayedInit')
+        # Teleport-in restores the room and battle state on reconnect. The
+        # normal startup callback would hide that room and force walking.
+        taskMgr.doMethodLater(0.25, self._delayedInit, self.uniqueName('delayedInit'),
+                              extraArgs=[resuming])
         return
 
-    def _delayedInit(self, taskFooler = 0):
-        self.camEnterRoom(0)
+    def _delayedInit(self, resuming=False):
         base.localAvatar.unpauseGlitchKiller()
+        if resuming:
+            return Task.done
+        self.camEnterRoom(0)
         try:
             fsm = base.cr.playGame.getPlace().fsm
             fsm.forceTransition('walk')
@@ -227,6 +234,7 @@ class DistributedStage(DistributedObject.DistributedObject):
 
     def disable(self):
         self.notify.debug('disable')
+        taskMgr.remove(self.uniqueName('delayedInit'))
         if self.titleSequence:
             self.titleSequence.finish()
         self.titleSequence = None

@@ -34,9 +34,26 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
                 'Off']),
             State.State('Off', self.enterOff, self.exitOff, [
                 'Visible'])], 'Off', 'Off')
+        self._stateTime = 0
         self.fsm.enterInitialState()
         self.difficultyOverride = None
         self.exteriorZoneOverride = None
+        self._gameTimers = {}
+        self._timerPausedAt = None
+
+    def getGameState(self):
+        ts = globalClockDelta.localToNetworkTime(self._stateTime) if self._stateTime else 0
+        return [self.fsm.getCurrentState().getName(), ts]
+
+    def d_setGameState(self, state, stateTime = None):
+        if state == 'Off':
+            self._stateTime = 0
+            ts = 0
+        else:
+            self._stateTime = stateTime if stateTime is not None else globalClock.getRealTime()
+            ts = globalClockDelta.localToNetworkTime(self._stateTime)
+        if self.isGenerated() and not self.isDeleted():
+            self.sendUpdate('setGameState', [state, ts])
 
     def setExteriorZone(self, exteriorZone):
         self.exteriorZone = exteriorZone
@@ -76,6 +93,7 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
         DistributedObjectAI.requestDelete(self)
 
     def delete(self):
+        self._clearGameTimers()
         self._interior = None
         self.fsm = None
         self.loadFSM = None
@@ -185,27 +203,50 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
 
     def enterOff(self):
         self.ignore('cogdoGameEnd')
+        self.d_setGameState('Off', 0)
 
     def exitOff(self):
         self._wasEnded = False
         self.accept('cogdoGameEnd', self._handleGameEnd)
 
     def enterVisible(self):
+        self.d_setGameState('Visible')
         self.sendUpdate('setVisible', [])
 
     def exitVisible(self):
         pass
 
     def enterIntro(self):
+        self.d_setGameState('Intro')
         self.sendUpdate('setIntroStart', [])
-        self._introBarrier = Barrier('intro', self.uniqueName('intro'), self.getToonIds(), 1 << 20, doneFunc = self._handleIntroBarrierDone)
         self._sadToken = self._registerSadCallback(self._handleSadToonDuringIntro)
+        self._introDisconnectEvents = []
+        toonIds = self.getToonIds()
+        for toonId in toonIds:
+            event = 'avatarDisconnected-%d' % toonId
+            self._introDisconnectEvents.append(event)
+            self.accept(event, self._handleDisconnectDuringIntro)
+        self._introBarrier = Barrier('intro', self.uniqueName('intro'), toonIds, 1 << 20, doneFunc = self._handleIntroBarrierDone)
+        for toonId in toonIds:
+            toon = self.air.doId2do.get(toonId)
+            if toon and getattr(toon, 'isDisconnected', 0):
+                if getattr(self, '_introBarrier', None):
+                    self._introBarrier.clear(toonId)
 
     def exitIntro(self):
-        self._unregisterSadCallback(self._sadToken)
-        self._sadToken = None
-        self._introBarrier.cleanup()
-        self._introBarrier = None
+        for event in getattr(self, '_introDisconnectEvents', ()):
+            self.ignore(event)
+        self._introDisconnectEvents = []
+        if getattr(self, '_sadToken', None) is not None:
+            self._unregisterSadCallback(self._sadToken)
+            self._sadToken = None
+        if getattr(self, '_introBarrier', None) is not None:
+            self._introBarrier.cleanup()
+            self._introBarrier = None
+
+    def _handleDisconnectDuringIntro(self, toonId):
+        if getattr(self, '_introBarrier', None):
+            self._introBarrier.clear(toonId)
 
     def _handleSadToonDuringIntro(self, toonId):
         self._introBarrier.clear(toonId)
@@ -218,17 +259,95 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
 
         if hasattr(self, '_introBarrier') and self._introBarrier:
             self._introBarrier.clear(senderId)
+        elif self.fsm.getCurrentState().getName() == 'Game':
+            # The returning client has just finished its intro; do not restart
+            # the server game or give it a new full-duration countdown.
+            self.sendUpdateToAvatarId(senderId, 'setGameStart', [
+                globalClockDelta.localToNetworkTime(self.getStartTime())])
+            self._sendGameTimer()
 
     def _handleIntroBarrierDone(self, avIds):
         self.fsm.request('Game')
 
     def enterGame(self):
         self.markStartTime()
+        self.d_setGameState('Game', self.getStartTime())
         self.sendUpdate('setGameStart', [
             globalClockDelta.localToNetworkTime(self.getStartTime())])
 
     def exitGame(self):
-        pass
+        self._clearGameTimers()
+
+    def _scheduleGameTimer(self, attr, delay, callback, name):
+        """Keep timer deadlines so disconnect grace does not consume play time."""
+        delay = max(0.0, delay)
+        self._cancelGameTimer(attr)
+        self._gameTimers[attr] = [delay, callback, name]
+        if self._timerPausedAt is None:
+            self._armGameTimer(attr)
+
+    def _armGameTimer(self, attr):
+        remaining, callback, name = self._gameTimers[attr]
+        self._gameTimers[attr][0] = globalClock.getFrameTime() + remaining
+
+        def expired():
+            self._gameTimers.pop(attr, None)
+            if hasattr(self, attr):
+                delattr(self, attr)
+            callback()
+
+        setattr(self, attr, taskMgr.doMethodLater(remaining, expired, name, []))
+
+    def _cancelGameTimer(self, attr):
+        self._gameTimers.pop(attr, None)
+        if hasattr(self, attr):
+            taskMgr.remove(getattr(self, attr))
+            delattr(self, attr)
+
+    def _clearGameTimers(self):
+        for attr in list(self._gameTimers):
+            self._cancelGameTimer(attr)
+        self._timerPausedAt = None
+
+    def updateTimerPresence(self):
+        if self.fsm.getCurrentState().getName() != 'Game':
+            return
+        toonIds = self.getToonIds()
+        # An empty interior is being torn down, rather than waiting to resume.
+        if not toonIds:
+            return
+        connected = any(toon is not None and not getattr(toon, 'isDisconnected', 0)
+                        for toon in (self.air.doId2do.get(toonId) for toonId in toonIds))
+        if not connected and self._timerPausedAt is None:
+            self._timerPausedAt = globalClock.getRealTime()
+            now = globalClock.getFrameTime()
+            for attr, timer in self._gameTimers.items():
+                timer[0] = max(0.0, timer[0] - now)
+                if hasattr(self, attr):
+                    taskMgr.remove(getattr(self, attr))
+                    delattr(self, attr)
+            self._sendGameTimer()
+        elif connected and self._timerPausedAt is not None:
+            self._startTime += globalClock.getRealTime() - self._timerPausedAt
+            self._timerPausedAt = None
+            for attr in list(self._gameTimers):
+                self._armGameTimer(attr)
+            self._sendGameTimer()
+
+    def _sendGameTimer(self):
+        # Flying has a 30-second server buffer after the player's clock expires.
+        attr = '_timeoutTimerTask' if '_timeoutTimerTask' in self._gameTimers else '_gameTimerExpiredTask'
+        timer = self._gameTimers.get(attr)
+        if timer is None:
+            return
+        remaining = timer[0]
+        if self._timerPausedAt is None:
+            remaining -= globalClock.getFrameTime()
+        remaining = max(0.0, remaining - self.GameTimerBuffer)
+        self.sendUpdate('setGameTimer', [int(self._timerPausedAt is not None), remaining,
+                                       globalClockDelta.getRealNetworkTime()])
+
+    GameTimerBuffer = 0.0
 
     def _handleGameFinished(self, overrideEndless = False):
         if overrideEndless or not (self.EndlessCogdoGames):
@@ -250,6 +369,7 @@ class DistCogdoGameAI(DistCogdoGameBase, DistributedObjectAI):
 
     def enterFinish(self):
         self.markFinishTime()
+        self.d_setGameState('Finish', self.getFinishTime())
         self.sendUpdate('setGameFinish', [
             globalClockDelta.localToNetworkTime(self.getFinishTime())])
 

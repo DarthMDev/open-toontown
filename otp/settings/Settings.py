@@ -44,18 +44,22 @@ class Settings:
             else:
                 with open(self.__filename, 'r') as f:
                     self.__settings = json.load(f)
+            if not isinstance(self.__settings, dict):
+                self.__settings = {}
         except:
             self.__settings = {}
 
     def writeSettings(self):
         if self.__storage is not None:
             try:
-                self.__storage.setItem(self.__storageKey, json.dumps(self.__settings))
+                value = json.dumps(self.__settings)
+                self.__storage.setItem(self.__storageKey, value)
+                return self.__stored() == value
             except Exception:
-                pass
-            return
+                return False
         with open(self.__filename, 'w+') as f:
             json.dump(self.__settings, f, indent=4)
+        return sys.platform != 'emscripten'
 
     def updateSetting(self, setting, value):
         self.__settings[setting] = value

@@ -175,10 +175,10 @@ class PhysicsWorldBase:
         return self.timingSimTime % self.timingCycleLength
 
     def startSim(self):
-        taskMgr.add(self.__simulationTask, 'simulation task')
+        taskMgr.add(self.__simulationTask, self.uniqueName('simulation task'))
 
     def stopSim(self):
-        taskMgr.remove('simulation task')
+        taskMgr.remove(self.uniqueName('simulation task'))
 
     def __simulationTask(self, task):
         self.DTA += globalClock.getDt()

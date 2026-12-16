@@ -1,3 +1,5 @@
+from itertools import count
+
 from panda3d.core import *
 from panda3d.otp import CFSpeech, CFTimeout
 from .DistributedNPCToonBase import *
@@ -10,6 +12,7 @@ from toontown.hood import ZoneUtil
 from toontown.toontowngui import TeaserPanel
 
 class DistributedNPCClerk(DistributedNPCToonBase):
+    restockIds = count(1)
 
     def __init__(self, cr):
         DistributedNPCToonBase.__init__(self, cr)
@@ -77,6 +80,7 @@ class DistributedNPCClerk(DistributedNPCToonBase):
         self.detectAvatars()
         if self.isLocalToon:
             self.freeAvatar()
+        self.av = None
         return Task.done
 
     def setMovie(self, mode, npcId, avId, timestamp):
@@ -86,17 +90,18 @@ class DistributedNPCClerk(DistributedNPCToonBase):
         if mode == NPCToons.PURCHASE_MOVIE_CLEAR:
             return
         if mode == NPCToons.PURCHASE_MOVIE_TIMEOUT:
+            if self.av is None:
+                return
             taskMgr.remove(self.uniqueName('popupPurchaseGUI'))
             if self.lerpCameraSeq:
                 self.lerpCameraSeq.finish()
                 self.lerpCameraSeq = None
             if self.isLocalToon:
                 self.ignore(self.purchaseDoneEvent)
-            if self.purchase:
-                self.__handlePurchaseDone()
             self.setChatAbsolute(TTLocalizer.STOREOWNER_TOOKTOOLONG, CFSpeech | CFTimeout)
             self.resetClerk()
         elif mode == NPCToons.PURCHASE_MOVIE_START:
+            self.shoppingStamp = timestamp
             self.av = base.cr.doId2do.get(avId)
             if self.av is None:
                 self.notify.warning('Avatar %d not found in doId' % avId)
@@ -122,17 +127,29 @@ class DistributedNPCClerk(DistributedNPCToonBase):
     def popupPurchaseGUI(self, task):
         self.setChatAbsolute('', CFSpeech)
         self.acceptOnce(self.purchaseDoneEvent, self.__handlePurchaseDone)
-        self.accept('boughtGag', self.__handleBoughtGag)
-        self.purchase = ClerkPurchase.ClerkPurchase(base.localAvatar, self.remain, self.purchaseDoneEvent)
+        self.accept('boughtGag', self.__sendShoppingInventory)
+        self.accept('inventory-deletion', self.__sendShoppingInventory)
+        self.purchase = ClerkPurchase.ClerkPurchase(
+            base.localAvatar, self.remain, self.purchaseDoneEvent,
+            self.requestPresetRestock, self.resetClerk)
         self.purchase.load()
         self.purchase.enter()
         return Task.done
 
-    def __handleBoughtGag(self):
-        self.d_setInventory(base.localAvatar.inventory.makeNetString(), base.localAvatar.getMoney(), 0)
+    def __sendShoppingInventory(self, *_):
+        # A deliberate stock trash click is sent like an individual buy.
+        # A later Apply request can then quote against that same live bag.
+        if self.purchase and not self.purchase.isRestockPending():
+            self.d_setInventory(base.localAvatar.inventory.makeNetString(), base.localAvatar.getMoney(), 0)
 
     def __handlePurchaseDone(self):
         self.ignore('boughtGag')
+        self.ignore('inventory-deletion')
+        if not self.purchase:
+            return
+        if self.purchase.isRestockPending():
+            self.resetClerk()
+            return
         self.d_setInventory(base.localAvatar.inventory.makeNetString(), base.localAvatar.getMoney(), 1)
         self.purchase.exit()
         self.purchase.unload()
@@ -141,3 +158,13 @@ class DistributedNPCClerk(DistributedNPCToonBase):
 
     def d_setInventory(self, invString, money, done):
         self.sendUpdate('setInventory', [invString, money, done])
+
+    def requestPresetRestock(self, mode, target, quote):
+        requestId = next(self.restockIds)
+        self.sendUpdate('requestPresetRestock',
+                        [self.shoppingStamp, requestId, mode, target, quote.additions, quote.removals, quote.cost])
+        return requestId
+
+    def presetRestockResult(self, requestId, status, inventory, money):
+        if self.purchase:
+            self.purchase.presetRestockResult(requestId, status, inventory, money)

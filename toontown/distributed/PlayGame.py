@@ -19,7 +19,7 @@ from toontown.hood import OZHood
 from toontown.hood import GZHood
 from toontown.hood import SellbotHQ, CashbotHQ, LawbotHQ, BossbotHQ
 from toontown.hood import TutorialHood
-from direct.task import TaskManagerGlobal
+from direct.task.TaskManagerGlobal import taskMgr
 from toontown.hood import QuietZoneState
 from toontown.hood import ZoneUtil
 from toontown.hood import EstateHood
@@ -106,9 +106,14 @@ class PlayGame(StateData.StateData):
         self.quietZoneDoneEvent = uniqueName('quietZoneDone')
         self.quietZoneStateData = None
         self.resumingBuilding = False
+        self.rejectedGolfResume = None
+        self.golfResumeReturnTask = uniqueName('return-rejected-golf-resume')
         return
 
     def enter(self, hoodId, zoneId, avId):
+        taskMgr.remove(self.golfResumeReturnTask)
+        self.rejectedGolfResume = None
+        base.cr.golfResumeCourseId = None
         resumeCtx = getattr(base.cr, 'pendingResumeStatus', None)
         base.cr.pendingResumeStatus = None
         if resumeCtx:
@@ -128,6 +133,8 @@ class PlayGame(StateData.StateData):
             extra = resumeCtx.get('extra')
             if extra:
                 requestStatus.update(extra)
+            if requestStatus['where'] == 'golfcourse':
+                base.cr.golfResumeCourseId = requestStatus.get('golfCourseDoId')
             self.fsm.request('quietZone', [requestStatus])
             return
         if hoodId == ToontownGlobals.Tutorial:
@@ -152,6 +159,12 @@ class PlayGame(StateData.StateData):
         return
 
     def exit(self):
+        avatar = getattr(base, 'localAvatar', None)
+        if avatar is not None:
+            avatar.stopHolidayIntroduction()
+        taskMgr.remove(self.golfResumeReturnTask)
+        self.rejectedGolfResume = None
+        base.cr.golfResumeCourseId = None
         if self.quietZoneStateData and self.quietZoneStateData.placeBeforeObjects:
             self.quietZoneStateData.exit()
             self.quietZoneStateData.unload()
@@ -328,6 +341,8 @@ class PlayGame(StateData.StateData):
             return status['bossDoId'] in base.cr.doId2do
         for obj in base.cr.doId2do.values():
             if getattr(obj, 'zoneId', None) == zoneId and obj.__class__.__name__ in expected:
+                if where == 'golfcourse' and status.get('golfCourseDoId') not in (None, obj.doId):
+                    continue
                 return True
         return False
 
@@ -341,6 +356,8 @@ class PlayGame(StateData.StateData):
         self.fsm.request(hoodState, [status])
 
     def handleQuietZoneDone(self):
+        if self.rejectedGolfResume is not None:
+            return  # The deferred golf return owns this transition.
         if self.quietZoneStateData.placeBeforeObjects:
             status = self.quietZoneStateData.getRequestStatus()
             self.quietZoneStateData.exit()
@@ -353,7 +370,66 @@ class PlayGame(StateData.StateData):
             self.handleLeftQuietZone()
         return
 
+    def handleGolfResumeRejected(self, course):
+        toon = base.localAvatar
+        if (base.cr.golfResumeCourseId != course.doId or toon.doId != course.localAvId
+                or toon.defaultShard != course.parentId):
+            return False
+        quietZone = self.quietZoneStateData
+        if quietZone:
+            status = quietZone.getRequestStatus()
+            if (status.get('where') != 'golfcourse' or status.get('golfCourseDoId') != course.doId
+                    or status.get('zoneId') != course.zoneId):
+                return True  # A different transition has already taken over.
+        if self.rejectedGolfResume is None:
+            departed = toon.doId in course.exitedAvIdList
+            self.rejectedGolfResume = (course.doId, toon, course.parentId, departed, quietZone)
+            # Leave the current network and state callbacks before changing interests.
+            taskMgr.doMethodLater(0, self._leaveRejectedGolfResume, self.golfResumeReturnTask)
+        return True
+
+    def _leaveRejectedGolfResume(self, task):
+        courseId, toon, districtId, departed, quietZone = self.rejectedGolfResume
+        self.rejectedGolfResume = None
+        if base.cr.playGame is not self or getattr(base, 'localAvatar', None) is not toon:
+            return task.done
+        if base.cr.golfResumeCourseId != courseId:
+            return task.done
+        base.cr.golfResumeCourseId = None
+        if self.quietZoneStateData is not quietZone or toon.defaultShard != districtId:
+            return task.done
+
+        if quietZone:
+            status = quietZone.getRequestStatus()
+            self.ignore(self.quietZoneDoneEvent)
+            if self.fsm.getCurrentState().getName() == 'quietZone':
+                # The golf objects generated from this request, so the GZ loader
+                # has already loaded. Enter it without making a new zone request.
+                self.fsm.request('GZHood', [status])
+            if self.quietZoneStateData is quietZone:
+                # In place-before-objects mode the hood can already be active.
+                self.ignore(self._quietZoneLeftEvent)
+                self.ignore(self._enterWaitForSetZoneResponseMsg)
+                quietZone.exit()
+                quietZone.unload()
+                self.quietZoneStateData = None
+                loader.endBulkLoad('hood')
+
+        if self.fsm.getCurrentState().getName() == 'GZHood':
+            golfLoader = self.hood.loader
+            if (golfLoader.fsm.getCurrentState().getName() == 'golfcourse'
+                    and golfLoader.golfCourseDoId == courseId):
+                # The matching server departure confirms this Toon is on that
+                # district even if the returning owner missed its arrival update.
+                if departed and not toon.isGeneratedOnDistrict(districtId):
+                    toon.arrivedOnDistrict(districtId)
+                golfLoader.handleLeftGolf()
+        return task.done
+
     def _fallbackFromMissingInstance(self, status):
+        if status.get('where') == 'golfcourse':
+            base.cr.golfResumeCourseId = None
+            self.notify.info('Golf resume course missing; returning to Acorn MiniGolf')
         hoodId = ZoneUtil.getCanonicalHoodId(status['hoodId'])
         fallbackZone = hoodId if ZoneUtil.isCogHQZone(hoodId) else ZoneUtil.getSafeZoneId(hoodId)
         fallbackStatus = {

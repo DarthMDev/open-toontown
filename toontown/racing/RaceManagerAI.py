@@ -27,11 +27,16 @@ class RaceManagerAI(DirectObject.DirectObject):
         race.generateWithRequired(raceZone)
         race.playersFinished = []
         race.lastTotalTime = 0
+        race.circuitResultProcessed = False
         self.races.append(race)
         return raceZone
 
     def exitedRace(self, race, playerInfo):
+        if race not in self.races or playerInfo.avId in race.playersFinished:
+            return
         self.notify.debug('exited race: %s' % playerInfo.avId)
+        av = self.air.doId2do.get(playerInfo.avId)
+        previousTrophies = self.getEligibleTrophies(av) if av else set()
         totalTime = playerInfo.totalTime
         entryFee = 0
         bonus = 0
@@ -69,8 +74,6 @@ class RaceManagerAI(DirectObject.DirectObject):
                 winnings = RaceGlobals.PracticeWinnings
                 self.notify.debug('GrandTouring: Checking from branch: practice %s' % playerInfo.avId)
                 trophies = self.checkForNonRaceTrophies(playerInfo.avId)
-                if trophies:
-                    self.updateTrophiesFromList(playerInfo.avId, trophies)
             else:
                 self.air.writeServerEvent('kartingPlaced', playerInfo.avId, '%s|%s' % (place, race.toonCount))
                 if race.raceType != RaceGlobals.Circuit:
@@ -82,11 +85,10 @@ class RaceManagerAI(DirectObject.DirectObject):
                     if newHistory:
                         self.notify.debug('history %s' % newHistory)
                         av.b_setKartingHistory(newHistory)
-                        trophies = self.checkForRaceTrophies(race, playerInfo.avId)
-                    else:
-                        trophies = self.checkForNonRaceTrophies(playerInfo.avId)
-                    if trophies:
-                        self.updateTrophiesFromList(playerInfo.avId, trophies)
+                    trophies = self.checkForRaceTrophies(race, playerInfo.avId)
+                else:
+                    # A circuit leg can supply the last qualifying personal best.
+                    trophies = self.checkForNonRaceTrophies(playerInfo.avId)
                 bonus = self.checkTimeRecord(race.trackId, totalTime, race.raceType, race.toonCount, playerInfo.avId)
                 if playerInfo.avId in race.circuitTotalBonusTickets:
                     race.circuitTotalBonusTickets[playerInfo.avId] += bonus
@@ -111,10 +113,10 @@ class RaceManagerAI(DirectObject.DirectObject):
             race.circuitTimeList[playerInfo.avId][currentTimeIndex][1] = -1
             self.notify.debug('GrandTouring: Checking from branch: Not Qualified %s' % playerInfo.avId)
             trophies = self.checkForNonRaceTrophies(playerInfo.avId)
-            if trophies:
-                self.updateTrophiesFromList(playerInfo.avId, trophies)
+        self.updateTrophiesFromList(playerInfo.avId, trophies, previousTrophies)
         if race in self.races:
             race.d_setPlace(playerInfo.avId, totalTime, place, entryFee, qualify, winnings, bonus, trophies, points, circuitTime)
+            race.settleJellybeanFinish(playerInfo, place, bool(qualify))
             if race.isCircuit():
                 self.notify.debug('isCircuit')
                 if race.everyoneDone():
@@ -128,6 +130,9 @@ class RaceManagerAI(DirectObject.DirectObject):
         return
 
     def endCircuitRace(self, race, bonus=0):
+        if race not in self.races or race.circuitResultProcessed:
+            return
+        race.circuitResultProcessed = True
         self.notify.debug('endCircuitRace')
         pointTotals = []
         for avId in race.circuitPoints:
@@ -165,6 +170,7 @@ class RaceManagerAI(DirectObject.DirectObject):
                 self.notify.debug('isLastRace')
                 av = self.air.doId2do.get(avId)
                 if av and avId in race.playersFinished:
+                    previousTrophies = self.getEligibleTrophies(av)
                     self.air.writeServerEvent('kartingCircuitFinished', avId, '%s|%s' % (place, places))
                     print('kartingCircuitFinished', avId, '%s|%s' % (place, places))
                     entryFee = RaceGlobals.getEntryFee(race.trackId, race.raceType)
@@ -173,13 +179,9 @@ class RaceManagerAI(DirectObject.DirectObject):
                     newHistory = self.getNewCircuitHistory(race, avId, place)
                     if newHistory:
                         self.notify.debug('history %s' % newHistory)
-                        trophies = self.checkForCircuitTrophies(race, avId, newHistory)
                         av.b_setKartingHistory(newHistory)
-                        if trophies:
-                            self.updateTrophiesFromList(avId, trophies)
-                    else:
-                        self.notify.debug('no new history')
-                        trophies = self.checkForNonRaceTrophies(avId)
+                    trophies = self.checkForCircuitTrophies(race, avId)
+                    self.updateTrophiesFromList(avId, trophies, previousTrophies)
                     oldTickets = av.getTickets()
                     self.notify.debug('endCircuitRace: old tickets: %s' % oldTickets)
                     newTickets = oldTickets + winnings + entryFee
@@ -199,18 +201,51 @@ class RaceManagerAI(DirectObject.DirectObject):
         race.playersFinished = finalStandings
         race.d_endCircuitRace()
 
-    def updateTrophiesFromList(self, avId, trophies):
-        self.air.writeServerEvent('Writing Trophies: Updating trophies from list', avId, '%s' % trophies)
+    def getEligibleTrophies(self, av):
+        """Count ordinary trophies already earned, even if an old flag is missing."""
+        history = av.getKartingHistory()
+        eligible = {i for i, flag in enumerate(av.getKartingTrophies()[:RaceGlobals.NumTrophies]) if flag}
+        for counters, requirements, trophyGroups, totalTrophy, total in (
+                (RaceGlobals.QualsList, RaceGlobals.QualifiedRaces, RaceGlobals.AllQualsList,
+                 RaceGlobals.TotalQuals, RaceGlobals.TotalQualifiedRaces),
+                (RaceGlobals.WinsList, RaceGlobals.WonRaces, RaceGlobals.AllWinsList,
+                 RaceGlobals.TotalWins, RaceGlobals.TotalWonRaces)):
+            for counter, ids in zip(counters, trophyGroups):
+                eligible.update(trophy for limit, trophy in zip(requirements, ids) if history[counter] >= limit)
+            if sum(history[counter] for counter in counters) >= total:
+                eligible.add(totalTrophy)
+        for counter, requirements, ids in (
+                (RaceGlobals.CircuitWins, RaceGlobals.WonCircuitRaces, RaceGlobals.CircuitWinsList),
+                (RaceGlobals.CircuitSweeps, RaceGlobals.SweptCircuitRaces, RaceGlobals.CircuitSweepsList),
+                (RaceGlobals.CircuitQuals, RaceGlobals.QualifiedCircuitRaces, RaceGlobals.CircuitQualList)):
+            eligible.update(trophy for limit, trophy in zip(requirements, ids) if history[counter] >= limit)
+        if sum(bool(time) for time in av.getKartingPersonalBestAll()) >= len(RaceGlobals.TrackDict):
+            eligible.add(RaceGlobals.GrandTouring)
+        return eligible
+
+    def updateTrophiesFromList(self, avId, trophies, previousTrophies):
         av = self.air.doId2do.get(avId)
-        if not av:
+        if not av or not trophies:
             return
-        if not trophies:
-            return
-        trophyField = av.getKartingTrophies()
+        trophyField = av.getKartingTrophies()[:]
         for trophy in trophies:
             trophyField[trophy] = 1
-
+        count = len(self.getEligibleTrophies(av).union(trophies))
+        newCups = []
+        for tier, cup in enumerate(RaceGlobals.TrophyCups, 1):
+            threshold = tier * RaceGlobals.TrophiesPerCup
+            if not trophyField[cup] and len(previousTrophies) < threshold <= count:
+                trophyField[cup] = 1
+                newCups.append(cup)
+        # Retain the flag even if the Toon is already at or above the stock cap.
         av.b_setKartingTrophies(trophyField)
+        trophies.extend(newCups)
+        for cup in newCups:
+            hp = av.getMaxHp()
+            if hp < ToontownGlobals.MaxHpLimit:
+                av.b_setMaxHp(hp + 1)
+                av.toonUp(hp + 1)
+            self.air.writeServerEvent('kartingTrophy', avId, '%s' % cup)
 
     def checkForCircuitTrophies(self, race, avId, inHistory=None):
         av = self.air.doId2do.get(avId)
@@ -297,7 +332,6 @@ class RaceManagerAI(DirectObject.DirectObject):
         newTrophies = []
         self.notify.debug('GrandTouring: history-- %s' % history)
         self.notify.debug('GrandTouring: trophies- %s' % trophies)
-        addTrophyCount = 0
         if not trophies[RaceGlobals.GrandTouring]:
             self.notify.debug('checking for grand touring')
             self.notify.debug('GrandTouring: checking for grand touring %s' % trophies[RaceGlobals.GrandTouring])
@@ -313,7 +347,6 @@ class RaceManagerAI(DirectObject.DirectObject):
             self.notify.debug('GrandTouring: bests comparison counter: %s tracks: %s' % (counter, len(RaceGlobals.TrackDict)))
             if counter >= len(RaceGlobals.TrackDict):
                 newTrophies.append(RaceGlobals.GrandTouring)
-                addTrophyCount += 1
                 self.air.writeServerEvent('kartingTrophy', avId, '%s' % RaceGlobals.GrandTouring)
                 self.notify.debug('trophy: ' + TTLocalizer.KartTrophyDescriptions[RaceGlobals.GrandTouring])
                 self.notify.debug('GrandTouring: awarding grand touring new trophies %s' % newTrophies)
@@ -321,20 +354,6 @@ class RaceManagerAI(DirectObject.DirectObject):
             self.notify.debug('already has grandtouring')
             self.notify.debug('trophies %s' % trophies)
             self.notify.debug('GrandTouring: already has grand touring %s' % trophies[RaceGlobals.GrandTouring])
-        for i in range(1, RaceGlobals.NumTrophies // RaceGlobals.TrophiesPerCup + 1):
-            cupNum = (trophies[:RaceGlobals.NumTrophies].count(1) + addTrophyCount) // (i * RaceGlobals.TrophiesPerCup)
-            self.notify.debug('cupNum: %s' % cupNum)
-            trophyIndex = RaceGlobals.TrophyCups[i - 1]
-            if cupNum and not trophies[trophyIndex]:
-                newTrophies.append(trophyIndex)
-                oldMaxHp = av.getMaxHp()
-                newMaxHp = min(ToontownGlobals.MaxHpLimit, oldMaxHp + 1)
-                self.notify.debug('cup awarded! new max laff : %s' % newMaxHp)
-                av.b_setMaxHp(newMaxHp)
-                av.toonUp(newMaxHp)
-                self.air.writeServerEvent('kartingTrophy', avId, '%s' % trophyIndex)
-                self.notify.debug('trophy: ' + TTLocalizer.KartTrophyDescriptions[trophyIndex])
-
         self.notify.debug('NONRACE TROPHIES %s' % newTrophies)
         return newTrophies
 
@@ -386,14 +405,12 @@ class RaceManagerAI(DirectObject.DirectObject):
         history = av.getKartingHistory()
         trackGenre = RaceGlobals.getTrackGenre(race.trackId)
         winIndex = RaceGlobals.WinsList[trackGenre]
-        winReqList = RaceGlobals.WonRaces
         qualIndex = RaceGlobals.QualsList[trackGenre]
-        qualReqList = RaceGlobals.QualifiedRaces
-        if history[winIndex] < winReqList[-1] and positionFinished == 1:
+        if history[winIndex] < RaceGlobals.RaceHistoryCeiling and positionFinished == 1:
             history[winIndex] += 1
             self.notify.debug('New History Won!')
             newHistory = 1
-        if history[qualIndex] < qualReqList[-1]:
+        if history[qualIndex] < RaceGlobals.RaceHistoryCeiling:
             history[qualIndex] += 1
             self.notify.debug('New History Qualified!')
             newHistory = 1
@@ -408,11 +425,8 @@ class RaceManagerAI(DirectObject.DirectObject):
         history = av.getKartingHistory()
         trackGenre = RaceGlobals.getTrackGenre(race.trackId)
         historyIndex = RaceGlobals.CircuitWins
-        trophyReqList = RaceGlobals.WonCircuitRaces
-        sweepIndices = RaceGlobals.CircuitSweepsList
-        sweepReqList = RaceGlobals.SweptCircuitRaces
         self.notify.debug('getNewCircuitHistory: avId=%d positionFinished=%d history =%s' % (avId, positionFinished, history))
-        if history[historyIndex] < trophyReqList[-1] and positionFinished == 1:
+        if history[historyIndex] < RaceGlobals.CircuitHistoryCeiling and positionFinished == 1:
             history[historyIndex] += 1
             self.notify.debug('New History Won!')
             newHistory = 1
@@ -421,7 +435,7 @@ class RaceManagerAI(DirectObject.DirectObject):
         if totalPoints == len(race.circuitPoints[avId]) * RaceGlobals.CircuitPoints[0]:
             swept = 1
         if swept:
-            if history[RaceGlobals.CircuitSweeps] < sweepReqList[-1]:
+            if history[RaceGlobals.CircuitSweeps] < RaceGlobals.CircuitHistoryCeiling:
                 if not history[RaceGlobals.CircuitSweeps]:
                     history[RaceGlobals.CircuitSweeps] = 0
                 history[RaceGlobals.CircuitSweeps] += 1
@@ -441,7 +455,7 @@ class RaceManagerAI(DirectObject.DirectObject):
 
         if qualified:
             self.notify.debug('qualified has %s needs %s' % (history[RaceGlobals.CircuitQuals], RaceGlobals.QualifiedCircuitRaces[-1]))
-            if history[RaceGlobals.CircuitQuals] < RaceGlobals.QualifiedCircuitRaces[-1]:
+            if history[RaceGlobals.CircuitQuals] < RaceGlobals.CircuitHistoryCeiling:
                 history[RaceGlobals.CircuitQuals] += 1
                 self.notify.debug('New History qualified!')
                 newHistory = 1
@@ -471,6 +485,7 @@ class RaceManagerAI(DirectObject.DirectObject):
 
     def checkForTrophies(self, place, trackId, raceType, numRacers, avId):
         av = self.air.doId2do.get(avId)
+        previousTrophies = self.getEligibleTrophies(av)
         outHistory = av.getKartingHistory()
         trophies = av.getKartingTrophies()
         trophiesWon = []
@@ -504,11 +519,7 @@ class RaceManagerAI(DirectObject.DirectObject):
                 trophiesWon.append(RaceGlobals.GrandTouring)
         if outHistory:
             av.b_setKartingHistory(outHistory)
-        if len(trophiesWon):
-            for trophy in trophiesWon:
-                trophies[trophy] = 1
-
-            av.b_setKartingTrophies(trophies)
+        self.updateTrophiesFromList(avId, trophiesWon, previousTrophies)
         trophiesWon.sort()
         return trophiesWon
 
@@ -520,7 +531,9 @@ class RaceManagerAI(DirectObject.DirectObject):
         newHistory = 0
         trophies = av.getKartingTrophies()
         newTrophies = []
-        if history[historyIndex] < trophyReqList[-1]:
+        ceiling = (RaceGlobals.CircuitHistoryCeiling if raceType == RaceGlobals.Circuit
+                   else RaceGlobals.RaceHistoryCeiling)
+        if history[historyIndex] < ceiling:
             history[historyIndex] += 1
             newHistory = 1
         for i in range(0, len(trophyReqList)):
@@ -544,21 +557,6 @@ class RaceManagerAI(DirectObject.DirectObject):
                     newTrophies.append(totalTrophyIndex)
                     self.air.writeServerEvent('kartingTrophy', avId, '%s' % totalTrophyIndex)
                     self.notify.debug('trophy: ' + TTLocalizer.KartTrophyDescriptions[totalTrophyIndex])
-        for i in range(1, RaceGlobals.NumTrophies // RaceGlobals.TrophiesPerCup + 1):
-            cupNum = trophies[:RaceGlobals.NumTrophies].count(1) // (i * RaceGlobals.TrophiesPerCup)
-            self.notify.debug('cupNum: %s' % cupNum)
-            trophyIndex = RaceGlobals.TrophyCups[i - 1]
-            if cupNum and not trophies[trophyIndex]:
-                trophies[trophyIndex] = 1
-                newTrophies.append(trophyIndex)
-                oldMaxHp = av.getMaxHp()
-                newMaxHp = min(ToontownGlobals.MaxHpLimit, oldMaxHp + 1)
-                self.notify.debug('cup awarded! new max laff : %s' % newMaxHp)
-                av.b_setMaxHp(newMaxHp)
-                av.toonUp(newMaxHp)
-                self.air.writeServerEvent('kartingTrophy', avId, '%s' % trophyIndex)
-                self.notify.debug('trophy: ' + TTLocalizer.KartTrophyDescriptions[trophyIndex])
-
         self.notify.debug('newTrophies: %s' % newTrophies)
         self.notify.debug('trophies: %s' % trophies)
         self.notify.debug('kartingHistory: %s' % history)
@@ -690,33 +688,39 @@ class RaceManagerAI(DirectObject.DirectObject):
 
 
 class KartRecordDailyResetter(HolidayBaseAI.HolidayBaseAI):
-    notify = DirectNotifyGlobal.directNotify.newCategory('ResistanceEventMgrAI')
+    notify = DirectNotifyGlobal.directNotify.newCategory('KartRecordDailyResetter')
     PostName = 'kertRecordDailyReset'
 
     def __init__(self, air, holidayId):
         HolidayBaseAI.HolidayBaseAI.__init__(self, air, holidayId)
 
     def start(self):
-        bboard.post(KartRecordDailyResetter.PostName)
-        simbase.air.raceMgr.resetRecordPeriod(RaceGlobals.Daily)
+        bboard.post(KartRecordDailyResetter.PostName, True)
+        raceMgr = getattr(self.air, 'raceMgr', None)
+        if raceMgr is not None:
+            raceMgr.resetRecordPeriod(RaceGlobals.Daily)
 
     def stop(self):
-        bboard.remove(KartRecordDailyResetter.PostName)
+        if bboard.has(KartRecordDailyResetter.PostName):
+            bboard.remove(KartRecordDailyResetter.PostName)
 
 
 class KartRecordWeeklyResetter(HolidayBaseAI.HolidayBaseAI):
-    notify = DirectNotifyGlobal.directNotify.newCategory('ResistanceEventMgrAI')
+    notify = DirectNotifyGlobal.directNotify.newCategory('KartRecordWeeklyResetter')
     PostName = 'kartRecordWeeklyReset'
 
     def __init__(self, air, holidayId):
         HolidayBaseAI.HolidayBaseAI.__init__(self, air, holidayId)
 
     def start(self):
-        bboard.post(KartRecordWeeklyResetter.PostName)
-        simbase.air.raceMgr.resetRecordPeriod(RaceGlobals.Weekly)
+        bboard.post(KartRecordWeeklyResetter.PostName, True)
+        raceMgr = getattr(self.air, 'raceMgr', None)
+        if raceMgr is not None:
+            raceMgr.resetRecordPeriod(RaceGlobals.Weekly)
 
     def stop(self):
-        bboard.remove(KartRecordWeeklyResetter.PostName)
+        if bboard.has(KartRecordWeeklyResetter.PostName):
+            bboard.remove(KartRecordWeeklyResetter.PostName)
 
 
 class CircuitRaceHolidayMgr(HolidayBaseAI.HolidayBaseAI):
@@ -728,11 +732,22 @@ class CircuitRaceHolidayMgr(HolidayBaseAI.HolidayBaseAI):
         HolidayBaseAI.HolidayBaseAI.__init__(self, air, holidayId)
 
     def start(self):
-        bboard.post(CircuitRaceHolidayMgr.PostName, True)
-        simbase.air.newsManager.circuitRaceStart()
-        messenger.send(CircuitRaceHolidayMgr.StartStopMsg)
+        count = bboard.get(CircuitRaceHolidayMgr.PostName, 0) + 1
+        bboard.post(CircuitRaceHolidayMgr.PostName, count)
+        if count == 1:
+            news = getattr(self.air, 'newsManager', None)
+            if news is not None:
+                news.circuitRaceStart()
+            messenger.send(CircuitRaceHolidayMgr.StartStopMsg)
 
     def stop(self):
-        bboard.remove(CircuitRaceHolidayMgr.PostName)
-        simbase.air.newsManager.circuitRaceEnd()
-        messenger.send(CircuitRaceHolidayMgr.StartStopMsg)
+        count = bboard.get(CircuitRaceHolidayMgr.PostName, 0) - 1
+        if count <= 0:
+            if bboard.has(CircuitRaceHolidayMgr.PostName):
+                bboard.remove(CircuitRaceHolidayMgr.PostName)
+            news = getattr(self.air, 'newsManager', None)
+            if news is not None:
+                news.circuitRaceEnd()
+            messenger.send(CircuitRaceHolidayMgr.StartStopMsg)
+        else:
+            bboard.post(CircuitRaceHolidayMgr.PostName, count)

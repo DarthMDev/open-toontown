@@ -1,4 +1,4 @@
-import http.server, os, re, json, hashlib, hmac, threading, time, ipaddress
+import http.server, os, re, json, hashlib, hmac, threading, time, ipaddress, gzip, shutil
 D="/ot/data/phone_logs"; U="/ot/data/users.json"
 LOCK=threading.Lock()
 FAILS={}   # key -> [timestamps] of failed recovery attempts
@@ -80,15 +80,35 @@ def recover(text,ip):
     FAILS.pop("u:"+name,None)
     return None
 CLOG="/ot/data/logs/client.log"; CLOG_MAX=30*1024*1024; CLOG_RATE={}
+CLOG_ARCHIVE="/ot/data/logs/client-archive"; CLOG_KEEP=30
+def archive_client_log():
+    """The log is full: move it aside and start a fresh one at once (so no line is lost), then gzip the old one in the background.
+    Only the newest CLOG_KEEP archives are kept. Call with LOCK held."""
+    os.makedirs(CLOG_ARCHIVE,exist_ok=True)
+    stamp=time.strftime("%Y%m%d-%H%M%S",time.gmtime()); n=0
+    moved=os.path.join(CLOG_ARCHIVE,"client-%s.log"%stamp)
+    while os.path.exists(moved) or os.path.exists(moved+".gz"):
+        n+=1; moved=os.path.join(CLOG_ARCHIVE,"client-%s-%d.log"%(stamp,n))
+    os.replace(CLOG,moved)
+    def pack():
+        try:
+            with open(moved,"rb") as a, gzip.open(moved+".gz","wb") as b: shutil.copyfileobj(a,b)
+            os.remove(moved)
+            old=sorted((f for f in os.listdir(CLOG_ARCHIVE) if f.endswith(".gz")),key=lambda f:os.path.getmtime(os.path.join(CLOG_ARCHIVE,f)))
+            for f in old[:-CLOG_KEEP]: os.remove(os.path.join(CLOG_ARCHIVE,f))
+        except Exception: pass
+    threading.Thread(target=pack,daemon=True).start()
 def client_log(ip,text):
     now=time.time(); q=CLOG_RATE.setdefault(ip,[]); q[:]=[t for t in q if now-t<3600]
     if len(q)>=6000: return False
     try:
-        if os.path.exists(CLOG) and os.path.getsize(CLOG)>CLOG_MAX: return False
         q.append(now)
-        with LOCK, open(CLOG,"a",encoding="utf8") as f:
+        with LOCK:
+            if os.path.exists(CLOG) and os.path.getsize(CLOG)>CLOG_MAX:
+                try: archive_client_log()
+                except Exception: pass   # never let a failed archive stop the log
             line=text[:1500].replace(chr(10)," | ")
-            f.write("%s %s %s%s"%(time.strftime("%Y-%m-%d %H:%M:%S",time.gmtime(now)),ip,line,chr(10)))
+            with open(CLOG,"a",encoding="utf8") as f: f.write("%s %s %s%s"%(time.strftime("%Y-%m-%d %H:%M:%S",time.gmtime(now)),ip,line,chr(10)))
     except Exception: return False
     return True
 # ---- the moderator panel (/mod/): for accounts marked "admin" in users.json. The districts write who is playing to

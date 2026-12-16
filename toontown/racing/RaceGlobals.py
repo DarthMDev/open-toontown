@@ -456,13 +456,15 @@ CircuitQualList = [CircuitQuals1, CircuitQuals2, CircuitQuals3]
 AllQualsList = [SpeedwayQualsList, RuralQualsList, UrbanQualsList]
 AllWinsList = [SpeedwayWinsList, RuralWinsList, UrbanWinsList]
 TrophiesPerCup = NumTrophies // NumCups
-QualifiedRaces = [1, 10, 100]
-TotalQualifiedRaces = 100
-WonRaces = [1, 10, 100]
-TotalWonRaces = 100
-WonCircuitRaces = [1, 5, 25]
-SweptCircuitRaces = [1, 5, 25]
-QualifiedCircuitRaces = [1, 5, 25]
+QualifiedRaces = [1, 5, 25]
+TotalQualifiedRaces = 35
+WonRaces = [1, 5, 20]
+TotalWonRaces = 30
+WonCircuitRaces = [1, 3, 6]
+SweptCircuitRaces = [1, 2, 4]
+QualifiedCircuitRaces = [1, 3, 8]
+RaceHistoryCeiling = 100
+CircuitHistoryCeiling = 25
 LBSubscription = {'stadium': [(RT_Speedway_1, Daily),
              (RT_Speedway_1, Weekly),
              (RT_Speedway_1, AllTime),

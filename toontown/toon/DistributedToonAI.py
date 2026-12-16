@@ -2,6 +2,7 @@ import json
 import os
 import traceback
 from otp.ai.AIBaseGlobal import *
+from otp.distributed.OtpDoGlobals import OTP_DO_ID_ASTRON_LOGIN_MANAGER
 from panda3d.core import *
 from otp.otpbase import OTPGlobals
 from direct.directnotify import DirectNotifyGlobal
@@ -48,6 +49,9 @@ from toontown.toonbase import ToontownAccessAI
 from toontown.toonbase import TTLocalizer
 from toontown.catalog import CatalogAccessoryItem
 from toontown.minigame import MinigameCreatorAI
+from toontown.ai import HollyJollyAI
+from toontown.ai.HollyJollyGlobals import COSTUME_LOOKS
+from toontown.pets import DoodlePageData
 from functools import reduce
 if simbase.wantPets:
     from toontown.pets import PetLookerAI, PetObserve
@@ -79,7 +83,13 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         if simbase.wantPets:
             PetLookerAI.PetLookerAI.__init__(self)
         self.air = air
+        self.holidayEventProgress = {}
+        self.holidayIntroAcknowledgements = set()
+        self.holidayEventViewRequested = False
+        self.holidayDoodleEntitlements = 0
+        self.holidayDoodleSelection = (0, 0)
         self.isDisconnected = 0
+        self.disconnectedWhileSad = False
         self.graceTimedOut = 0
         self.resumeContext = ''
         self.savedPosHpr = None
@@ -96,6 +106,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         self.clothesTopsList = []
         self.clothesBottomsList = []
         self.hatList = []
+        self.hatEarOverrides = {}
         self.glassesList = []
         self.backpackList = []
         self.shoesList = []
@@ -231,9 +242,22 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         DistributedPlayerAI.DistributedPlayerAI.announceGenerate(self)
         DistributedSmoothNodeAI.DistributedSmoothNodeAI.announceGenerate(self)
         if self.isPlayerControlled():
+            self.holidayIntroAtArrival, _ = HollyJollyAI.activeIntroduction(HollyJollyAI.schedule(), time.time())
+            taskMgr.doMethodLater(self.HOLIDAY_INTRO_WATCH_SECONDS, self.__holidayIntroWatch,
+                                  self.uniqueName('holiday-intro-watch'))
             if self.WantOldGMNameBan:
                 self._checkOldGMName()
             messenger.send('avatarEntered', [self])
+            almDclass = self.air.dclassesByName.get('AstronLoginManager')
+            if almDclass is not None:
+                dg = almDclass.aiFormatUpdate(
+                    'setAvatarDistrict',
+                    OTP_DO_ID_ASTRON_LOGIN_MANAGER,
+                    OTP_DO_ID_ASTRON_LOGIN_MANAGER,
+                    self.air.ourChannel,
+                    [self.doId, self.air.districtId],
+                )
+                self.air.send(dg)
             if os.path.exists('/ot/data/cog_takeover_messages.json'):
                 taskMgr.doMethodLater(8.0, self.__showTakeoverResult, self.uniqueName('takeoverResult'))
             if __astron__:
@@ -260,6 +284,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 self.replaceItemInAccessoriesList(ToonDNA.SHOES, 0, 0, 0, self.shoes[0], self.shoes[1], self.shoes[2])
                 self.b_setShoesList(self.shoesList)
                 self.b_setShoes(0, 0, 0)
+        if self.isPlayerControlled():
+            self.d_setHatEarMode()
 
     if __astron__:
         def setLocation(self, parentId, zoneId):
@@ -306,6 +332,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             if self.zoneId != ToontownGlobals.QuietZone:
                 self.announceZoneChange(ToontownGlobals.QuietZone, self.zoneId)
         taskMgr.remove(self.uniqueName('invasionBulletin'))
+        taskMgr.remove(self.uniqueName('holiday-intro-watch'))
         taskMgr.remove(self.uniqueName('ghost-fallback-expire'))
         taskName = self.uniqueName('cheesy-expires')
         taskMgr.remove(taskName)
@@ -435,6 +462,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def b_setHat(self, idx, textureIdx, colorIdx):
         self.d_setHat(idx, textureIdx, colorIdx)
         self.setHat(idx, textureIdx, colorIdx)
+        self.d_setHatEarMode()
 
     def d_setHat(self, idx, textureIdx, colorIdx):
         if not self.checkAccessorySanity(ToonDNA.HAT, idx, textureIdx, colorIdx):
@@ -448,6 +476,35 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
     def getHat(self):
         return self.hat
+
+    def setHatEarOverrides(self, overrides):
+        self.hatEarOverrides = {(model, texture, color): mode for model, texture, color, mode in overrides}
+
+    def getHatEarOverrides(self):
+        return [(*hat, mode) for hat, mode in sorted(self.hatEarOverrides.items())]
+
+    def updateHatEarOverride(self, hat, mode):
+        if self.hatEarOverrides.get(hat, ToonDNA.HAT_EARS_DEFAULT) == mode:
+            return
+        if mode == ToonDNA.HAT_EARS_DEFAULT:
+            self.hatEarOverrides.pop(hat, None)
+        else:
+            self.hatEarOverrides[hat] = mode
+        self.sendUpdate('setHatEarOverrides', [self.getHatEarOverrides()])
+        if hat == self.getHat():
+            self.d_setHatEarMode()
+
+    def setHatEarMode(self, model, texture, color, mode):
+        # Astron may supply the required appearance field when generating this
+        # instance. The private database field remains the source of truth.
+        pass
+
+    def getHatEarMode(self):
+        hat = self.getHat()
+        return (*hat, self.hatEarOverrides.get(hat, ToonDNA.HAT_EARS_DEFAULT))
+
+    def d_setHatEarMode(self):
+        self.sendUpdate('setHatEarMode', list(self.getHatEarMode()))
 
     def b_setGlasses(self, idx, textureIdx, colorIdx):
         self.d_setGlasses(idx, textureIdx, colorIdx)
@@ -622,18 +679,24 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def getShtickerBook(self):
         return ''
 
-    def sendFriendDetails(self):
+    def sendFriendDetails(self, friendIds=None, callback=None):
         """Tell this toon's own client who its friends are (name, look, pet, and whether they are in this district now): the
         server has no 'get friends list' request, so the friends list window is filled from this."""
-        friendIds = [pair[0] for pair in self.friendsList]
+        if friendIds is None:
+            friendIds = list(dict.fromkeys(pair[0] for pair in self.friendsList))
         if not friendIds:
             self.sendUpdate('setFriendDetails', [[]])
+            if callback is not None:
+                callback()
             return
         results = {}
         pending = set(friendIds)
 
         def finish():
-            self.sendUpdate('setFriendDetails', [[results[i] for i in friendIds if i in results]])
+            if not getattr(self, 'isDeleted', lambda: False)():
+                self.sendUpdate('setFriendDetails', [[results[i] for i in friendIds if i in results]])
+            if callback is not None:
+                callback()
 
         def done(friendId):
             pending.discard(friendId)
@@ -664,12 +727,18 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         if len(newList) != len(self.friendsList):
             self.friendsList = newList
             self.d_setFriendsList(newList)
+            self.notifyFriendsOnline(1)
 
-    def notifyFriendsOnline(self, online):
+    def notifyFriendsOnline(self, online, reconnected=False):
         """Tell the UberDOG this toon arrived or left: it tells the toon's friends in every district, and keeps Go To working."""
         try:
+            if online and reconnected:
+                # (a player coming back to the toon it left without the exit button stays in the same district, so the presence service sees no
+                # arrival and the party service never sends the new connection its parties and invites: say it left, then arrived again)
+                self.air.toonPresence.sendUpdate('avatarOffline', [self.doId, getattr(self.air, 'districtName', '')])
             if online:
-                self.air.toonPresence.sendUpdate('avatarOnline', [self.doId, [pair[0] for pair in self.friendsList], getattr(self.air, 'districtName', '')])
+                self.air.toonPresence.sendUpdate('avatarOnline', [self.doId, [pair[0] for pair in self.friendsList], getattr(self.air, 'districtName', ''),
+                                                                  [pair[0] for pair in self.friendsList if pair[1] & OTPGlobals.FriendChat]])
             else:
                 self.air.toonPresence.sendUpdate('avatarOffline', [self.doId, getattr(self.air, 'districtName', '')])
         except Exception:
@@ -816,6 +885,146 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         for npcId in desiredNpcFriends:
             self.attemptAddNPCFriend(npcId, 1)
 
+    def setHolidayEventProgress(self, rows):
+        self.holidayEventProgress = {
+            eventId: (golf, races, tuple(pending), tuple(delivered))
+            for eventId, golf, races, pending, delivered in rows
+        }
+
+    def saveHolidayEventProgress(self, eventId, golf, races, pending, delivered):
+        self.holidayEventProgress[eventId] = (golf, races, tuple(sorted(pending)), tuple(sorted(delivered)))
+        rows = [(key, *value) for key, value in sorted(self.holidayEventProgress.items())]
+        self.sendUpdate('setHolidayEventProgress', [rows])
+
+    def requestHolidayEventView(self):
+        if self.air.getAvatarIdFromSender() == self.doId:
+            self.holidayEventViewRequested = True
+            HollyJollyAI.sendView(self)
+
+    HOLIDAY_INTRO_WATCH_SECONDS = 15
+
+    def __holidayIntroWatch(self, task):
+        # A toon already online when a holiday event begins gets its introduction now, not at the next login.
+        now = time.time()
+        event, cutoff = HollyJollyAI.pendingIntroduction(self, now)
+        if event:
+            self.holidayIntroAtArrival = self.holidayIntroOffered = event
+            # Round up so a client never extends the earning window by rounding.
+            self.sendUpdate('setHolidayIntroOffer', [event, cutoff, int(now) + 1])
+        return task.again
+
+    def setHolidayIntroAcknowledgements(self, events):
+        self.holidayIntroAcknowledgements = set(events)
+
+    def requestHolidayIntro(self):
+        if self.air.getAvatarIdFromSender() != self.doId:
+            return
+        now = time.time()
+        event, cutoff = HollyJollyAI.activeIntroduction(HollyJollyAI.schedule(), now)
+        if (event != getattr(self, 'holidayIntroAtArrival', 0) or not self.getTutorialAck()
+                or event in self.holidayIntroAcknowledgements):
+            event, cutoff = 0, 0
+        self.holidayIntroOffered = event
+        # Round up so a client never extends the earning window by rounding.
+        self.sendUpdate('setHolidayIntroOffer', [event, cutoff, int(now) + 1])
+
+    def acknowledgeHolidayIntro(self, eventId, skipped):
+        if self.air.getAvatarIdFromSender() != self.doId or not eventId:
+            return
+        event, _ = HollyJollyAI.activeIntroduction(HollyJollyAI.schedule(), time.time())
+        if (eventId != event or eventId != getattr(self, 'holidayIntroOffered', 0)
+                or eventId in self.holidayIntroAcknowledgements):
+            return
+        self.holidayIntroAcknowledgements.add(eventId)
+        self.holidayIntroOffered = 0
+        self.sendUpdate('setHolidayIntroAcknowledgements', [sorted(self.holidayIntroAcknowledgements)])
+        self.air.writeServerEvent('holidayIntroAcknowledged', self.doId, f'{eventId}|{int(skipped)}')
+
+    def requestHolidayTierClaim(self, eventId, tierId, requestId):
+        if self.air.getAvatarIdFromSender() == self.doId:
+            HollyJollyAI.claim(self, eventId, tierId, requestId)
+
+    def setHolidayDoodleEntitlements(self, entitlements):
+        self.holidayDoodleEntitlements = entitlements
+
+    def b_setHolidayDoodleEntitlements(self, entitlements):
+        self.setHolidayDoodleEntitlements(entitlements)
+        self.sendUpdate('setHolidayDoodleEntitlements', [entitlements])
+
+    def setHolidayDoodleSelection(self, petId, look):
+        self.holidayDoodleSelection = (petId, look)
+
+    def b_setHolidayDoodleSelection(self, petId, look):
+        self.setHolidayDoodleSelection(petId, look)
+        self.sendUpdate('setHolidayDoodleSelection', [petId, look])
+
+    def holidayDoodleLookFor(self, petId):
+        selectedPet, look = self.holidayDoodleSelection
+        if (petId and petId == selectedPet == self.getPetId()
+                and look in COSTUME_LOOKS and self.holidayDoodleEntitlements & look):
+            return look
+        return 0
+
+    def requestDoodlePage(self, requestId, petId, action):
+        if self.air.getAvatarIdFromSender() != self.doId:
+            return
+        currentPet = getattr(self, 'petId', 0)
+        status = DoodlePageData.Status
+
+        def unavailable(reason):
+            self.sendUpdate('setDoodlePageData', [requestId, reason, petId, '', [], [], 0])
+
+        if not currentPet:
+            unavailable(status.NO_PET)
+            return
+        if (petId != currentPet or action not in (DoodlePageData.VIEW, 0, *COSTUME_LOOKS)
+                or getattr(self, 'doodlePageQuery', False)):
+            unavailable(status.UNAVAILABLE)
+            return
+
+        def gotPet(dclass, fields):
+            if self.doodlePageQuery is not query:
+                return
+            self.doodlePageQuery = None
+            taskMgr.remove(query)
+            if self.air.doId2do.get(self.doId) is not self:
+                return
+            if (self.petId != petId or dclass is None or dclass.getName() != 'DistributedPet'
+                    or not fields or fields.get('setOwnerId') != (self.doId,)):
+                unavailable(status.UNAVAILABLE)
+                return
+            try:
+                name, = fields['setPetName']
+                dna = [fields[key][0] for key in DoodlePageData.DNA_FIELDS]
+            except (KeyError, IndexError, ValueError):
+                unavailable(status.UNAVAILABLE)
+                return
+            aptitudes, = fields.get('setTrickAptitudes', ([],))
+            result = status.READY
+            if action != DoodlePageData.VIEW:
+                if action and not self.holidayDoodleEntitlements & action:
+                    result = status.LOCKED
+                elif action != self.holidayDoodleLookFor(petId):
+                    self._selectHolidayDoodleCostume(petId, action)
+            self.sendUpdate('setDoodlePageData',
+                            [requestId, result, petId, name, dna, aptitudes[:7], self.holidayDoodleLookFor(petId)])
+
+        def expired(task):
+            self.doodlePageQuery = None
+            if self.air.doId2do.get(self.doId) is self:
+                unavailable(status.UNAVAILABLE)
+            return task.done
+
+        query = self.doodlePageQuery = taskMgr.doMethodLater(8, expired, self.uniqueName('doodle-page-query'))
+        self.air.dbInterface.queryObject(self.air.dbId, petId, gotPet)
+
+    def _selectHolidayDoodleCostume(self, petId, look):
+        self.b_setHolidayDoodleSelection(petId if look else 0, look)
+        pet = self.air.doId2do.get(petId)
+        if pet and hasattr(pet, 'b_setHolidayDoodleLook') and pet.getOwnerId() == self.doId:
+            pet.b_setHolidayDoodleLook(look)
+        self.air.writeServerEvent('doodleCostume', self.doId, f'{petId}|{look}')
+
     def d_setMaxAccessories(self, max):
         self.sendUpdate('setMaxAccessories', [self.maxAccessories])
 
@@ -830,7 +1039,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         return self.maxAccessories
 
     def isTrunkFull(self, extraAccessories = 0):
-        numAccessories = (len(self.hatList) + len(self.glassesList) + len(self.backpackList) + len(self.shoesList)) / 3
+        numAccessories = ToonDNA.countStoredAccessories(self.hatList, self.glassesList, self.backpackList, self.shoesList)
         return numAccessories + extraAccessories >= self.maxAccessories
 
     def d_setHatList(self, clothesList):
@@ -1172,6 +1381,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 self.hp -= hpLost
                 if self.hp <= 0:
                     self.hp = -1
+                    if self.isDisconnected:
+                        self._markDisconnectedSad()
                     messenger.send(self.getGoneSadMessage())
         if not self.hpOwnedByBattle:
             self.hp = min(self.hp, self.maxHp)
@@ -1188,6 +1399,8 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def setHp(self, hp):
         DistributedPlayerAI.DistributedPlayerAI.setHp(self, hp)
         if hp <= 0:
+            if self.isDisconnected:
+                self._markDisconnectedSad()
             messenger.send(self.getGoneSadMessage())
 
     def b_setTutorialAck(self, tutorialAck):
@@ -2325,7 +2538,10 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
     def b_setBothSchedules(self, onOrder, onGiftOrder, doUpdateLater = True):
         self.setBothSchedules(onOrder, onGiftOrder, doUpdateLater)
-        self.d_setDeliverySchedule(onOrder)
+        if onOrder is not None:
+            self.d_setDeliverySchedule(onOrder)
+        if onGiftOrder is not None:
+            self.d_setGiftSchedule(onGiftOrder)
 
     def setBothSchedules(self, onOrder, onGiftOrder, doUpdateLater = True):
         if onOrder != None:
@@ -2394,8 +2610,16 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         self.b_setBothSchedules(remaining, remainingGifts)
         return Task.done
 
+    def b_setGiftSchedule(self, onGiftOrder, doUpdateLater = True):
+        self.setGiftSchedule(onGiftOrder, doUpdateLater)
+        self.d_setGiftSchedule(onGiftOrder)
+
+    def d_setGiftSchedule(self, onGiftOrder):
+        blob = onGiftOrder if isinstance(onGiftOrder, bytes) else onGiftOrder.getBlob(store=CatalogItem.Customization | CatalogItem.DeliveryDate)
+        self.sendUpdate('setGiftSchedule', [blob])
+
     def setGiftSchedule(self, onGiftOrder, doUpdateLater = True):
-        self.setBothSchedules(None, onGiftOrder)
+        self.setBothSchedules(None, onGiftOrder, doUpdateLater)
         return
         self.onGiftOrder = CatalogItemList.CatalogItemList(onGiftOrder, store=CatalogItem.Customization | CatalogItem.DeliveryDate)
         if doUpdateLater and self.air.doLiveUpdates and hasattr(self, 'air') and hasattr(self, 'name'):
@@ -2472,6 +2696,9 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
     def setGhostMode(self, flag):
         self.ghostMode = flag
+
+    def getGhostMode(self):
+        return self.ghostMode
 
     def setImmortalMode(self, flag):
         self.immortalMode = flag
@@ -2616,6 +2843,14 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 return False
 
         return True
+
+    def isEnoughMoneyAndEmblemsToBuy(self, moneyPrice, itemEmblemPrices):
+        if self.getTotalMoney() < moneyPrice:
+            return False
+        return self.isEnoughEmblemsToBuy(itemEmblemPrices)
+
+    def getAccountDays(self):
+        return getattr(self, 'accountDays', simbase.config.GetInt('catalog-default-account-days', 0))
 
     def tossPie(self, x, y, z, h, p, r, sequence, power, timestamp32):
         if not self.validate(self.doId, self.numPies > 0, 'tossPie with no pies available'):
@@ -3670,6 +3905,10 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def getShovelSkill(self):
         return self.shovelSkill
 
+    def getBoxCapability(self):
+        # how many beans' worth of garden boxes this shovel can fill (the client has the same method); the catalog's garden-item check asks the server's toon
+        return GardenGlobals.getShovelPower(self.shovel, self.shovelSkill)
+
     def b_setWateringCan(self, wateringCanId):
         self.d_setWateringCan(wateringCanId)
         self.setWateringCan(wateringCanId)
@@ -4067,6 +4306,9 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
         return result
 
+    def setPartyReplies(self, replies):
+        self.setPartyReplyInfoBases(replies)
+
     def setPartyReplyInfoBases(self, replies):
         self.partyReplyInfoBases = []
         for i in range(len(replies)):
@@ -4297,12 +4539,25 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def setDisconnectedState(self, disconnected):
         disconnected = 1 if disconnected else 0
         if disconnected == self.isDisconnected:
+            if not disconnected:
+                # A replacement connection can take ownership before the old connection reports a disconnect.
+                # Its client still needs arrival and friend details, even though this toon never entered the grace period.
+                self._announceArrival()
+                try:
+                    self.sendFriendDetails()
+                    self.notifyFriendsOnline(1, reconnected=True)
+                except Exception:
+                    self.notify.warning('friend details failed on owner replacement for %s: %s' % (self.doId, traceback.format_exc()))
             return
         self.isDisconnected = disconnected
         if disconnected:
-            pos = self.getPos()
-            hpr = self.getHpr()
-            self.savedPosHpr = [pos.getX(), pos.getY(), pos.getZ(), hpr.getX(), hpr.getY(), hpr.getZ()]
+            if self._isSadOrGoingSad():
+                self._markDisconnectedSad()
+            else:
+                self.disconnectedWhileSad = False
+                pos = self.getPos()
+                hpr = self.getHpr()
+                self.savedPosHpr = [pos.getX(), pos.getY(), pos.getZ(), hpr.getX(), hpr.getY(), hpr.getZ()]
             self.b_setAnimState('Sleep', 1)
             self.updateResumeContext()
             messenger.send('avatarDisconnected-%d' % self.doId, [self.doId])
@@ -4312,11 +4567,12 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         else:
             taskMgr.remove(self.uniqueName('ghost-fallback-expire'))
             self.graceTimedOut = 0
+            self.disconnectedWhileSad = False
             self.b_setResumeContext('')
             self._announceArrival()
             try:
                 self.sendFriendDetails()
-                self.notifyFriendsOnline(1)
+                self.notifyFriendsOnline(1, reconnected=True)
             except Exception:
                 self.notify.warning('friend details failed on reconnect for %s: %s' % (self.doId, traceback.format_exc()))
             messenger.send('avatarReconnected-%d' % self.doId, [self.doId])
@@ -4357,7 +4613,25 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         if self.isDisconnected:
             self.b_setResumeContext('')
 
+    def _isSadOrGoingSad(self):
+        return self.hp <= 0 or getattr(self, 'animName', None) == 'Died'
+
+    def _markDisconnectedSad(self):
+        self.disconnectedWhileSad = True
+        self.savedPosHpr = None
+        defaultZone = getattr(self, 'defaultZone', 0)
+        if defaultZone:
+            safeZone = ZoneUtil.getSafeZoneId(defaultZone)
+            if safeZone != defaultZone:
+                self.setDefaultZone(safeZone)
+                self.sendUpdate('setDefaultZone', [safeZone])
+        self.b_setResumeContext('')
+
     def updateResumeContext(self):
+        if getattr(self, 'disconnectedWhileSad', False) or self._isSadOrGoingSad():
+            self.savedPosHpr = None
+            self.b_setResumeContext('')
+            return
         if self.currentInstanceInfo:
             ctx = {
                 'shardId': self.air.districtId,
@@ -4385,7 +4659,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 'extra': {},
                 'battleId': self.getBattleId(),
             }
-            if whereName != 'playground' and self.savedPosHpr:
+            if self.savedPosHpr:
                 ctx['posHpr'] = self.savedPosHpr
             self.b_setResumeContext(json.dumps(ctx))
             return

@@ -197,6 +197,18 @@ class CatalogItem:
             return TTLocalizer.CatalogPurchaseMailboxFull
         elif retcode == ToontownGlobals.P_OnOrderListFull:
             return TTLocalizer.CatalogPurchaseOnOrderListFull
+        elif retcode in (
+            ToontownGlobals.P_ReachedPurchaseLimit,
+            ToontownGlobals.P_ItemInMailbox,
+            ToontownGlobals.P_ItemOnGiftOrder,
+            ToontownGlobals.P_ItemInCloset,
+            ToontownGlobals.P_ItemAlreadyWorn,
+            ToontownGlobals.P_ItemInMyPhrases,
+            ToontownGlobals.P_ItemInPetTricks,
+            ToontownGlobals.P_ItemInAwardMailbox,
+            ToontownGlobals.P_ItemOnAwardOrder,
+        ):
+            return TTLocalizer.CatalogAcceptLimitError
         else:
             return TTLocalizer.CatalogPurchaseGeneralError % retcode
 
@@ -215,7 +227,17 @@ class CatalogItem:
             return TTLocalizer.CatalogPurchaseGiftNotAGift
         elif retcode == ToontownGlobals.P_WillNotFit:
             return TTLocalizer.CatalogPurchaseGiftWillNotFit
-        elif retcode == ToontownGlobals.P_ReachedPurchaseLimit:
+        elif retcode in (
+            ToontownGlobals.P_ReachedPurchaseLimit,
+            ToontownGlobals.P_ItemInMailbox,
+            ToontownGlobals.P_ItemOnGiftOrder,
+            ToontownGlobals.P_ItemInCloset,
+            ToontownGlobals.P_ItemAlreadyWorn,
+            ToontownGlobals.P_ItemInMyPhrases,
+            ToontownGlobals.P_ItemInPetTricks,
+            ToontownGlobals.P_ItemInAwardMailbox,
+            ToontownGlobals.P_ItemOnAwardOrder,
+        ):
             return TTLocalizer.CatalogPurchaseGiftLimitReached
         elif retcode == ToontownGlobals.P_NotEnoughMoney:
             return TTLocalizer.CatalogPurchaseGiftNotEnoughMoney

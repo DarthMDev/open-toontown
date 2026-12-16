@@ -191,7 +191,7 @@ class FriendInviter(DirectFrame):
             self.fsm.request('already')
         else:
             if not self.playerFriend:
-                tooMany = len(base.localAvatar.friendsList) >= MaxFriends
+                tooMany = len(base.localAvatar.friendsList) >= OTPGlobals.MaxFriends
             elif self.playerFriend:
                 tooMany = base.cr.playerFriendsManager.friendsListFull()
             if tooMany:
@@ -513,6 +513,8 @@ class FriendInviter(DirectFrame):
             self.fsm.request('no')
         elif yesNoAlready == 13:
             self.fsm.request('otherTooMany')
+        elif yesNoAlready == 14:
+            self.fsm.request('tooMany')
         else:
             self.notify.warning('Got unexpected response to friendConsidering: %s' % yesNoAlready)
             self.fsm.request('maybe')
@@ -527,6 +529,8 @@ class FriendInviter(DirectFrame):
             self.fsm.request('no')
         elif yesNoMaybe == 3:
             self.fsm.request('otherTooMany')
+        elif yesNoMaybe == 4:
+            self.fsm.request('tooMany')
         else:
             self.notify.warning('Got unexpected response to friendResponse: %s' % yesNoMaybe)
             self.fsm.request('maybe')

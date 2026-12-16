@@ -39,6 +39,7 @@ def unloadTeleportPanel():
 
 class ToonTeleportPanel(DirectFrame):
     notify = DirectNotifyGlobal.directNotify.newCategory('ToonTeleportPanel')
+    AvailabilityTimeout = 15.0
 
     def __init__(self, avId, avName, avDisableName):
         DirectFrame.__init__(self, pos=(0.3, 0.1, 0.65), image_color=ToontownGlobals.GlobalDialogColor, image_scale=(1.0, 1.0, 0.6), text='', text_wordwrap=13.5, text_scale=0.06, text_pos=(0.0, 0.18))
@@ -148,6 +149,7 @@ class ToonTeleportPanel(DirectFrame):
         myId = base.localAvatar.getDoId()
         self['text'] = TTLocalizer.TeleportPanelCheckAvailability % self.avName
         self.bCancel.show()
+        taskMgr.doMethodLater(self.AvailabilityTimeout, self.__availabilityTimeout, self.uniqueName('teleportAvailability'))
         if (
             base.localAvatar.zoneId >= ToontownGlobals.DynamicZonesBegin
             and self.avId in base.cr.doId2do
@@ -156,13 +158,19 @@ class ToonTeleportPanel(DirectFrame):
             self.accept('sameInstanceTeleportResponse', self.__sameInstanceTeleportResponse)
             base.localAvatar.d_requestSameInstanceTeleport(self.avId)
             return
-        base.localAvatar.d_teleportQuery(myId, sendToId=self.avId)
         self.accept('teleportResponse', self.__teleportResponse)
+        base.localAvatar.d_teleportQuery(myId, sendToId=self.avId)
 
     def exitCheckAvailability(self):
+        taskMgr.remove(self.uniqueName('teleportAvailability'))
         self.ignore('teleportResponse')
         self.ignore('sameInstanceTeleportResponse')
         self.bCancel.hide()
+
+    def __availabilityTimeout(self, task):
+        # A suspended browser or a disconnected toon kept for the grace period cannot answer a Go To query.
+        self.fsm.request('notAvailable')
+        return task.done
 
     def __sameInstanceTeleportResponse(self, targetAvId, available):
         if targetAvId != self.avId:

@@ -12,6 +12,18 @@ from toontown.toon import ToonDNA
 from toontown.makeatoon.MakeAToonGlobals import *
 from toontown.makeatoon import ShuffleButton
 
+NONE = ToonDNA.NO_ACCESSORY
+
+
+def accessoryChoices(worn, stored):
+    choices = [tuple(worn)]
+    if choices[0] != NONE:
+        choices.append(NONE)
+    choices.extend(item for item in (tuple(stored[i:i + 3]) for i in range(0, len(stored), 3))
+                   if item != NONE)
+    return choices
+
+
 class TrunkGUI(StateData.StateData):
     notify = directNotify.newCategory('TrunkGUI')
 
@@ -31,6 +43,7 @@ class TrunkGUI(StateData.StateData):
         self.cancelEvent = cancelEvent
         self.genderChange = 0
         self.verify = None
+        self.hatEarEdits = {}
         return
 
     def load(self):
@@ -60,6 +73,14 @@ class TrunkGUI(StateData.StateData):
         self.hatFrame = addFrame(0.1, TTLocalizer.TrunkHatGUI)
         self.hatLButton = addButton(self.hatFrame, halfButtonScale, halfButtonHoverScale, -0.2, self.swapHat, -1)
         self.hatRButton = addButton(self.hatFrame, halfButtonInvertScale, halfButtonInvertHoverScale, 0.2, self.swapHat, 1)
+        self.hideEarsButton = DirectCheckButton(
+            parent=self.parentFrame, pos=(0, 0, .26), frameSize=(-.216, .216, -.05, .05),
+            frameColor=(.96, .91, .70, 1), text=TTLocalizer.TrunkHideEars,
+            text_font=ToontownGlobals.getInterfaceFont(), text_scale=.06, text_pos=(.032, -.018),
+            indicator_pos=(-.153, 0, -.005), indicator_text_scale=.064,
+            command=self.changeHatEarPreview,
+        )
+        self.hideEarsButton.hide()
         self.glassesFrame = addFrame(-0.15, TTLocalizer.TrunkGlassesGUI)
         self.glassesLButton = addButton(self.glassesFrame, halfButtonScale, halfButtonHoverScale, -0.2, self.swapGlasses, -1)
         self.glassesRButton = addButton(self.glassesFrame, halfButtonInvertScale, halfButtonInvertHoverScale, 0.2, self.swapGlasses, 1)
@@ -191,18 +212,6 @@ class TrunkGUI(StateData.StateData):
         base.disableMouse()
         self.toon = toon
         self.setupScrollInterface()
-        currHat = self.toon.hat
-        currHatIdx = self.hats.index(currHat)
-        self.swapHat(currHatIdx - self.hatChoice)
-        currGlasses = self.toon.glasses
-        currGlassesIdx = self.glasses.index(currGlasses)
-        self.swapGlasses(currGlassesIdx - self.glassesChoice)
-        currBackpack = self.toon.backpack
-        currBackpackIdx = self.backpacks.index(currBackpack)
-        self.swapBackpack(currBackpackIdx - self.backpackChoice)
-        currShoes = self.toon.shoes
-        currShoesIdx = self.shoes.index(currShoes)
-        self.swapShoes(currShoesIdx - self.shoesChoice)
         choicePool = [self.hats,
          self.glasses,
          self.backpacks,
@@ -212,6 +221,7 @@ class TrunkGUI(StateData.StateData):
         self.acceptOnce('MAT-newToonCreated', self.shuffleButton.cleanHistory)
 
     def exit(self):
+        self.clearHatEarPreview()
         try:
             del self.toon
         except:
@@ -238,33 +248,10 @@ class TrunkGUI(StateData.StateData):
             self.backpackList = self.toon.getBackpackList()
         if self.shoesList == None:
             self.shoesList = self.toon.getShoesList()
-        self.hats = []
-        self.glasses = []
-        self.backpacks = []
-        self.shoes = []
-        self.hats.append((self.toon.hat[0], self.toon.hat[1], self.toon.hat[2]))
-        self.glasses.append((self.toon.glasses[0], self.toon.glasses[1], self.toon.glasses[2]))
-        self.backpacks.append((self.toon.backpack[0], self.toon.backpack[1], self.toon.backpack[2]))
-        self.shoes.append((self.toon.shoes[0], self.toon.shoes[1], self.toon.shoes[2]))
-        i = 0
-        while i < len(self.hatList):
-            self.hats.append((self.hatList[i], self.hatList[i + 1], self.hatList[i + 2]))
-            i = i + 3
-
-        i = 0
-        while i < len(self.glassesList):
-            self.glasses.append((self.glassesList[i], self.glassesList[i + 1], self.glassesList[i + 2]))
-            i = i + 3
-
-        i = 0
-        while i < len(self.backpackList):
-            self.backpacks.append((self.backpackList[i], self.backpackList[i + 1], self.backpackList[i + 2]))
-            i = i + 3
-
-        i = 0
-        while i < len(self.shoesList):
-            self.shoes.append((self.shoesList[i], self.shoesList[i + 1], self.shoesList[i + 2]))
-            i = i + 3
+        self.hats = accessoryChoices(self.toon.hat, self.hatList)
+        self.glasses = accessoryChoices(self.toon.glasses, self.glassesList)
+        self.backpacks = accessoryChoices(self.toon.backpack, self.backpackList)
+        self.shoes = accessoryChoices(self.toon.shoes, self.shoesList)
 
         self.hatChoice = 0
         self.glassesChoice = 0
@@ -281,22 +268,16 @@ class TrunkGUI(StateData.StateData):
     def updateTrashButtons(self):
         if not self.isOwner:
             return
-        if len(self.hats) < 2 or self.toon.hat[0] == 0:
-            self.hatTrashButton['state'] = DGG.DISABLED
-        else:
-            self.hatTrashButton['state'] = DGG.NORMAL
-        if len(self.glasses) < 2 or self.toon.glasses[0] == 0:
-            self.glassesTrashButton['state'] = DGG.DISABLED
-        else:
-            self.glassesTrashButton['state'] = DGG.NORMAL
-        if len(self.backpacks) < 2 or self.toon.backpack[0] == 0:
-            self.backpackTrashButton['state'] = DGG.DISABLED
-        else:
-            self.backpackTrashButton['state'] = DGG.NORMAL
-        if len(self.shoes) < 2 or self.toon.shoes[0] == 0:
-            self.shoesTrashButton['state'] = DGG.DISABLED
-        else:
-            self.shoesTrashButton['state'] = DGG.NORMAL
+        for choices, stored, selected, button in (
+            (self.hats, self.hatList, self.toon.hat, self.hatTrashButton),
+            (self.glasses, self.glassesList, self.toon.glasses, self.glassesTrashButton),
+            (self.backpacks, self.backpackList, self.toon.backpack, self.backpackTrashButton),
+            (self.shoes, self.shoesList, self.toon.shoes, self.shoesTrashButton),
+        ):
+            # A synthetic None should not unlock the permanent delete action.
+            hadEmptyChoice = any(tuple(stored[i:i + 3]) == NONE for i in range(0, len(stored), 3))
+            hadReplacement = len(choices) > 2 or choices[0] == NONE or hadEmptyChoice
+            button['state'] = DGG.NORMAL if selected[0] and hadReplacement else DGG.DISABLED
 
     def rotateToonL(self, task):
         self.toon.setH(self.toon.getH() - 4)
@@ -338,10 +319,42 @@ class TrunkGUI(StateData.StateData):
             self.notify.warning('hatChoice index is out of range!')
             return None
         hat = self.hats[self.hatChoice]
+        self.updateChoiceLabel(self.hatFrame, TTLocalizer.TrunkHatGUI, hat)
         self.toon.setHat(hat[0], hat[1], hat[2])
+        self.updateHatEarPreview(hat)
         if self.swapHatEvent != None:
             messenger.send(self.swapHatEvent)
         messenger.send('wakeup')
+
+    def updateHatEarPreview(self, hat):
+        if self.isOwner and hat[0] and self.toon.hasHideableEars():
+            mode = self.hatEarEdits.get(hat, self.toon.getHatEarOverride(hat))
+            self.toon.previewHatEars((*hat, mode))
+            self.hideEarsButton['indicatorValue'] = int(ToonDNA.hatHidesEars(hat, mode))
+            self.hideEarsButton.show()
+        else:
+            self.toon.previewHatEars(None)
+            self.hideEarsButton.hide()
+
+    def changeHatEarPreview(self, hidden):
+        hat = self.hats[self.hatChoice]
+        if bool(hidden) == ToonDNA.hatHidesEars(hat, ToonDNA.HAT_EARS_DEFAULT):
+            mode = ToonDNA.HAT_EARS_DEFAULT
+        else:
+            mode = ToonDNA.HAT_EARS_HIDE if hidden else ToonDNA.HAT_EARS_SHOW
+        self.hatEarEdits[hat] = mode
+        self.updateHatEarPreview(hat)
+        messenger.send('wakeup')
+
+    def getPendingHatEarMode(self, hat):
+        if self.toon.hasHideableEars():
+            return self.hatEarEdits.get(hat)
+        return None
+
+    def clearHatEarPreview(self):
+        self.hatEarEdits.clear()
+        if getattr(self, 'toon', None):
+            self.toon.previewHatEars(None)
 
     def swapGlasses(self, offset):
         length = len(self.glasses)
@@ -353,6 +366,7 @@ class TrunkGUI(StateData.StateData):
             self.notify.warning('glassesChoice index is out of range!')
             return None
         glasses = self.glasses[self.glassesChoice]
+        self.updateChoiceLabel(self.glassesFrame, TTLocalizer.TrunkGlassesGUI, glasses)
         self.toon.setGlasses(glasses[0], glasses[1], glasses[2])
         if self.swapGlassesEvent != None:
             messenger.send(self.swapGlassesEvent)
@@ -368,6 +382,7 @@ class TrunkGUI(StateData.StateData):
             self.notify.warning('backpackChoice index is out of range!')
             return None
         backpack = self.backpacks[self.backpackChoice]
+        self.updateChoiceLabel(self.backpackFrame, TTLocalizer.TrunkBackpackGUI, backpack)
         self.toon.setBackpack(backpack[0], backpack[1], backpack[2])
         if self.swapBackpackEvent != None:
             messenger.send(self.swapBackpackEvent)
@@ -383,10 +398,15 @@ class TrunkGUI(StateData.StateData):
             self.notify.warning('shoesChoice index is out of range!')
             return None
         shoes = self.shoes[self.shoesChoice]
+        self.updateChoiceLabel(self.shoesFrame, TTLocalizer.TrunkShoesGUI, shoes)
         self.toon.setShoes(shoes[0], shoes[1], shoes[2])
         if self.swapShoesEvent != None:
             messenger.send(self.swapShoesEvent)
         messenger.send('wakeup')
+
+    def updateChoiceLabel(self, frame, label, item):
+        frame['text'] = TTLocalizer.TrunkNoneGUI % label if item == NONE else label
+        frame['text_scale'] = 0.044 if item == NONE else 0.0575
 
     def updateScrollButtons(self, choice, length, startTex, lButton, rButton):
         if choice >= length - 1:
@@ -407,6 +427,7 @@ class TrunkGUI(StateData.StateData):
         messenger.send(self.doneEvent)
 
     def resetClothes(self, style):
+        self.clearHatEarPreview()
         if self.toon:
             oldHat = style[ToonDNA.HAT]
             oldGlasses = style[ToonDNA.GLASSES]
@@ -420,24 +441,23 @@ class TrunkGUI(StateData.StateData):
 
     def changeAccessories(self):
         self.notify.debug('Entering changeAccessories')
-        NoItem = (0, 0, 0)
         newChoice = self.shuffleButton.getCurrChoice()
         if newChoice[0] in self.hats:
             newHatIndex = self.hats.index(newChoice[0])
         else:
-            newHatIndex = self.hats.index(NoItem)
+            newHatIndex = self.hats.index(NONE)
         if newChoice[1] in self.glasses:
             newGlassesIndex = self.glasses.index(newChoice[1])
         else:
-            newGlassesIndex = self.glasses.index(NoItem)
+            newGlassesIndex = self.glasses.index(NONE)
         if newChoice[2] in self.backpacks:
             newBackpackIndex = self.backpacks.index(newChoice[2])
         else:
-            newBackpackIndex = self.backpacks.index(NoItem)
+            newBackpackIndex = self.backpacks.index(NONE)
         if newChoice[3] in self.shoes:
             newShoesIndex = self.shoes.index(newChoice[3])
         else:
-            newShoesIndex = self.shoes.index(NoItem)
+            newShoesIndex = self.shoes.index(NONE)
         oldHatIndex = self.hatChoice
         oldGlassesIndex = self.glassesChoice
         oldBackpackIndex = self.backpackChoice

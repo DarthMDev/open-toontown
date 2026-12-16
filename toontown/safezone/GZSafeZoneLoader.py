@@ -22,7 +22,7 @@ class GZSafeZoneLoader(SafeZoneLoader):
         self.dnaFile = 'phase_6/dna/golf_zone_sz.dna'
         self.safeZoneStorageDNAFile = 'phase_6/dna/storage_GZ_sz.dna'
         del self.fsm
-        self.fsm = ClassicFSM.ClassicFSM('SafeZoneLoader', [State.State('start', self.enterStart, self.exitStart, ['quietZone', 'playground', 'toonInterior']),
+        self.fsm = ClassicFSM.ClassicFSM('SafeZoneLoader', [State.State('start', self.enterStart, self.exitStart, ['quietZone', 'playground', 'toonInterior', 'golfcourse']),
          State.State('playground', self.enterPlayground, self.exitPlayground, ['quietZone', 'golfcourse']),
          State.State('toonInterior', self.enterToonInterior, self.exitToonInterior, ['quietZone']),
          State.State('quietZone', self.enterQuietZone, self.exitQuietZone, ['playground', 'toonInterior', 'golfcourse']),
@@ -84,16 +84,17 @@ class GZSafeZoneLoader(SafeZoneLoader):
             return ZoneUtil.getHoodId(status['zoneId']) == self.hood.hoodId
 
     def enterGolfCourse(self, requestStatus):
-        if 'curseId' in requestStatus:
-            self.golfCourseId = requestStatus['courseId']
-        else:
-            self.golfCourseId = 0
+        self.golfCourseDoId = requestStatus.get('golfCourseDoId')
         self.accept('raceOver', self.handleRaceOver)
         self.accept('leavingGolf', self.handleLeftGolf)
-        base.transitions.irisOut(t=0.2)
+        if self.golfCourseDoId is None:
+            # Boarding uses the iris. A resumed hole manages its own transition.
+            base.transitions.irisOut(t=0.2)
 
     def exitGolfCourse(self):
-        del self.golfCourseId
+        self.ignore('raceOver')
+        self.ignore('leavingGolf')
+        del self.golfCourseDoId
 
     def handleRaceOver(self):
         print('you done!!')

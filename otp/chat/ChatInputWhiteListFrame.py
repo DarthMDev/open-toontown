@@ -178,7 +178,10 @@ class ChatInputWhiteListFrame(FSM.FSM, DirectFrame):
         return self.active
 
     def sendChat(self, text, overflow = False):
-        if not (len(text) > 0 and text[0] in ['~', '>']):
+        if self.isHidden():
+            return
+        private = self.getCurrentOrNextState() in ('AvatarWhisper', 'PlayerWhisper')
+        if private or not (len(text) > 0 and text[0] in ['~', '>']):
             if self.prefilter:
                 words = text.split(' ')
                 newwords = []
@@ -194,13 +197,13 @@ class ChatInputWhiteListFrame(FSM.FSM, DirectFrame):
 
         if text:
             self.chatEntry.set('')
-            if base.config.GetBool('exec-chat', 0) and text[0] == '>':
+            if not private and base.config.GetBool('exec-chat', 0) and text[0] == '>':
                 text = self.__execMessage(text[1:])
                 base.localAvatar.setChatAbsolute(text, CFSpeech | CFTimeout)
                 return
             else:
                 self.sendChatBySwitch(text)
-            if self.wantHistory:
+            if self.wantHistory and not private:
                 self.addToHistory(text)
         else:
             localAvatar.chatMgr.deactivateChat()
@@ -213,7 +216,15 @@ class ChatInputWhiteListFrame(FSM.FSM, DirectFrame):
             localAvatar.chatMgr.messageSent()
 
     def sendChatBySwitch(self, text):
-        if len(text) > 0 and text[0] == '~':
+        mode = self.getCurrentOrNextState()
+        # An explicit whisper stays bound to its target even if it goes
+        # offline or the text starts with a public chat command prefix.
+        if mode == 'AvatarWhisper':
+            base.talkAssistant.sendWhisperTalk(text, self.receiverId)
+        elif mode == 'PlayerWhisper':
+            if self.receiverId:
+                base.talkAssistant.sendAccountTalk(text, self.receiverId)
+        elif len(text) > 0 and text[0] == '~':
             base.talkAssistant.sendOpenTalk(text)
         elif self.sendBy == 'Mode':
             self.sendChatByMode(text)

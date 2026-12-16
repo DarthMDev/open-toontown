@@ -62,11 +62,22 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
         self.ignore(self.TFToggleKey)
         self.trueFriendChat = 1
         self.accept(self.TFToggleKeyUp, self.shiftReleased)
+        if self.isActive():
+            self.applyFilter(None)
 
     def shiftReleased(self):
         self.ignore(self.TFToggleKeyUp)
         self.trueFriendChat = 0
         self.accept(self.TFToggleKey, self.shiftPressed)
+        if self.isActive():
+            self.applyFilter(None)
+
+    def deactivate(self):
+        self.trueFriendChat = 0
+        self.ignore(self.TFToggleKeyUp)
+        if base.config.GetBool('whisper-to-nearby-true-friends', 1):
+            self.accept(self.TFToggleKey, self.shiftPressed)
+        ChatInputWhiteListFrame.deactivate(self)
 
     def handleTypeGrab(self):
         self.ignore('typeEntryGrab')
@@ -106,7 +117,7 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
             ChatInputWhiteListFrame.sendChat(self, self.chatEntry.get())
 
     def sendChatByData(self, text):
-        if self.trueFriendChat:
+        if self.trueFriendChat and not self.receiverId:
             for friendId, flags in base.localAvatar.friendsList:
                 if flags & ToontownGlobals.FriendChat:
                     self.sendWhisperByFriend(friendId, text)
@@ -177,31 +188,38 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
     def applyFilter(self, keyArgs, strict = False):
         text = self.chatEntry.get(plain=True)
         prefixes = []
-        if base.cr.magicWordManager and base.cr.wantMagicWords:
-            prefixes.append(base.cr.magicWordManager.chatPrefix)
-        if config.GetBool('exec-chat', 0):
-            prefixes.append('>')
+        if self.getCurrentOrNextState() not in ('AvatarWhisper', 'PlayerWhisper'):
+            if base.cr.magicWordManager and base.cr.wantMagicWords:
+                prefixes.append(base.cr.magicWordManager.chatPrefix)
+            if config.GetBool('exec-chat', 0):
+                prefixes.append('>')
         if len(text) > 0 and text[0] in prefixes:
             self.okayToSubmit = True
         else:
             words = text.split(' ')
             newwords = []
             self.okayToSubmit = True
-            flag = 0            # off-list words are red for everyone: true friends get no exception
+            # Whispers to a True Friend (or Alt-held nearby True Friend whisper) allow off-list words plainly;
+            # open chat when the toon has True Friends italicizes off-list words (WLDisplay), otherwise red (WLEnter).
+            directTF = (
+                bool(self.receiverId and not self.toPlayer and base.talkAssistant.isTrueFriend(self.receiverId))
+                or bool(self.trueFriendChat and not self.receiverId)
+            )
+            openTF = not directTF and not self.receiverId and base.talkAssistant.hasTrueFriends()
 
             badIndexes = BadWords.badWordIndexes(words)
             for index, word in enumerate(words):
                 if index in badIndexes:
                     # shown red, and sent anyway: the server and every client garble it for everyone, true friends included
-                    newwords.append('WLEnter' + word + '')
-                elif word == '' or self.whiteList.isWord(word):
+                    newwords.append('\x01WLEnter\x01' + word + '\x02')
+                elif word == '' or directTF or self.whiteList.isWord(word):
                     newwords.append(word)
                 else:
                     if self.checkBeforeSend:
                         self.okayToSubmit = False
                     else:
                         self.okayToSubmit = True
-                    if flag:
+                    if openTF:
                         newwords.append('\x01WLDisplay\x01' + word + '\x02')
                     else:
                         newwords.append('\x01WLEnter\x01' + word + '\x02')
@@ -209,10 +227,10 @@ class TTChatInputWhiteList(ChatInputWhiteListFrame):
             if not strict:
                 lastword = words[-1]
                 if len(words) - 1 in badIndexes:
-                    newwords[-1] = 'WLEnter' + lastword + ''
-                elif lastword == '' or self.whiteList.isPrefix(lastword):
+                    newwords[-1] = '\x01WLEnter\x01' + lastword + '\x02'
+                elif lastword == '' or directTF or self.whiteList.isPrefix(lastword):
                     newwords[-1] = lastword
-                elif flag:
+                elif openTF:
                     newwords[-1] = '\x01WLDisplay\x01' + lastword + '\x02'
                 else:
                     newwords[-1] = '\x01WLEnter\x01' + lastword + '\x02'

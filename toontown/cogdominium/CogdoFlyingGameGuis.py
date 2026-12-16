@@ -57,7 +57,10 @@ class CogdoFlyingProgressGui(DirectFrame):
         return
 
     def _getToonMarker(self, toon):
-        return self._laffMeterModel.find('**/' + toon.style.getType() + 'head')
+        hType = toon.style.getType()
+        if hType == 'rabbit':
+            hType = 'bunny'          # (the laff meter's model calls it bunnyhead; without this a rabbit toon crashed the game's start)
+        return self._laffMeterModel.find('**/' + hType + 'head')
 
     def update(self):
         if self._levelDistance <= 0:
