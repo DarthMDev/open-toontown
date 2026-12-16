@@ -63,6 +63,14 @@ button.toonchip { border: 0; font-weight: 500; color: var(--ink) } button.toonch
 .picker button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; font-weight: 500 }
 .picker button.sel { background: var(--accent); color: var(--accent-ink) } .picker .sub { font-size: .78rem }
 .mute { color: var(--mute) } .liveonly[disabled] { opacity: .45 }
+.tag.bad { color: var(--bad) }
+.chatlog { max-height: 62vh; overflow: auto; display: grid; gap: 2px; align-content: start }
+.chrow { padding: 4px 8px; border-radius: 8px; border-left: 3px solid transparent; overflow-wrap: anywhere }
+.chrow.whisper { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent) }
+.chrow.hit { outline: 2px solid var(--warn) }
+.chrow .when { color: var(--mute); font-size: .78rem; font-variant-numeric: tabular-nums; margin-right: 6px }
+.chrow .link.sub { font-weight: 500; margin-left: 4px }
+.chday { text-align: center; color: var(--mute); font-size: .78rem; padding: 8px 0 2px }
 #loginCard { max-width: 400px; width: 100%; margin: 6vh auto 0; padding: 22px 20px; display: grid; gap: 14px }
 #loginCard h2 { font-size: 1.3rem; margin: 0 } #loginCard p { margin: 0 }
 #loginForm { display: grid; gap: 14px } #loginForm label { display: grid; gap: 5px; font-size: .82rem; font-weight: 650; color: var(--mute) }
@@ -102,7 +110,7 @@ button.big { padding: 11px 14px; font-size: 1rem; width: 100% }
   <div id="main" hidden style="display:grid;gap:14px">
     <nav class="tabs" id="tabs">
       <button data-tab="online" class="on">Online</button><button data-tab="reports">Reports <span class="badge" id="repBadge" hidden></span></button>
-      <button data-tab="accounts">Accounts</button><button data-tab="push">Events</button><button data-tab="bans">Bans &amp; activity</button>
+      <button data-tab="chat">Chat</button><button data-tab="accounts">Accounts</button><button data-tab="push">Events</button><button data-tab="bans">Bans &amp; activity</button>
     </nav>
     <div class="row">
       <div class="stats" id="stats"></div>
@@ -158,6 +166,25 @@ button.big { padding: 11px 14px; font-size: 1rem; width: 100% }
     <div data-pane="toon" hidden style="display:grid;gap:14px">
       <div class="row"><button id="toonBack">&larr; Back</button><button id="toonReload">Refresh</button><span class="sub" id="toonMsg"></span></div>
       <div id="toonView"></div>
+    </div>
+
+    <div data-pane="chat" hidden style="display:grid;gap:14px">
+      <section class="card">
+        <form id="chatForm" class="row">
+          <input class="grow" id="chWho" placeholder="Toon, account or toon id" autocapitalize="off" autocomplete="off" spellcheck="false">
+          <input class="grow" id="chText" placeholder="Words in the message" autocapitalize="off" autocomplete="off" spellcheck="false">
+          <select id="chKind"><option value="">Open chat and whispers</option><option value="open">Open chat only</option><option value="whisper">Whispers only</option></select>
+          <select id="chStatus"><option value="">Every message</option><option value="problem">Masked, muted or too fast</option><option value="caught">Bad words masked</option><option value="muted">Dropped: muted</option><option value="flood">Dropped: too fast</option></select>
+          <label class="sub"><input type="checkbox" id="chArch" style="width:auto"> Include older archives</label>
+          <button class="primary" type="submit">Search</button>
+        </form>
+        <p class="sub" style="margin:8px 0 0">Every typed message from every district is in this one log, newest at the bottom. Whispers are private: looking up a toon, words or the whispers is noted in the activity log.</p>
+      </section>
+      <section class="card" id="chBanner" hidden><div class="row"><span id="chBannerTxt" class="grow"></span><button data-chatback="1">Back to results</button></div></section>
+      <section class="card">
+        <div class="row" style="margin-bottom:8px"><span class="sub grow" id="chMsg"></span><label class="sub"><input type="checkbox" id="chLive" checked style="width:auto"> Follow new messages</label></div>
+        <div class="chatlog" id="chat"></div>
+      </section>
     </div>
 
     <div data-pane="bans" hidden style="display:grid;gap:14px">
@@ -224,7 +251,7 @@ async function refresh() {
   // the other tabs and the open toon refresh every other beat (4 s), and only when nothing is half-typed, so a refresh never eats what you are doing
   if (++slow % 2) return;
   const typing = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.note !== undefined;
-  if (tab === 'accounts' || tab === 'push' || (tab === 'reports' && !typing && ![...document.querySelectorAll('[data-note]')].some((i) => i.value))) refreshTab();
+  if (tab === 'accounts' || tab === 'push' || tab === 'chat' || (tab === 'reports' && !typing && ![...document.querySelectorAll('[data-note]')].some((i) => i.value))) refreshTab();
   if (tab === 'toon' && toonId && toonQuiet()) loadToon(true);
 }
 // nothing in the toon's page is focused, changed, or picked: safe to redraw it with fresh numbers
@@ -247,7 +274,7 @@ function render() {
     const rows = toons.map((t) => '<tr><td>' + toonLink(t.avId, t.name) + (t.access > 0 ? '<span class="tag staff">staff</span>' : '') +
       (t.battle ? '<span class="tag battle">in battle</span>' : '') + '<div class="sub">' + esc(t.account || 'account unknown') + ' · id ' + t.avId + '</div></td>' +
       '<td>' + esc(t.where) + '<div class="sub">zone ' + t.zone + '</div></td><td>' + t.hp + '/' + t.maxHp + '</td><td>' + ago(t.since) + '</td>' +
-      '<td class="acts"><button data-a="message" data-id="' + t.avId + '">Message</button> <button class="danger" data-a="kick" data-id="' + t.avId + '">Kick</button> ' +
+      '<td class="acts"><button data-chat="' + t.avId + '">Chat</button> <button data-a="message" data-id="' + t.avId + '">Message</button> <button class="danger" data-a="kick" data-id="' + t.avId + '">Kick</button> ' +
       (t.account ? '<button class="danger" data-a="ban" data-id="' + t.avId + '">Ban</button>' : '') + '</td></tr>').join('');
     return '<section class="card" style="margin-bottom:14px"><h2>' + esc(d.district) + ' <span class="sub">' + d.toons.length + ' playing</span></h2>' +
       (rows ? '<div class="tablewrap"><table><thead><tr><th>Toon</th><th>Where</th><th>Laff</th><th>Online</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
@@ -266,7 +293,8 @@ function setTab(name) {
   tab = name;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   document.querySelectorAll('[data-pane]').forEach((p) => { p.hidden = p.dataset.pane !== name });
-  $('filter').placeholder = { online: 'Search toon, account or place', reports: 'Search toon, account or reason', accounts: 'Search account or toon', push: 'Search', bans: 'Search', toon: 'Search' }[name];
+  $('filter').placeholder = { online: 'Search toon, account or place', reports: 'Search toon, account or reason', accounts: 'Search account or toon', push: 'Search', bans: 'Search', toon: 'Search', chat: 'Search' }[name];
+  $('filter').hidden = name === 'chat';
   refreshTab();
 }
 document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
@@ -275,6 +303,7 @@ async function refreshTab() {
     if (tab === 'reports') { reports = await api('reports'); renderReports() }
     if (tab === 'accounts') { accounts = await api('accounts'); renderAccounts() }
     if (tab === 'push') { pushInfo = await api('push'); renderPush() }
+    if (tab === 'chat' && (!chat || chatLiveOn())) loadChat({ quiet: !!chat });
   } catch (e) {}
 }
 const when = (t) => t ? new Date(t * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
@@ -291,7 +320,7 @@ function renderReports() {
       (on ? ' <span class="tag staff">online: ' + esc(on[0]) + ', ' + esc(on[1]) + '</span>' : ' <span class="tag">offline</span>') + '</div>' +
       '<div class="sub">Reported by ' + toonLink(r.reporter, r.reporterName) + ' (' + esc(r.reporterAccount || '?') + ')</div>' +
       (r.note ? '<div class="sub">Note: ' + esc(r.note) + '</div>' : '') +
-      '<div class="row">' + (on ? '<button data-a="message" data-id="' + r.target + '">Message</button><button class="danger" data-a="kick" data-id="' + r.target + '">Kick</button>' : '') +
+      '<div class="row"><button data-chat="' + r.target + '">Chat</button>' + (on ? '<button data-a="message" data-id="' + r.target + '">Message</button><button class="danger" data-a="kick" data-id="' + r.target + '">Kick</button>' : '') +
       (r.targetAccount ? '<button class="danger" data-banacct="' + esc(r.targetAccount) + '">Ban account</button>' : '') +
       (r.status === 'resolved' ? '<button data-reopen="' + esc(r.id) + '">Reopen</button>'
         : '<input class="grow" data-note="' + esc(r.id) + '" placeholder="Note (optional)"><button class="primary" data-resolve="' + esc(r.id) + '">Resolve</button>') + '</div></section>';
@@ -375,7 +404,7 @@ function renderToon() {
       '<div class="sub">' + esc([t.species, t.gender].filter(Boolean).join(', ')) + ' · id ' + t.avId + ' · account ' +
       (t.account ? '<button class="link" data-acct="' + esc(t.account) + '">' + esc(t.account) + '</button>' : 'unknown') + (t.access > 0 ? ' <span class="tag staff">staff</span>' : '') + '</div>' +
       '<div style="margin-top:4px">' + where + '</div></div>' +
-      '<div class="row">' + (live ? '<button data-a="message" data-id="' + t.avId + '">Message</button><button class="danger" data-a="kick" data-id="' + t.avId + '">Kick</button>' : '') +
+      '<div class="row"><button data-chat="' + t.avId + '">Chat log</button>' + (live ? '<button data-a="message" data-id="' + t.avId + '">Message</button><button class="danger" data-a="kick" data-id="' + t.avId + '">Kick</button>' : '') +
       (t.account ? '<button class="danger" data-banacct="' + esc(t.account) + '">Ban account</button>' : '') + '</div></div></section>' +
     '<section class="card"><div class="tiles">' + tile('Laff', t.hp + ' / ' + t.maxHp) + tile('Pocket', t.money + ' / ' + t.maxMoney) + tile('Bank', t.bank + ' / ' + t.maxBank) +
       tile('Gag pouch', t.maxCarry) + tile('Toontasks', t.quests + ' <span class="sub">tier ' + t.questTier + '</span>') + tile('Pink slips', t.pinkSlips) +
@@ -442,6 +471,56 @@ function renderAccounts() {
       (a.admin ? '' : '<button data-resetpw="' + esc(a.name) + '">Reset password</button>') + '<button data-notefor="' + esc(a.name) + '">Note</button></td></tr>').join('') + '</tbody></table>';
 }
 $('filter').addEventListener('input', () => { if (tab === 'online' && state) render(); if (tab === 'reports') renderReports(); if (tab === 'accounts') renderAccounts() });
+// ---- Chat tab: the chat log the districts keep (toontown/chat/ChatFilter.py), newest at the bottom
+let chat = null, chatQ = '', chatPages = 1, chatMode = 'search', chatCtx = null;
+const CHSTATUS = { caught: ['masked', 'battle'], muted: ['muted', 'bad'], flood: ['too fast', 'bad'] };
+function chatParams() {
+  const p = new URLSearchParams(), who = $('chWho').value.trim(), text = $('chText').value.trim();
+  if (/^[0-9]{6,}$/.test(who)) p.set('avId', who); else if (who) p.set('who', who);
+  if (text) p.set('q', text);
+  for (const [k, id] of [['kind', 'chKind'], ['status', 'chStatus']]) if ($(id).value) p.set(k, $(id).value);
+  if ($('chArch').checked) p.set('archive', '1');
+  return p.toString();
+}
+const chatLiveOn = () => $('chLive').checked && chatMode === 'search' && chatPages === 1;
+async function loadChat(opts) {
+  opts = opts || {};
+  const ctx = opts.ctx;
+  if (!ctx && !opts.quiet && !opts.before) chatQ = chatParams();     // a follow-up refresh keeps the search that was made, whatever is half-typed in the boxes now
+  const p = ctx ? new URLSearchParams({ kind: 'open', since: ctx.t - 120, until: ctx.t + 120, limit: 300 }) : new URLSearchParams(chatQ);
+  if (opts.before) p.set('before', opts.before);
+  if (!opts.quiet) { $('chMsg').className = 'sub grow'; $('chMsg').textContent = 'Loading...' }
+  let j;
+  try { j = await api('chat?' + p) } catch (e) { $('chMsg').className = 'err grow'; $('chMsg').textContent = e.message; return }
+  const sig = (x) => x ? x.rows.length + ':' + x.older + ':' + (x.rows.length ? x.rows[x.rows.length - 1].t + x.rows[x.rows.length - 1].said : '') : '';
+  const same = opts.quiet && !ctx && !opts.before && sig(chat) === sig(j);
+  if (opts.before) { chatPages++; chat = { rows: j.rows.concat(chat.rows), older: j.older, note: '' } }
+  else { chatPages = 1; chatMode = ctx ? 'ctx' : 'search'; chatCtx = ctx || null; chat = j }
+  $('chMsg').className = 'sub grow'; $('chMsg').textContent = chat.rows.length + (chat.rows.length === 1 ? ' message' : ' messages') + (chat.older ? ', older ones available' : '');
+  if (!same) renderChat(opts.before ? 'keep' : opts.quiet ? 'live' : 'fresh');
+}
+function renderChat(how) {
+  const box = $('chat'), h = box.scrollHeight, top = box.scrollTop, stick = how === 'fresh' || (how === 'live' && h - top - box.clientHeight < 80);
+  let day = '';
+  const rows = chat.rows.map((r, i) => {
+    const d = new Date(r.t * 1000), dd = d.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    const head = dd !== day ? '<div class="chday">' + esc(dd) + '</div>' : ''; day = dd;
+    const st = CHSTATUS[r.status], hit = chatCtx && r.t === chatCtx.t && r.avId === chatCtx.avId && r.said === chatCtx.said;
+    return head + '<div class="chrow' + (r.kind === 'whisper' ? ' whisper' : '') + (hit ? ' hit' : '') + '"><span class="when">' +
+      esc(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })) + '</span>' + toonLink(r.avId, r.name) +
+      (r.account ? ' <span class="sub">' + esc(r.account) + '</span>' : '') +
+      (r.kind === 'whisper' ? ' <span class="tag">whisper to</span> ' + toonLink(r.to, r.toName) : '') +
+      (st ? ' <span class="tag ' + st[1] + '">' + st[0] + '</span>' : '') + ' <button class="link sub" data-ctxi="' + i + '">Context</button>' +
+      '<div>' + esc(r.said) + '</div>' + (r.shown && r.shown !== r.said ? '<div class="sub">Shown as: ' + esc(r.shown) + '</div>' : '') + '</div>';
+  });
+  box.innerHTML = (chat.older ? '<div class="row" style="justify-content:center"><button data-chatolder="1">Load older messages</button></div>' : '') +
+    (rows.join('') || '<div class="empty">' + esc(chat.note || 'No messages match.') + '</div>');
+  $('chBanner').hidden = chatMode !== 'ctx';
+  if (chatCtx) $('chBannerTxt').textContent = 'Open chat from every district around ' + new Date(chatCtx.t * 1000).toLocaleTimeString() + ', two minutes either side.';
+  box.scrollTop = stick ? box.scrollHeight : top + (how === 'keep' ? box.scrollHeight - h : 0);
+}
+$('chatForm').addEventListener('submit', (e) => { e.preventDefault(); loadChat() });
+function chatFor(avId) { $('chWho').value = avId; $('chText').value = ''; $('chKind').value = ''; $('chStatus').value = ''; chat = null; setTab('chat') }
 function findToonOfAccount(name) { for (const d of state.districts) for (const t of d.toons) if (t.account === name) return Object.assign({ district: d.district }, t); return {} }
 function findToon(avId) { for (const d of state.districts) for (const t of d.toons) if (t.avId == avId) return Object.assign({ district: d.district }, t); return null }
 const ACTS = {
@@ -454,6 +533,10 @@ const ACTS = {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.toon) return openToon(b.dataset.toon);
+  if (b.dataset.chat) return chatFor(b.dataset.chat);
+  if (b.dataset.ctxi) { const r = chat.rows[+b.dataset.ctxi]; return loadChat({ ctx: { t: r.t, avId: r.avId, said: r.said } }) }
+  if (b.dataset.chatolder) return loadChat({ before: chat.older, quiet: true });
+  if (b.dataset.chatback) return loadChat();
   if (b.dataset.acct) { $('filter').value = b.dataset.acct; return setTab('accounts') }
   if (b.dataset.item) { pick = items.find((i) => i.code === b.dataset.item); $('giveItem').disabled = !pick; $('pickName').textContent = pick ? pick.name : ''; return renderPicker() }
   if (b.dataset.edit) {

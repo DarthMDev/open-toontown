@@ -1,4 +1,4 @@
-import http.server, os, re, json, hashlib, hmac, threading, time, ipaddress, gzip, shutil
+import http.server, os, re, json, hashlib, hmac, threading, time, ipaddress, gzip, shutil, collections, urllib.parse
 D="/ot/data/phone_logs"; U="/ot/data/users.json"
 LOCK=threading.Lock()
 FAILS={}   # key -> [timestamps] of failed recovery attempts
@@ -229,6 +229,74 @@ def mod_accounts():
                     "notes":u.get("notes",[]),"ips":sorted(u.get("ips",{}),key=lambda k:-u["ips"][k]),"ipBanned":any(k in bans for k in u.get("ips",{})),
                     "created":g.get("created",""),"lastLogin":g.get("lastLogin",""),"toons":toons,"online":any(t["online"] for t in toons)})
     return {"accounts":out}
+# ---- chat logs (the panel's Chat tab). The districts' chat filter (toontown/chat/ChatFilter.py) writes every typed message to CHATLOG, one JSON
+# line each: time, avId, kind (open or whisper), to (who a whisper went to, else 0), status (ok, caught, muted or flood), said, shown. When it passes
+# its size limit it is gzipped into chat-archive/ beside it and started again; a search can reach the newest archives too. Whispers are private,
+# so a search that names a toon, a word or the whispers goes in the activity log (once per ten minutes for the same search, so the page following
+# new messages doesn't fill it).
+CHATLOG=os.environ.get("CHAT_LOG","/ot/data/logs/chat.log"); CHAT_ARCHIVE=os.path.join(os.path.dirname(CHATLOG),"chat-archive"); CHAT_AUDITED={}
+def chat_lines(path):
+    try:
+        with (gzip.open(path,"rt",encoding="utf8",errors="replace") if path.endswith(".gz") else open(path,encoding="utf8",errors="replace")) as f:
+            yield from f
+    except (OSError,EOFError): return
+def mod_chat(q,by):
+    """(error, {"rows":[...oldest first...], "older": time to pass as "before" for the next page or 0, "note": text}) for the Chat tab. q: parsed query."""
+    g=lambda k:(q.get(k) or [""])[0].strip()
+    def num(k):
+        try: return max(0,int(g(k)))
+        except ValueError: return 0
+    db=game_db(); names=db["names"]; owner=db["owner"]
+    limit=min(300,num("limit") or 100); before,since,until,avId=num("before"),num("since"),num("until"),num("avId")
+    kind=g("kind") if g("kind") in ("open","whisper") else ""
+    status=g("status"); statuses=("caught","muted","flood") if status=="problem" else (status,) if status in ("ok","caught","muted","flood") else ()
+    text=g("q").lower()[:60]; who=g("who").lower()[:30]; ids={avId} if avId else set()
+    if who:
+        if len(who)<2: return "Type at least two letters of the toon or account.",None
+        ids|={a for a,n in names.items() if who in n.lower()}|{a for a,acct in owner.items() if who in acct.lower()}
+        if not ids: return None,{"rows":[],"older":0,"note":"No toon or account matches that."}
+    ids=set(sorted(ids)[:300])
+    quick=[t for t in [text] if t and t.isascii() and '"' not in t and chr(92) not in t]        # the file stores non-ASCII text escaped, so only plain words can be checked on the raw line
+    def keep(r):
+        t=r.get("time",0)
+        if (before and t>=before) or (since and t<since) or (until and t>until): return False
+        if kind and r.get("kind")!=kind: return False
+        if statuses and r.get("status") not in statuses: return False
+        if ids and r.get("avId") not in ids and r.get("to") not in ids: return False
+        return not text or text in ((r.get("said") or "")+" "+(r.get("shown") or "")).lower()
+    files=[CHATLOG]
+    if g("archive")=="1":
+        try: files+=sorted((os.path.join(CHAT_ARCHIVE,f) for f in os.listdir(CHAT_ARCHIVE) if f.endswith(".log.gz")),reverse=True)[:6]
+        except OSError: pass
+    found=[]                                                    # newest file first; stop once a newer file already gave a whole page
+    for path in files:
+        chunk=collections.deque(maxlen=limit+1)
+        for line in chat_lines(path):
+            if quick and quick[0] not in line.lower(): continue
+            try: r=json.loads(line)
+            except ValueError: continue
+            if isinstance(r,dict) and keep(r): chunk.append(r)
+        found=list(chunk)+found; found=found[-(limit+1):]
+        if len(found)>limit: break
+    older=0
+    if len(found)>limit:                                        # one more than a page: there is something older. Cut the page where the second changes, so the next page loses nothing
+        rows=found[1:]
+        if found[0].get("time")==rows[0].get("time") and any(r.get("time")!=rows[0].get("time") for r in rows): rows=[r for r in rows if r.get("time")!=rows[0].get("time")]
+        older=rows[0].get("time",0)
+    else: rows=found
+    out=[]
+    for r in rows:
+        a=r.get("avId"); to=r.get("to") or 0
+        out.append({"t":r.get("time",0),"avId":a,"name":names.get(a,""),"account":owner.get(a,""),"kind":r.get("kind",""),"to":to,"toName":names.get(to,"") if to else "",
+                    "status":r.get("status",""),"said":r.get("said",""),"shown":r.get("shown","")})
+    if not before and not since and (ids or text or kind=="whisper"):
+        now=time.time(); key=(by,tuple(sorted(ids)),text,kind,status)
+        for k in [k for k,t in CHAT_AUDITED.items() if now-t>600]: del CHAT_AUDITED[k]
+        if key not in CHAT_AUDITED:
+            CHAT_AUDITED[key]=now
+            mod_audit(by,"searched the chat log (%s)"%", ".join(x for x in [("toon %s"%", ".join(names.get(a,str(a)) for a in sorted(ids)[:3])+(" and more" if len(ids)>3 else "")) if ids else "",
+                                                                              ("words %r"%text) if text else "", "whispers" if kind=="whisper" else "", ("only %s"%status) if status else ""] if x))
+    return None,{"rows":out,"older":older,"note":""}
 REPORTS=os.path.join(MOD,"reports.jsonl"); REPORT_STATE=os.path.join(MOD,"reports-state.json")
 def mod_reports():
     owner=game_db()["owner"]
@@ -626,6 +694,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if path=="/mod/api/push":
             if not self.mod_session(): return self.reply_json(401,{"error":"Sign in again."})
             return self.reply_json(200,push_state())
+        if path=="/mod/api/chat":
+            by=self.mod_session()
+            if not by: return self.reply_json(401,{"error":"Sign in again."})
+            err,res=mod_chat(urllib.parse.parse_qs(self.path.split("?",1)[1] if "?" in self.path else ""),by)
+            return self.reply_json(400 if err else 200,{"error":err} if err else res)
         if path=="/mod/api/toon":
             by=self.mod_session()
             if not by: return self.reply_json(401,{"error":"Sign in again."})
