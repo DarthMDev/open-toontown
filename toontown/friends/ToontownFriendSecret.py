@@ -14,10 +14,11 @@ from otp.friends.FriendSecret import unloadFriendSecret
 
 def openFriendSecret(secretType):
     global globalFriendSecret
-    if globalFriendSecret != None:
-        globalFriendSecret.unload()
-    globalFriendSecret = ToontownFriendSecret(secretType)
-    globalFriendSecret.enter()
+    if FriendSecret.globalFriendSecret != None:
+        FriendSecret.globalFriendSecret.unload()
+    FriendSecret.globalFriendSecret = ToontownFriendSecret(secretType)
+    globalFriendSecret = FriendSecret.globalFriendSecret
+    FriendSecret.globalFriendSecret.enter()
     return
 
 

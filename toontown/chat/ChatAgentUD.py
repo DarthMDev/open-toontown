@@ -40,14 +40,16 @@ class ChatAgentUD(DistributedObjectGlobalUD):
                 return
             shown = maskBadWords(sanitize(restricted))[0]
             presence = getattr(self.air, 'toonPresence', None)
-            friends = presence.trueFriendsPlaying(avId) if presence is not None else []
+            friends = presence.trueFriendsInSameDistrict(avId) if presence is not None else []
             # only a message that is the same words, with some of them not on the list, is passed on as typed
-            if friends and typed != shown and len(typed.split(' ')) == len(shown.split(' ')):
+            sentTrueFriend = bool(friends and typed != shown and len(typed.split(' ')) == len(shown.split(' ')))
+            if sentTrueFriend:
                 for friendId in friends:
                     self.sendUpdateToAvatarId(friendId, 'trueFriendTalk', [avId, typed])
             if shown:
                 dclass = self.air.dclassesByName['DistributedToonUD']
-                self.air.send(dclass.aiFormatUpdate('setTalk', avId, avId, self.air.ourChannel, [avId, 0, '', shown, [], 0]))
+                self.air.send(dclass.aiFormatUpdate('setTalk', avId, avId, self.air.ourChannel,
+                                                    [avId, 0, '', shown, [], 1 if sentTrueFriend else 0]))
         except Exception:
             self.notify.warning('could not pass on a chat message from %s: %s' % (avId, traceback.format_exc()))
 

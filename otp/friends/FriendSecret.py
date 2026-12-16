@@ -3,6 +3,8 @@ from panda3d.otp import *
 from direct.gui.DirectGui import *
 from direct.directnotify import DirectNotifyGlobal
 from direct.fsm import StateData
+from direct.task import Task
+from otp.friends.TrueFriendCodes import CODE_LENGTH, normalize
 from otp.otpbase import OTPLocalizer
 from otp.otpbase import OTPGlobals
 from otp.uberdog import RejectCode
@@ -10,6 +12,19 @@ globalFriendSecret = None
 AccountSecret = 0
 AvatarSecret = 1
 BothSecrets = 2
+SECRET_TIMEOUT = 15.0
+MAP_TIMEOUT = 5.0
+
+
+def stripProductPrefix(secret, prefix):
+    raw = str(secret).strip()
+    if prefix and raw[:len(prefix)].upper() == prefix.upper():
+        after = raw[len(prefix):]
+        if after[:1] in (' ', '-'):
+            return after.lstrip(' -')
+        if len(normalize(after)) == CODE_LENGTH:
+            return after
+    return raw
 
 def showFriendSecret(secretType = AvatarSecret):
     global globalFriendSecret
@@ -354,6 +369,8 @@ class FriendSecret(DirectFrame, StateData.StateData):
         if self.isEntered == 0:
             return
         self.isEntered = 0
+        taskMgr.remove('friendSecretTimeout')
+        taskMgr.remove('friendSecretMapTimeout')
         NametagGlobals.setOnscreenChatForced(0)
         self.__cleanupFirstPage()
         self.ignoreAll()
@@ -400,6 +417,8 @@ class FriendSecret(DirectFrame, StateData.StateData):
                 return
             base.cr.friendManager.up_requestSecret()
             self.accept('requestSecretResponse', self.__gotAvatarSecret)
+            taskMgr.remove('friendSecretTimeout')
+            taskMgr.doMethodLater(SECRET_TIMEOUT, self.__handleSecretTimeout, 'friendSecretTimeout')
         else:
             if base.cr.needParentPasswordForSecretChat():
                 self.notify.info('### requestLimitedSecret')
@@ -411,6 +430,7 @@ class FriendSecret(DirectFrame, StateData.StateData):
             self.accept(OTPGlobals.PlayerFriendRejectNewSecretEvent, self.__rejectAccountSecret)
 
     def __gotAvatarSecret(self, result, secret):
+        taskMgr.remove('friendSecretTimeout')
         self.ignore('requestSecretResponse')
         if result == 1:
             self.nextText['text'] = OTPLocalizer.FriendSecretGotSecret
@@ -419,10 +439,12 @@ class FriendSecret(DirectFrame, StateData.StateData):
                 self.secretText['text'] = self.prefix + ' ' + secret
             else:
                 self.secretText['text'] = secret
+            self.secretText.show()
         else:
             self.nextText['text'] = OTPLocalizer.FriendSecretTooMany
+            self.secretText['text'] = ''
+            self.secretText.hide()
         self.nextText.show()
-        self.secretText.show()
         self.cancel.hide()
         self.ok1.hide()
         self.ok2.show()
@@ -461,7 +483,14 @@ class FriendSecret(DirectFrame, StateData.StateData):
             self.exit()
             return
         self.__cleanupFirstPage()
-        if self.prefix:
+        if base.config.GetBool('want-true-friend-codes', 0) or self.secretType == AvatarSecret:
+            submitted = stripProductPrefix(secret, self.prefix)
+            self.notify.info('### use TT secret')
+            self.accept('submitSecretResponse', self.__enteredSecret)
+            base.cr.friendManager.up_submitSecret(submitted)
+            taskMgr.remove('friendSecretTimeout')
+            taskMgr.doMethodLater(SECRET_TIMEOUT, self.__handleSecretTimeout, 'friendSecretTimeout')
+        elif self.prefix:
             if secret[0:2] == self.prefix:
                 secret = secret[3:]
                 self.notify.info('### use TT secret')
@@ -482,7 +511,20 @@ class FriendSecret(DirectFrame, StateData.StateData):
         self.ok1.hide()
         self.cancel.show()
 
+    def __handleSecretTimeout(self, task=None):
+        self.ignore('requestSecretResponse')
+        self.ignore('submitSecretResponse')
+        self.nextText['text'] = OTPLocalizer.FriendSecretTimeOut
+        self.nextText.setPos(0, 0, 0.3)
+        self.nextText.show()
+        self.secretText.hide()
+        self.cancel.hide()
+        self.ok1.hide()
+        self.ok2.show()
+        return Task.done
+
     def __enteredSecret(self, result, avId):
+        taskMgr.remove('friendSecretTimeout')
         self.ignore('submitSecretResponse')
         if result == 1:
             handle = base.cr.identifyAvatar(avId)
@@ -490,6 +532,8 @@ class FriendSecret(DirectFrame, StateData.StateData):
                 self.nextText['text'] = OTPLocalizer.FriendSecretEnteredSecretSuccess % handle.getName()
             else:
                 self.accept('friendsMapComplete', self.__nowFriends, [avId])
+                taskMgr.remove('friendSecretMapTimeout')
+                taskMgr.doMethodLater(MAP_TIMEOUT, self.__nowFriends, 'friendSecretMapTimeout', extraArgs=[avId, True])
                 ready = base.cr.fillUpFriendsMap()
                 if ready:
                     self.__nowFriends(avId)
@@ -528,9 +572,12 @@ class FriendSecret(DirectFrame, StateData.StateData):
         else:
             self.__enteredSecret(0, 0)
 
-    def __nowFriends(self, avId):
-        self.ignore('friendsMapComplete')
+    def __nowFriends(self, avId, timedOut=False):
         handle = base.cr.identifyAvatar(avId)
+        if handle == None and not timedOut:
+            return
+        taskMgr.remove('friendSecretMapTimeout')
+        self.ignore('friendsMapComplete')
         if handle != None:
             self.nextText['text'] = OTPLocalizer.FriendSecretNowFriends % handle.getName()
         else:
@@ -539,7 +586,7 @@ class FriendSecret(DirectFrame, StateData.StateData):
         self.cancel.hide()
         self.ok1.hide()
         self.ok2.show()
-        return
+        return Task.done
 
     def __ok1(self):
         secret = self.enterSecret.get()
@@ -556,4 +603,7 @@ class FriendSecret(DirectFrame, StateData.StateData):
         self.getSecret.hide()
         self.enterSecretText.hide()
         self.enterSecret.hide()
-        base.localAvatar.chatMgr.fsm.request('mainMenu')
+        if hasattr(base, 'localAvatar') and base.localAvatar and getattr(base.localAvatar, 'chatMgr', None):
+            fsm = base.localAvatar.chatMgr.fsm
+            if fsm.getCurrentState() and fsm.getCurrentState().getName() == 'otherDialog':
+                fsm.request('mainMenu')

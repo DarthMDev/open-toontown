@@ -106,17 +106,29 @@ class ToonPresenceUD(DistributedObjectGlobalUD, ToonGroupsUDMixin):
             self.avatarOffline(avId, districtName)
 
     def friendshipMade(self, avIdA, avIdB):
+        alreadyA = avIdB in self.online.get(avIdA, ())
+        alreadyB = avIdA in self.online.get(avIdB, ())
         for me, other in ((avIdA, avIdB), (avIdB, avIdA)):
             if me in self.online:
                 self.online[me].add(other)
         if avIdA in self.district and avIdB in self.district:
-            self.sendUpdateToAvatarId(avIdA, 'friendOnline', [avIdB, 1])
-            self.sendUpdateToAvatarId(avIdB, 'friendOnline', [avIdA, 1])
+            if not alreadyA:
+                self.sendUpdateToAvatarId(avIdA, 'friendOnline', [avIdB, 1])
+            if not alreadyB:
+                self.sendUpdateToAvatarId(avIdB, 'friendOnline', [avIdA, 1])
 
     def trueFriendsPlaying(self, avId):
         """The toons that are playing now and are True Friends of this toon, from both sides (each has the other as a True Friend)."""
         return [friendId for friendId in self.trueFriends.get(avId, ())
                 if friendId in self.district and avId in self.trueFriends.get(friendId, ())]
+
+    def trueFriendsInSameDistrict(self, avId):
+        """Mutual True Friends currently playing in the same district as avId."""
+        here = self.district.get(avId)
+        if not here:
+            return []
+        return [friendId for friendId in self.trueFriends.get(avId, ())
+                if self.district.get(friendId) == here and avId in self.trueFriends.get(friendId, ())]
 
     # ---- ending a friendship: the other toon's phone is told, and asks its own district to forget the friend
     def relayRemoveFriend(self, toAvId):
