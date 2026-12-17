@@ -1,0 +1,3 @@
+pytz
+websockets>=12.0
+certifi

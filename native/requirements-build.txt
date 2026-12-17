@@ -1,0 +1,5 @@
+-r requirements-native.txt
+nuitka>=2.4
+ordered-set
+zstandard
+cryptography
