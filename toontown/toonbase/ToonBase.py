@@ -154,6 +154,8 @@ class ToonBase(OTPBase.OTPBase):
         if getattr(builtins, 'ttaDevice', None) is not None:
             self._updateTextSizes()
             self.taskMgr.doMethodLater(0.2, self._updateTextSizes, 'device-text-sizes')
+            if hasattr(builtins.ttaDevice, 'attachBase'):
+                builtins.ttaDevice.attachBase(self)
         return
 
     def _updateTextSizes(self, task=None):
@@ -236,11 +238,16 @@ class ToonBase(OTPBase.OTPBase):
         self.walking = pressed
 
     def takeScreenShot(self):
-        if not os.path.exists('screenshots/'):
-            os.mkdir('screenshots/')
-
-        namePrefix = 'screenshot'
-        namePrefix = 'screenshots/' + launcher.logPrefix + namePrefix
+        dataDir = os.environ.get('OT_USER_DATA_DIR')
+        if dataDir:
+            shotDir = os.path.join(dataDir, 'screenshots')
+            os.makedirs(shotDir, exist_ok=True)
+            namePrefix = os.path.join(shotDir, launcher.logPrefix + 'screenshot')
+        else:
+            if not os.path.exists('screenshots/'):
+                os.mkdir('screenshots/')
+            namePrefix = 'screenshot'
+            namePrefix = 'screenshots/' + launcher.logPrefix + namePrefix
         timedif = globalClock.getRealTime() - self.lastScreenShotTime
         if self.glitchCount > 10 and self.walking:
             return

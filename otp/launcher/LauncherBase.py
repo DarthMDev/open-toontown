@@ -52,10 +52,17 @@ class LauncherBase(DirectObject):
             ltime[4],
             ltime[5])
         logPrefix = self.getLogFileName() + '-'
-        if not os.path.exists('logs/'):
-            os.makedirs('logs/')
-        logfile = os.path.join('logs', logPrefix + logSuffix + '.log')
-        self.errorfile = 'errorCode'
+        dataDir = os.environ.get('OT_USER_DATA_DIR')
+        if dataDir:
+            logsDir = os.path.join(dataDir, 'logs')
+            os.makedirs(logsDir, exist_ok=True)
+            logfile = os.path.join(logsDir, logPrefix + logSuffix + '.log')
+            self.errorfile = os.path.join(dataDir, 'errorCode')
+        else:
+            if not os.path.exists('logs/'):
+                os.makedirs('logs/')
+            logfile = os.path.join('logs', logPrefix + logSuffix + '.log')
+            self.errorfile = 'errorCode'
         log = open(logfile, 'a')
         logOut = LogAndOutput(sys.__stdout__, log)
         logErr = LogAndOutput(sys.__stderr__, log)
