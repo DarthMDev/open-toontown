@@ -52,6 +52,7 @@ class Place(StateData, FriendsListManager):
 
     def unload(self):
         taskMgr.remove('resumeFacilityPosition-%s' % id(self))
+        taskMgr.remove(self._sleepBookCloseTaskName())
         StateData.unload(self)
         FriendsListManager.unload(self)
         self.notify.info('Unloading Place (%s). Fsm in %s' % (self.zoneId, self._tempFSM.getCurrentState().getName()))
@@ -348,18 +349,42 @@ class Place(StateData, FriendsListManager):
         base.localAvatar.b_setAnimState('ReadBook', 1)
         self.enablePeriodTimer()
 
+    def _sleepBookCloseTaskName(self):
+        return 'sleepBookCloseFallback-%s' % id(self)
+
     def __handleFallingAsleep(self, task):
+        base.localAvatar.stopSleepWatch()
+        self.ignore('bookDone')
+        curState = self.fsm.getCurrentState() if hasattr(self, 'fsm') else None
+        if curState is None or curState.getName() != 'stickerBook':
+            return task.done
         base.localAvatar.book.exit()
+        messenger.send('stickerBookAsleep')
         base.localAvatar.b_setAnimState('CloseBook', 1, callback=self.__handleFallingAsleepBookClose)
+        animState = base.localAvatar.animFSM.getCurrentState()
+        if animState is None or animState.getName() != 'CloseBook':
+            self.__handleFallingAsleepBookClose()
+        else:
+            taskMgr.doMethodLater(2.5, self.__ensureFallingAsleepBookClosed, self._sleepBookCloseTaskName())
+        return task.done
+
+    def __ensureFallingAsleepBookClosed(self, task):
+        curState = self.fsm.getCurrentState() if hasattr(self, 'fsm') else None
+        if curState is not None and curState.getName() == 'stickerBook':
+            self.__handleFallingAsleepBookClose()
         return task.done
 
     def __handleFallingAsleepBookClose(self):
-        if hasattr(self, 'fsm'):
+        taskMgr.remove(self._sleepBookCloseTaskName())
+        curState = self.fsm.getCurrentState() if hasattr(self, 'fsm') else None
+        if curState is not None and curState.getName() == 'stickerBook':
             self.fsm.request('walk')
-
+        if getattr(self, 'toonSubmerged', 0) == 1 and hasattr(self, 'walkStateData'):
+            self.walkStateData.fsm.request('swimming', [self.loader.swimSound])
         base.localAvatar.forceGotoSleep()
 
     def exitStickerBook(self):
+        taskMgr.remove(self._sleepBookCloseTaskName())
         base.localAvatar.stopSleepWatch()
         self.disablePeriodTimer()
         self.exitFLM()

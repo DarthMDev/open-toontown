@@ -13,6 +13,8 @@ import sys
 import time
 
 DEFAULT_FILE = '/ot/data/gameconfig.json'
+LOCAL_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                          'data', 'gameconfig.json')
 RECHECK_SECONDS = 5.0
 
 _server = {'checked': 0.0, 'mtime': None, 'data': {}}
@@ -23,24 +25,34 @@ def _isNumber(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _configPath():
+    envPath = os.environ.get('OT_GAMECONFIG_FILE')
+    if envPath:
+        return envPath
+    if os.path.exists(DEFAULT_FILE):
+        return DEFAULT_FILE
+    return LOCAL_FILE
+
+
 def _serverData():
     now = time.time()
     if now - _server['checked'] < RECHECK_SECONDS:
         return _server['data']
     _server['checked'] = now
-    path = os.environ.get('OT_GAMECONFIG_FILE', DEFAULT_FILE)
+    path = _configPath()
     try:
         mtime = os.stat(path).st_mtime
     except OSError:
         _server['mtime'] = None
         _server['data'] = {}                  # no file: every setting is back to its default
         return _server['data']
-    if mtime != _server['mtime']:
+    key = (path, mtime)
+    if key != _server['mtime']:
         try:
             with open(path) as f:
                 data = json.load(f)
             _server['data'] = data if isinstance(data, dict) else {}
-            _server['mtime'] = mtime
+            _server['mtime'] = key
         except (OSError, ValueError):
             pass                              # half-written or invalid: keep the last good settings
     return _server['data']

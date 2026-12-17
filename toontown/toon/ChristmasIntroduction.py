@@ -29,6 +29,11 @@ class ChristmasIntroduction(DirectObject):
         self.arrows = None
         self.locked = False
         self.accept('holidayIntroWalkReady', self.walkReady)
+        self.accept('stickerBookAsleep', self.onStickerBookAsleep)
+
+    def onStickerBookAsleep(self):
+        if self.actor is not None or self.locked:
+            self.cleanup()
 
     @staticmethod
     def supportsPlace(place):
@@ -44,7 +49,9 @@ class ChristmasIntroduction(DirectObject):
         if self.actor is not None:
             # Returning from the Book re-enters stock Walk. This event is
             # synchronous, so movement stays disabled before the next frame.
-            if self.locked and place is self.place and self.samePlace():
+            if getattr(self.avatar, 'sleepFlag', 0):
+                self.cleanup()
+            elif self.locked and place is self.place and self.samePlace():
                 self.avatar.disableAvatarControls()
             return
         if (self.pending or (self.requested and not self.eventId)
@@ -65,7 +72,8 @@ class ChristmasIntroduction(DirectObject):
     def safe(self, starting=False):
         if (self.place is None or self.currentPlace() is not self.place or ZoneUtil.tutorialDict
                 or self.avatar.ghostMode or self.avatar.isDisguised or self.avatar.hp <= 0
-                or getattr(self.avatar, 'battleId', 0) > 0):
+                or getattr(self.avatar, 'battleId', 0) > 0
+                or getattr(self.avatar, 'sleepFlag', 0)):
             return False
         fsm = getattr(self.place, 'fsm', None)
         state = fsm.getCurrentState() if fsm is not None else None
@@ -148,6 +156,7 @@ class ChristmasIntroduction(DirectObject):
             return
         # An earlier answer of "no event yet" ended the listener and the one-request-per-login rule, so reset both.
         self.accept('holidayIntroWalkReady', self.walkReady)
+        self.accept('stickerBookAsleep', self.onStickerBookAsleep)
         self.requested = True
         self.requestSentAt = now
         self.shard = self.avatar.defaultShard
