@@ -18,6 +18,7 @@ from toontown.distributed import DelayDelete
 from toontown.toon import TTEmote
 from otp.avatar import Emote
 from toontown.hood import ZoneUtil
+from toontown.cogdominium import CogdoUtil
 FO_DICT = {'s': 'tt_m_ara_cbe_fieldOfficeMoverShaker',
  'l': 'tt_m_ara_cbe_fieldOfficeLegalEagle',
  'm': 'tt_m_ara_cbe_fieldOfficeLegalEagle',
@@ -578,8 +579,7 @@ class DistributedBuilding(DistributedObject.DistributedObject):
         suitBuildingNP.setName('cb' + str(self.block) + ':_landmark__DNARoot')
         suitBuildingNP.setPosHprScale(nodePath, 15.463, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
         if chr(self.track) == 'm':
-            self._recolorCashbotFieldOfficePosters(suitBuildingNP)
-            self._attachCashbotFieldOfficePortraits(suitBuildingNP)
+            self._applyCashbotFieldOfficePosters(suitBuildingNP)
         suitBuildingNP.flattenMedium()
         if chr(self.track) == 'm':
             suitBuildingNP.setColorScale(0.47, 0.57, 0.48, 1.0)
@@ -589,43 +589,9 @@ class DistributedBuilding(DistributedObject.DistributedObject):
         return suitBuildingNP
 
     @staticmethod
-    def _recolorCashbotFieldOfficePosters(suitBuildingNP):
-        for gnp in suitBuildingNP.findAllMatches('**/+GeomNode'):
-            gn = gnp.node()
-            for i in range(gn.getNumGeoms()):
-                st = gn.getGeomState(i)
-                ta = st.getAttrib(TextureAttrib)
-                if ta and ta.getTexture() and 'cogdominium_palette_3cmla_1' in ta.getTexture().getName():
-                    newState = st.removeAttrib(TextureAttrib)
-                    newState = newState.setAttrib(ColorAttrib.makeFlat(VBase4(0.28, 0.45, 0.35, 1.0)), 1)
-                    gn.setGeomState(i, newState)
-
-    @staticmethod
-    def _attachCashbotFieldOfficePortraits(suitBuildingNP):
-        portraitsRoot = suitBuildingNP.attachNewNode('cashbotPortraits')
-        portraitsRoot.setColorScaleOff(1)
-        portraitsRoot.setColorScale(0.65, 0.65, 0.65, 1.0)
-
-        icons = loader.loadModel('phase_3/models/gui/cog_icons.bam')
-        moneyIcon = icons.find('**/MoneyIcon')
-        mbModel = loader.loadModel('phase_3.5/models/char/suitC-heads.bam')
-        mbHead = mbModel.find('**/moneybags')
-
-        for cx, z0 in [(-13.43, 4.60), (13.75, 4.62)]:
-            if not moneyIcon.isEmpty():
-                icon = moneyIcon.copyTo(portraitsRoot)
-                icon.setPos(cx, -4.64, z0 + 2.3)
-                icon.setScale(2.7)
-
-            if not mbHead.isEmpty():
-                head = mbHead.copyTo(portraitsRoot)
-                head.setTwoSided(True)
-                head.setPos(cx, -4.68, z0 + 4.4)
-                head.setHpr(180, 0, 0)
-                head.setScale(2.0, 0.25, 2.0)
-
-        icons.removeNode()
-        mbModel.removeNode()
+    def _applyCashbotFieldOfficePosters(suitBuildingNP):
+        # Use the existing banner UVs so the portrait is printed on both posters.
+        CogdoUtil.applyCashbotPortraitTexture(suitBuildingNP)
 
     def animToToon(self, timeStamp):
         self.stopTransition()

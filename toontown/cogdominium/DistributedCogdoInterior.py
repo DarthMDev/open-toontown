@@ -18,6 +18,7 @@ from toontown.hood import ZoneUtil
 from toontown.cogdominium.CogdoLayout import CogdoLayout
 from toontown.cogdominium import CogdoGameConsts
 from toontown.cogdominium import CogdoBarrelRoom, CogdoBarrelRoomConsts
+from toontown.cogdominium import CogdoUtil
 from toontown.distributed import DelayDelete
 from toontown.toonbase import TTLocalizer
 from .CogdoExecutiveSuiteMovies import CogdoExecutiveSuiteIntro
@@ -25,7 +26,7 @@ from .CogdoBarrelRoomMovies import CogdoBarrelRoomIntro
 from .CogdoElevatorMovie import CogdoElevatorMovie
 PAINTING_DICT = {'s': 'tt_m_ara_crg_paintingMoverShaker',
  'l': 'tt_m_ara_crg_paintingLegalEagle',
- 'm': None,
+ 'm': 'tt_m_ara_crg_paintingLegalEagle',
  'c': 'tt_m_ara_crg_paintingMoverShaker'}
 
 class DistributedCogdoInterior(DistributedObject.DistributedObject):
@@ -136,6 +137,8 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             if paintingModelName:
                 for i in range(4):
                     paintingModel = loader.loadModel('phase_5/models/cogdominium/%s' % paintingModelName)
+                    if self.FOType == 'm':
+                        CogdoUtil.applyCashbotPortraitTexture(paintingModel)
                     loc = self.floorModel.find('**/loc_painting%d' % (i + 1))
                     paintingModel.reparentTo(loc)
         self.__makeShopOwnerNpc()
