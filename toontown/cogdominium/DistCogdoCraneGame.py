@@ -79,7 +79,7 @@ class DistCogdoCraneGame(CogdoCraneGameBase, DistCogdoLevelGame):
             ival.finish()
         self._vfxIvals = []
 
-    def setGameState(self, laffBank, cogsDefeated, bestCombo, waveNum, phase):
+    def setCraneGameState(self, laffBank, cogsDefeated, bestCombo, waveNum, phase):
         prevLaff = self._laffBank
         prevCogs = self._cogsDefeated
         prevPhase = self._phase

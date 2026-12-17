@@ -56,11 +56,11 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
     def isToonInDoor(self, toonId):
         return True
 
-    def getGameState(self):
+    def getCraneGameState(self):
         return (self._laffBank, self._cogsDefeated, self._bestCombo, self._waveNum, self._phase)
 
-    def d_setGameState(self):
-        self.sendUpdate('setGameState', [
+    def d_setCraneGameState(self):
+        self.sendUpdate('setCraneGameState', [
             min(65535, self._laffBank),
             min(65535, self._cogsDefeated),
             min(255, self._bestCombo),
@@ -130,7 +130,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
         self._waveRemaining = 0
         self._phase = GameConsts.PhaseActive
         self.memoCount = 0
-        self.d_setGameState()
+        self.d_setCraneGameState()
 
         for i in range(self.getNumPlayers()):
             self._cranes[i].request('Controlled', self.getToonIds()[i])
@@ -195,7 +195,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
         diff = self.getDifficulty()
         self._waveNum += 1
         self._waveRemaining = GameConsts.getWaveSize(diff, numPlayers, self._waveNum)
-        self.d_setGameState()
+        self.d_setCraneGameState()
         self._spawnTaskName = self.uniqueName('craneWaveTick')
         taskMgr.doMethodLater(0.5, self._spawnWaveCogTask, self._spawnTaskName)
         return Task.done
@@ -342,7 +342,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
                 if (bPos[0] - x) ** 2 + (bPos[1] - y) ** 2 <= br * br:
                     self._damageBoss(1, x, y)
 
-        self.d_setGameState()
+        self.d_setCraneGameState()
         self._checkOvertimeComplete()
 
     def requestGrabCog(self, cogId):
@@ -391,7 +391,8 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
 
         rName = self.uniqueName('cogRollTick-%s' % cogId)
         self._rollTasks[cogId] = rName
-        taskMgr.doMethodLater(0.05, self._tickRollingCog, rName, extraArgs=[cogId, rollDur])
+        taskMgr.doMethodLater(0.05, self._tickRollingCog, rName,
+                              extraArgs=[cogId, rollDur], appendTask=True)
 
     @staticmethod
     def _rayToArenaWall(sx, sy, dx, dy):
@@ -444,7 +445,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
                 self._bestCombo = max(self._bestCombo, cog._rollComboCount)
                 self._defeatMinion(other, GameConsts.DefeatExploded, countScore=True)
                 self.sendUpdate('announceCombo', [min(255, cog._rollComboCount), min(255, deltaLaff), rx, ry])
-                self.d_setGameState()
+                self.d_setCraneGameState()
 
         if self._bossCog and not self._bossCog.defeated and self._bossState in (GameConsts.BossIdle, GameConsts.BossCharging):
             bPos = self._bossCog.getCurrentPos(now)
@@ -465,7 +466,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
             self.memoCount = self._laffBank
             self._bestCombo = max(self._bestCombo, max(1, cog._rollComboCount))
             self._defeatMinion(cog, GameConsts.DefeatExploded, countScore=True)
-            self.d_setGameState()
+            self.d_setCraneGameState()
             self._checkOvertimeComplete()
 
     def handleCraneReleasedCog(self, crane):
@@ -623,7 +624,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
         self.memoCount = self._laffBank
         self.sendUpdate('announceCombo', [1, GameConsts.BossDefeatLaffBonus, hx, hy])
         self.d_setBossStatus()
-        self.d_setGameState()
+        self.d_setCraneGameState()
 
         bossId = boss.doId
         self._bossCog = None
@@ -691,7 +692,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
         if self._bossState == GameConsts.BossIdle:
             self._despawnBossForOvertime()
 
-        self.d_setGameState()
+        self.d_setCraneGameState()
         if not self._checkOvertimeComplete():
             self._overtimeSafetyTaskName = self.uniqueName('craneOvertimeCap')
             taskMgr.doMethodLater(GameConsts.OvertimeSafetyCap, self._overtimeSafetyFinish, self._overtimeSafetyTaskName)
@@ -701,7 +702,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
         self._overtimeSafetyTaskName = None
         if self._isGameRunning() and self._phase != GameConsts.PhaseDone:
             self._phase = GameConsts.PhaseDone
-            self.d_setGameState()
+            self.d_setCraneGameState()
             self._handleGameFinished()
         return Task.done
 
@@ -713,7 +714,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
         if self._bossCog and not self._bossCog.defeated and self._bossState == GameConsts.BossCharging:
             return False
         self._phase = GameConsts.PhaseDone
-        self.d_setGameState()
+        self.d_setCraneGameState()
         self._handleGameFinished()
         return True
 
@@ -769,7 +770,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
         self._laffBank = max(self._laffBank, target)
         self.memoCount = self._laffBank
         self._phase = GameConsts.PhaseDone
-        self.d_setGameState()
+        self.d_setCraneGameState()
         self._handleGameFinished(overrideEndless=True)
 
     def _handleGameEnd(self):
@@ -777,7 +778,7 @@ class DistCogdoCraneGameAI(CogdoCraneGameBase, DistCogdoLevelGameAI, NodePath):
         self._laffBank = max(self._laffBank, target)
         self.memoCount = self._laffBank
         self._phase = GameConsts.PhaseDone
-        self.d_setGameState()
+        self.d_setCraneGameState()
         DistCogdoLevelGameAI._handleGameEnd(self)
 
     def enterFinish(self):

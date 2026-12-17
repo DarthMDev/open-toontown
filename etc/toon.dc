@@ -1709,7 +1709,7 @@ dclass DistCogdoBoardroomGame : DistCogdoLevelGame {
 };
 
 dclass DistCogdoCraneGame : DistCogdoLevelGame {
-  setGameState(uint16, uint16, uint8, uint8, uint8) broadcast ram;
+  setCraneGameState(uint16, uint16, uint8, uint8, uint8) broadcast ram;
   requestBagExplode(uint32, int16/10, int16/10, int16/10) airecv clsend;
   bagExploded(uint32, int16/10, int16/10, int16/10) broadcast;
   requestGrabCog(uint32) airecv clsend;
