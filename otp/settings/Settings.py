@@ -11,7 +11,7 @@ class Settings:
     def __init__(self):
         self.__settings = {}
         dataDir = os.environ.get('OT_USER_DATA_DIR')
-        if sys.platform != 'emscripten' and dataDir:
+        if sys.platform != 'emscripten' and os.environ.get('OT_NATIVE_CLIENT') == '1' and dataDir:
             self.__filename = os.path.join(dataDir, 'useropt.json')
         else:
             self.__filename = 'useropt.json'

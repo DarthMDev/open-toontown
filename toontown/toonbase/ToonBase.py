@@ -239,7 +239,7 @@ class ToonBase(OTPBase.OTPBase):
 
     def takeScreenShot(self):
         dataDir = os.environ.get('OT_USER_DATA_DIR')
-        if dataDir:
+        if os.environ.get('OT_NATIVE_CLIENT') == '1' and dataDir:
             shotDir = os.path.join(dataDir, 'screenshots')
             os.makedirs(shotDir, exist_ok=True)
             namePrefix = os.path.join(shotDir, launcher.logPrefix + 'screenshot')

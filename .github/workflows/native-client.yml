@@ -162,26 +162,28 @@ jobs:
           fi
           cat "$TTA_SELFTEST_OUT"
 
-      - name: Upload artifact (non-tag builds)
-        if: github.ref_type != 'tag'
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: native-client-${{ matrix.plat }}
           path: dist/native/release/*
           retention-days: 7
 
-      - name: Attach release assets (tag builds)
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" dist/native/release/* --repo "$GITHUB_REPOSITORY" --clobber
-
   publish:
     if: github.ref_type == 'tag'
     needs: [prepare-release, build]
     runs-on: ubuntu-latest
     steps:
-      - name: Publish GitHub Release
+      - name: Download built release assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-client-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Upload assets and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+        run: |
+          gh release upload "$GITHUB_REF_NAME" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

@@ -193,19 +193,30 @@ class GamepadController(DirectObject):
         self._refresh_devices()
         self.accept('connect-device', self._on_connect)
         self.accept('disconnect-device', self._on_disconnect)
-        if getattr(base, 'taskMgr', None) is not None:
-            base.taskMgr.add(self._poll_task, 'native-gamepad-poll')
+        self._sync_poll_task()
+
+    def _sync_poll_task(self):
+        mgr = getattr(self._base, 'taskMgr', None)
+        if mgr is None:
+            return
+        if self._devices:
+            if not mgr.hasTaskNamed('native-gamepad-poll'):
+                mgr.add(self._poll_task, 'native-gamepad-poll')
+        else:
+            mgr.remove('native-gamepad-poll')
 
     def _on_connect(self, device):
         if getattr(device, 'device_class', None) == InputDevice.DeviceClass.gamepad:
             if device not in self._devices:
                 self._devices.append(device)
+                self._sync_poll_task()
 
     def _on_disconnect(self, device):
         if device in self._devices:
             self._devices.remove(device)
         if not self._devices:
             self.release_all()
+            self._sync_poll_task()
 
     def _refresh_devices(self):
         mgr = getattr(self._base, 'devices', None)
@@ -342,7 +353,7 @@ class GamepadController(DirectObject):
 
         lb_down = self._read_button(dev, GamepadButton.lshoulder())
         rb_down = self._read_button(dev, GamepadButton.rshoulder())
-        if _tug_active():
+        if (lb_down or rb_down or self._lb_tug or self._rb_tug) and _tug_active():
             if lb_down != self._lb_tug:
                 self._lb_tug = lb_down
                 _send_keys(('a', 'arrow_left'), lb_down)
