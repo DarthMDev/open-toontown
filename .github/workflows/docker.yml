@@ -6,7 +6,7 @@ name: Docker image
 
 on:
   push:
-    branches: [anywhere, remaster]
+    branches: [anywhere, remaster, Testing]
     tags: ['v*']
   pull_request:
     branches: [anywhere, remaster]
