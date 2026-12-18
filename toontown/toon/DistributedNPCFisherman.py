@@ -83,6 +83,8 @@ class DistributedNPCFisherman(DistributedNPCToonBase):
         self.lerpLookAt(Point3(av.getPos(self)), time=0.5)
 
     def resetFisherman(self):
+        if not self.isLocalToon:
+            return
         self.ignoreAll()
         taskMgr.remove(self.uniqueName('popupFishGUI'))
         if self.lerpCameraSeq:
@@ -104,6 +106,8 @@ class DistributedNPCFisherman(DistributedNPCToonBase):
         return Task.done
 
     def setMovie(self, mode, npcId, avId, extraArgs, timestamp):
+        if avId != base.localAvatar.doId:
+            return
         timeStamp = ClockDelta.globalClockDelta.localElapsedTime(timestamp)
         self.remain = NPCToons.CLERK_COUNTDOWN_TIME - timeStamp
         self.npcId = npcId

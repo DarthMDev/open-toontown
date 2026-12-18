@@ -108,7 +108,7 @@ class DistributedNPCToonBase(DistributedToon.DistributedToon):
         del self.cSphereNodePath
 
     def handleCollisionSphereEnter(self, collEntry):
-        pass
+        self.sendUpdate('avatarEnter', [])
 
     def setupAvatars(self, av):
         self.ignoreAvatars()
@@ -124,8 +124,9 @@ class DistributedNPCToonBase(DistributedToon.DistributedToon):
         self.d_setPageNumber(paragraph, pageNumber)
 
     def d_setPageNumber(self, paragraph, pageNumber):
-        timestamp = ClockDelta.globalClockDelta.getFrameNetworkTime()
-        self.sendUpdate('setPageNumber', [paragraph, pageNumber, timestamp])
+        # NPC dialogue pages belong to this client. Broadcasting them can
+        # advance or finish another toon's conversation with the same NPC.
+        pass
 
     def freeAvatar(self):
         base.localAvatar.posCamera(0, 0)
