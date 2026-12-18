@@ -26,6 +26,8 @@ class CogdoInterior(Place.Place):
           'walk']),
          State.State('battle', self.enterBattle, self.exitBattle, ['walk', 'died']),
          State.State('crane', self.enterCrane, self.exitCrane, ['walk',
+          'Game',
+          'stopped',
           'battle',
           'finalBattle',
           'died',

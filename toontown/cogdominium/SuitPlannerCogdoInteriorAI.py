@@ -8,3 +8,9 @@ class SuitPlannerCogdoInteriorAI(SuitPlannerInteriorAI):
 
     def _genSuitInfos(self, numFloors, bldgLevel, bldgTrack):
         SuitPlannerInteriorAI._genSuitInfos(self, self._cogdoLayout.getNumFloors(), bldgLevel, bldgTrack)
+        if bldgTrack == 'm' and self.suitInfos:
+            active = self.suitInfos[-1].get('activeSuits', [])
+            if active:
+                boss = max(active, key=lambda d: d['level'])
+                boss['type'] = 6
+                boss['level'] = max(6, min(10, boss['level']))
