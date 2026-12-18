@@ -84,6 +84,8 @@ def _browserData():
 
 
 def _envData():
+    if os.environ.get('OT_NATIVE_CLIENT') != '1':
+        return None
     raw = os.environ.get('OT_GAMECONFIG')
     if not raw:
         return None

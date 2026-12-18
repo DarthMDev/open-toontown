@@ -53,7 +53,7 @@ class LauncherBase(DirectObject):
             ltime[5])
         logPrefix = self.getLogFileName() + '-'
         dataDir = os.environ.get('OT_USER_DATA_DIR')
-        if dataDir:
+        if os.environ.get('OT_NATIVE_CLIENT') == '1' and dataDir:
             logsDir = os.path.join(dataDir, 'logs')
             os.makedirs(logsDir, exist_ok=True)
             logfile = os.path.join(logsDir, logPrefix + logSuffix + '.log')

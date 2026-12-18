@@ -116,6 +116,7 @@ def parse_args(argv=None):
 
 
 def main(argv=None):
+    os.environ['OT_NATIVE_CLIENT'] = '1'
     args = parse_args(argv)
     _ensure_overlay_on_path()
 
