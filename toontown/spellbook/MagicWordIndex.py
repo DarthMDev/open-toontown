@@ -307,16 +307,23 @@ class Inventory(MagicWord):
 
 class SOS(MagicWord):
     aliases = ['addsos']
-    desc = 'Gives you one SOS card by name or NPC ID.'
-    advancedDesc = 'Use sos Mr. Freeze or sos 3137. Names ignore case, spaces, and punctuation. Normal SOS inventory limits apply.'
+    desc = 'Gives you SOS cards by name or NPC ID, with an optional amount.'
+    advancedDesc = 'Use sos Mr. Freeze 5 or sos 3137 5. Amount defaults to 1. Names ignore case, spaces, and punctuation. Normal SOS inventory limits apply.'
     execLocation = MagicWordConfig.EXEC_LOC_SERVER
     affectRange = [MagicWordConfig.AFFECT_SELF]
-    arguments = [('card name or NPC ID', str, True)]
+    # Keep the entire input together so card names can contain spaces.
+    arguments = [('card name or NPC ID, followed by optional amount', str, True)]
 
     def handleWord(self, invoker, avId, toon, *args):
         from toontown.toon import NPCToons
 
         card = args[0].strip()
+        amount = 1
+        parts = card.rsplit(None, 1)
+        if len(parts) == 2 and re.fullmatch(r'[+-]?\d+', parts[1]):
+            card, amount = parts[0], int(parts[1])
+        if not 1 <= amount <= toon.maxCallsPerNPC:
+            return f'Amount must be between 1 and {toon.maxCallsPerNPC}.'
         if card.isdecimal():
             npcId = int(card)
             if npcId not in NPCToons.npcFriends:
@@ -338,9 +345,10 @@ class SOS(MagicWord):
         before = toon.NPCFriendsDict.get(npcId, 0)
         if before >= toon.maxCallsPerNPC:
             return f'You already have the maximum number of {name} cards.'
-        if not toon.attemptAddNPCFriend(npcId):
+        if not toon.attemptAddNPCFriend(npcId, numCalls=amount):
             return 'Your SOS inventory is full. Make room for another card first.'
-        return f'Added one {name} SOS card ({npcId}). You now have {toon.NPCFriendsDict[npcId]}.'
+        total = toon.NPCFriendsDict[npcId]
+        return f'Added {total - before} {name} SOS card(s) ({npcId}). You now have {total}.'
 
 
 class SetPinkSlips(MagicWord):
