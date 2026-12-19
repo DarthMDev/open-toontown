@@ -267,11 +267,20 @@ class DistributedGolfCourse(DistributedObject.DistributedObject, FSM, DelayDelet
         self.finishLoadingCourse()
         if not self.leaveButton:
             # The top center stays clear of the aim timer, scorecard, and touch pads.
+            buttonGui = loader.loadModel('phase_3/models/gui/quit_button')
             self.leaveButton = DirectButton(
-                parent=aspect2d, pos=(0, 0, 0.935), relief=DGG.RAISED,
+                parent=aspect2d, pos=(0, 0, 0.935), relief=None,
+                image=(buttonGui.find('**/QuitBtn_UP'),
+                       buttonGui.find('**/QuitBtn_DN'),
+                       buttonGui.find('**/QuitBtn_RLVR'),
+                       buttonGui.find('**/QuitBtn_UP')),
+                image_scale=(1.5, 1, 1.1), image3_color=(0.65, 0.65, 0.65, 1),
                 frameSize=(-0.32, 0.32, -0.055, 0.055),
                 text=TTLocalizer.GolfLeaveCourse, text_scale=0.052, text_pos=(0, -0.015),
+                text_font=ToontownGlobals.getInterfaceFont(),
+                text_fg=(0.2, 0.15, 0.05, 1), text3_fg=(0.35, 0.35, 0.35, 1),
                 command=self.confirmLeaveCourse)
+            buttonGui.removeNode()
 
     def confirmLeaveCourse(self):
         if self.state != 'PlayHole' or self.leavePending or self.leaveDialog:
