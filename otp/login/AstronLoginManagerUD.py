@@ -24,7 +24,7 @@ from otp.login import NameJudge
 from toontown.makeatoon import Makeover
 from toontown.makeatoon.NameGenerator import NameGenerator
 from toontown.toon.ToonDNA import ToonDNA
-from toontown.toonbase import TTLocalizer
+from toontown.toonbase import TTLocalizer, ToontownGlobals
 
 # the moderator panel (docker/auth_service.py) marks banned accounts in the sign-in list
 USERS_FILE = '/ot/data/users.json'
@@ -1000,8 +1000,15 @@ class LoadAvatarOperation(AvatarOperation):
         accessLevel = OTPGlobals.AccessLevelName2Int.get(accessLevel, 0)
 
         if not alreadyActive:
+            activationFields = {'setAccessLevel': (accessLevel,)}
+            hoodsVisited = self.avatar.get('setHoodsVisited', ([],))[0]
+            teleportAccess = list(self.avatar.get('setTeleportAccess', ([],))[0])
+            # Include the unlock in the initial owner generate, before district arrival.
+            if ToontownGlobals.OutdoorZone in hoodsVisited and ToontownGlobals.OutdoorZone not in teleportAccess:
+                teleportAccess.append(ToontownGlobals.OutdoorZone)
+                activationFields['setTeleportAccess'] = (teleportAccess,)
             self.loginManager.air.sendActivate(self.avId, 0, 0, self.loginManager.air.dclassesByName['DistributedToonUD'],
-                                               {'setAccessLevel': (accessLevel,)})
+                                               activationFields)
 
         datagram = PyDatagram()
         datagram.addServerHeader(channel, self.loginManager.air.ourChannel, CLIENTAGENT_OPEN_CHANNEL)
