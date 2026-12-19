@@ -8,9 +8,8 @@ class DistributedNPCClerkAI(DistributedNPCToonBaseAI):
 
     def __init__(self, air, npcId):
         DistributedNPCToonBaseAI.__init__(self, air, npcId)
-        self.timedOut = 0
-        self.shoppingStamp = None
-        self.lastRestock = None
+        self.shoppingStamps = {}
+        self.lastRestocks = {}
 
     def delete(self):
         taskMgr.remove(self.uniqueName('clearMovie'))
@@ -24,61 +23,62 @@ class DistributedNPCClerkAI(DistributedNPCToonBaseAI):
         if av is None:
             self.notify.warning('toon isnt there! toon: %s' % avId)
             return
-        if self.isBusy():
+        if self.isBusy(avId):
             self.freeAvatar(avId)
             return
-        # A preset can discard extras without spending any pocket beans. The
-        # stock broke shopping mode still disables ordinary individual buys.
+        # A preset can discard extras without spending any pocket beans.
         self.sendStartMovie(avId)
 
     def sendStartMovie(self, avId):
-        self.busy = avId
+        if avId not in self.busy:
+            self.busy.append(avId)
         self.acceptOnce(self.air.getAvatarExitEvent(avId), self.__handleUnexpectedExit, extraArgs=[avId])
-        self.shoppingStamp = ClockDelta.globalClockDelta.getRealNetworkTime()
-        self.lastRestock = None
-        self.sendUpdate('setMovie', [NPCToons.PURCHASE_MOVIE_START,
+        self.shoppingStamps[avId] = ClockDelta.globalClockDelta.getRealNetworkTime()
+        self.lastRestocks.pop(avId, None)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.PURCHASE_MOVIE_START,
          self.npcId,
          avId,
-         self.shoppingStamp])
-        taskMgr.doMethodLater(NPCToons.CLERK_COUNTDOWN_TIME, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+         self.shoppingStamps[avId]])
+        self.scheduleMovieTimeout(avId, NPCToons.CLERK_COUNTDOWN_TIME, self.sendTimeoutMovie)
 
-    def sendTimeoutMovie(self, task):
-        self.timedOut = 1
-        self.sendUpdate('setMovie', [NPCToons.PURCHASE_MOVIE_TIMEOUT,
+    def sendTimeoutMovie(self, avId, task=None):
+        if avId not in self.busy:
+            return Task.done
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.PURCHASE_MOVIE_TIMEOUT,
          self.npcId,
-         self.busy,
+         avId,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
-        self.sendClearMovie(None)
+        self.sendClearMovie(avId)
         return Task.done
 
-    def sendClearMovie(self, task):
-        taskMgr.remove(self.uniqueName('clearMovie'))
-        self.ignore(self.air.getAvatarExitEvent(self.busy))
-        self.busy = 0
-        self.timedOut = 0
-        self.shoppingStamp = None
-        self.lastRestock = None
-        self.sendUpdate('setMovie', [NPCToons.PURCHASE_MOVIE_CLEAR,
+    def sendClearMovie(self, avId, task=None):
+        if avId not in self.busy:
+            return Task.done
+        self.cancelMovieTimeout(avId)
+        self.ignore(self.air.getAvatarExitEvent(avId))
+        self.busy.remove(avId)
+        self.shoppingStamps.pop(avId, None)
+        self.lastRestocks.pop(avId, None)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.PURCHASE_MOVIE_CLEAR,
          self.npcId,
-         0,
+         avId,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         return Task.done
 
     def completePurchase(self, avId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.PURCHASE_MOVIE_COMPLETE,
+        if avId not in self.busy:
+            self.busy.append(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.PURCHASE_MOVIE_COMPLETE,
          self.npcId,
          avId,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
-        self.sendClearMovie(None)
+        self.sendClearMovie(avId)
         return
 
     def setInventory(self, blob, newMoney, done):
         avId = self.air.getAvatarIdFromSender()
-        if self.busy != avId:
-            if self.busy != 0:
-                self.air.writeServerEvent('suspicious', avId, 'DistributedNPCClerkAI.setInventory busy with %s' % self.busy)
-                self.notify.warning('setInventory from unknown avId: %s busy: %s' % (avId, self.busy))
+        if avId not in self.busy:
+            # The client may finish shopping after its server-side timeout.
             return
         if avId in self.air.doId2do:
             av = self.air.doId2do[avId]
@@ -94,9 +94,8 @@ class DistributedNPCClerkAI(DistributedNPCToonBaseAI):
                 self.notify.warning('Avatar ' + str(avId) + ' attempted an invalid purchase.')
                 av.d_setInventory(av.inventory.makeNetString())
                 av.d_setMoney(av.getMoney())
-        if self.timedOut:
-            return
         if done:
+            self.cancelMovieTimeout(avId)
             self.completePurchase(avId)
 
     def requestPresetRestock(self, shoppingStamp, requestId, mode, target, additions, removals, cost):
@@ -104,14 +103,15 @@ class DistributedNPCClerkAI(DistributedNPCToonBaseAI):
         av = self.air.doId2do.get(avId)
         if not av or not av.inventory:
             return
-        if (not avId or self.busy != avId or self.timedOut or self.shoppingStamp != shoppingStamp
+        if (not avId or avId not in self.busy or self.shoppingStamps.get(avId) != shoppingStamp
                 or av.getLocation() != self.getLocation()):
             self.sendUpdateToAvatarId(avId, 'presetRestockResult',
                                       [requestId, GagPresets.CLOSED, b'', 0])
             return
-        if self.lastRestock and requestId <= self.lastRestock[0]:
-            if requestId == self.lastRestock[0]:
-                self.sendUpdateToAvatarId(avId, 'presetRestockResult', self.lastRestock)
+        lastRestock = self.lastRestocks.get(avId)
+        if lastRestock and requestId <= lastRestock[0]:
+            if requestId == lastRestock[0]:
+                self.sendUpdateToAvatarId(avId, 'presetRestockResult', lastRestock)
             return
 
         quote = GagPresets.quote(av, target, mode)
@@ -126,10 +126,10 @@ class DistributedNPCClerkAI(DistributedNPCToonBaseAI):
         else:
             av.d_setInventory(av.getInventory())
             av.d_setMoney(av.getMoney())
-        self.lastRestock = [requestId, status, av.getInventory(), av.getMoney()]
-        self.sendUpdateToAvatarId(avId, 'presetRestockResult', self.lastRestock)
+        self.lastRestocks[avId] = [requestId, status, av.getInventory(), av.getMoney()]
+        self.sendUpdateToAvatarId(avId, 'presetRestockResult', self.lastRestocks[avId])
 
     def __handleUnexpectedExit(self, avId):
-        if self.busy == avId:
-            self.notify.warning('avatar:' + str(avId) + ' has exited unexpectedly')
-            self.sendTimeoutMovie(None)
+        self.notify.warning('avatar:' + str(avId) + ' has exited unexpectedly')
+        self.sendTimeoutMovie(avId)
+        return

@@ -54,6 +54,8 @@ class DistributedNPCKartClerk(DistributedNPCToonBase):
         return
 
     def resetKartShopClerk(self):
+        if not self.isLocalToon:
+            return
         self.ignoreAll()
         taskMgr.remove(self.uniqueName('popupKartShopGUI'))
         if self.lerpCameraSeq:
@@ -75,6 +77,8 @@ class DistributedNPCKartClerk(DistributedNPCToonBase):
             self.ignore(event)
 
     def setMovie(self, mode, npcId, avId, extraArgs, timestamp):
+        if avId != base.localAvatar.doId:
+            return
         timeStamp = ClockDelta.globalClockDelta.localElapsedTime(timestamp)
         self.remain = NPCToons.CLERK_COUNTDOWN_TIME - timeStamp
         self.npcId = npcId
