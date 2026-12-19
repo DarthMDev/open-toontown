@@ -1,0 +1,189 @@
+name: Native PC Client (Nuitka)
+
+on:
+  push:
+    tags: ['native-v*']
+  pull_request:
+    branches: [anywhere, develop]
+    paths:
+      - 'native/**'
+      - 'tests/test_native_client.py'
+      - '.github/workflows/native-client.yml'
+      - 'toontown/toonbase/GameConfig.py'
+      - 'toontown/toonbase/ToonBase.py'
+      - 'otp/settings/Settings.py'
+      - 'otp/launcher/LauncherBase.py'
+  workflow_dispatch:
+    inputs:
+      lto:
+        description: 'Enable Link-Time Optimization (--lto=yes)'
+        type: boolean
+        default: false
+      full_build:
+        description: 'Run full Nuitka build on manual dispatch'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  unit-checks:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install runtime dependencies and direct overlay
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --pre --extra-index-url https://archive.panda3d.org/simple/ "panda3d>=1.11.0.dev0"
+          python -m pip install -r native/requirements-build.txt
+          SITE_DIR=$(python -c "import site; print(site.getsitepackages()[0])")
+          cp -r docker/overlay/direct/* "$SITE_DIR/direct/"
+
+      - name: Compile check and tests
+        run: |
+          python -m py_compile toontown/toonbase/GameConfig.py otp/settings/Settings.py otp/launcher/LauncherBase.py toontown/toonbase/ToonBase.py native/*.py
+          python -m native.main --selftest
+          python native/build.py --dry-run
+
+  prepare-release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - name: Extract version from tag
+        id: ver
+        run: |
+          VERSION="${GITHUB_REF_NAME#native-v}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "Native Client v${{ steps.ver.outputs.version }}" --notes "Native PC client binaries (Windows, Linux, macOS)."
+
+  build:
+    if: github.event_name != 'pull_request' && (github.ref_type == 'tag' || inputs.full_build)
+    needs: [unit-checks]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            plat: win64
+            ext: zip
+          - os: ubuntu-22.04
+            plat: linux64
+            ext: tar.gz
+          - os: macos-latest
+            plat: macos-arm64
+            ext: zip
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Linux system libraries
+        if: matrix.plat == 'linux64'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb patchelf ccache libgl1 libopenal1 libx11-6 libxrandr2 libxcursor1
+
+      - name: Install macOS build helpers
+        if: matrix.plat == 'macos-arm64'
+        run: brew install ccache
+
+      - name: Install Panda3D, direct overlay, and Nuitka
+        shell: bash
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --pre --extra-index-url https://archive.panda3d.org/simple/ "panda3d>=1.11.0.dev0"
+          python -m pip install -r native/requirements-build.txt
+          SITE_DIR=$(python -c "import site; print(site.getsitepackages()[0])")
+          cp -r docker/overlay/direct/* "$SITE_DIR/direct/"
+
+      - name: Cache Nuitka C build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/Nuitka
+            ~/.cache/ccache
+            ~/Library/Caches/Nuitka
+            ~/Library/Caches/ccache
+            %LOCALAPPDATA%\Nuitka\Nuitka\Cache
+          key: nuitka-${{ matrix.plat }}-${{ hashFiles('native/requirements-build.txt') }}-${{ github.sha }}
+          restore-keys: |
+            nuitka-${{ matrix.plat }}-${{ hashFiles('native/requirements-build.txt') }}-
+            nuitka-${{ matrix.plat }}-
+
+      - name: Determine version and build with Nuitka
+        shell: bash
+        env:
+          TTA_UPDATE_KEY: ${{ secrets.TTA_UPDATE_KEY }}
+        run: |
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#native-v}"
+            LTO="yes"
+          else
+            VERSION=$(python -c "import native; print(native.CLIENT_VERSION)")
+            LTO="${{ inputs.lto && 'yes' || 'no' }}"
+          fi
+          SIGN_ARG=""
+          if [ -n "$TTA_UPDATE_KEY" ]; then
+            printf '%s' "$TTA_UPDATE_KEY" > "$RUNNER_TEMP/update.key"
+            SIGN_ARG="--sign-key $RUNNER_TEMP/update.key"
+          fi
+          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/ToontownAnywhere-Client-$VERSION-${{ matrix.plat }}.${{ matrix.ext }}"
+          python native/build.py --platform "${{ matrix.plat }}" --version "$VERSION" --lto "$LTO" --url "$URL" $SIGN_ARG
+          rm -f "$RUNNER_TEMP/update.key"
+
+      - name: Smoke test compiled binary
+        shell: bash
+        run: |
+          export TTA_SELFTEST_OUT="$RUNNER_TEMP/selftest.txt"
+          DIST_DIR="dist/native/build-${{ matrix.plat }}/main.dist"
+          if [ "${{ matrix.plat }}" = "win64" ]; then
+            "$DIST_DIR/ToontownAnywhere.exe" --selftest
+          elif [ "${{ matrix.plat }}" = "linux64" ]; then
+            xvfb-run -a "$DIST_DIR/ToontownAnywhere" --selftest
+          else
+            "$DIST_DIR/ToontownAnywhere" --selftest
+          fi
+          cat "$TTA_SELFTEST_OUT"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-client-${{ matrix.plat }}
+          path: dist/native/release/*
+          retention-days: 7
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [prepare-release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built release assets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: native-client-*
+          merge-multiple: true
+          path: release-assets
+
+      - name: Upload assets and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "$GITHUB_REF_NAME" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
+          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false --latest

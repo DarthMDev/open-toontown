@@ -19,6 +19,16 @@ RECHECK_SECONDS = 5.0
 
 _server = {'checked': 0.0, 'mtime': None, 'data': {}}
 _browser = {'data': None}
+_env = {'raw': None, 'data': None}
+
+
+def resetCache():
+    _server['checked'] = 0.0
+    _server['mtime'] = None
+    _server['data'] = {}
+    _browser['data'] = None
+    _env['raw'] = None
+    _env['data'] = None
 
 
 def _isNumber(value):
@@ -73,9 +83,29 @@ def _browserData():
     return _browser['data']
 
 
+def _envData():
+    if os.environ.get('OT_NATIVE_CLIENT') != '1':
+        return None
+    raw = os.environ.get('OT_GAMECONFIG')
+    if not raw:
+        return None
+    if raw != _env['raw']:
+        try:
+            data = json.loads(raw)
+            _env['data'] = data if isinstance(data, dict) else {}
+        except ValueError:
+            _env['data'] = {}
+        _env['raw'] = raw
+    return _env['data']
+
+
 def get(key, default):
     """The setting called key, or default when it is missing or is not a sensible value (a number must be 0 or more)."""
-    data = _browserData() if sys.platform == 'emscripten' else _serverData()
+    if sys.platform == 'emscripten':
+        data = _browserData()
+    else:
+        envData = _envData()
+        data = envData if envData is not None else _serverData()
     value = data.get(key)
     if _isNumber(default):
         return value if _isNumber(value) and value >= 0 else default

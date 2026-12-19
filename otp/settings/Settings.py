@@ -10,7 +10,11 @@ class Settings:
 
     def __init__(self):
         self.__settings = {}
-        self.__filename = 'useropt.json'
+        dataDir = os.environ.get('OT_USER_DATA_DIR')
+        if sys.platform != 'emscripten' and os.environ.get('OT_NATIVE_CLIENT') == '1' and dataDir:
+            self.__filename = os.path.join(dataDir, 'useropt.json')
+        else:
+            self.__filename = 'useropt.json'
         self.__storage = None
         self.__storageKey = None
         if sys.platform == 'emscripten':
@@ -57,6 +61,9 @@ class Settings:
                 return self.__stored() == value
             except Exception:
                 return False
+        parent = os.path.dirname(self.__filename)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         with open(self.__filename, 'w+') as f:
             json.dump(self.__settings, f, indent=4)
         return sys.platform != 'emscripten'
