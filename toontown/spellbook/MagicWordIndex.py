@@ -305,6 +305,44 @@ class Inventory(MagicWord):
             toon.d_setInventory(toon.inventory.makeNetString())
             return ("Zeroing inventory for " + toon.getName() + ".")
 
+class SOS(MagicWord):
+    aliases = ['addsos']
+    desc = 'Gives you one SOS card by name or NPC ID.'
+    advancedDesc = 'Use sos Mr. Freeze or sos 3137. Names ignore case, spaces, and punctuation. Normal SOS inventory limits apply.'
+    execLocation = MagicWordConfig.EXEC_LOC_SERVER
+    affectRange = [MagicWordConfig.AFFECT_SELF]
+    arguments = [('card name or NPC ID', str, True)]
+
+    def handleWord(self, invoker, avId, toon, *args):
+        from toontown.toon import NPCToons
+
+        card = args[0].strip()
+        if card.isdecimal():
+            npcId = int(card)
+            if npcId not in NPCToons.npcFriends:
+                return f'NPC {npcId} is not an SOS card.'
+        else:
+            def normalize(name):
+                return ''.join(char for char in name.casefold() if char.isalnum())
+
+            name = normalize(card)
+            matches = [npcId for npcId in NPCToons.npcFriends
+                       if name and normalize(NPCToons.getNPCName(npcId)) == name]
+            if not matches:
+                return f'Unknown SOS card: {card}. Use a full card name or NPC ID.'
+            if len(matches) > 1:
+                return 'Multiple SOS cards match that name. Use an NPC ID: ' + ', '.join(map(str, matches))
+            npcId = matches[0]
+
+        name = NPCToons.getNPCName(npcId)
+        before = toon.NPCFriendsDict.get(npcId, 0)
+        if before >= toon.maxCallsPerNPC:
+            return f'You already have the maximum number of {name} cards.'
+        if not toon.attemptAddNPCFriend(npcId):
+            return 'Your SOS inventory is full. Make room for another card first.'
+        return f'Added one {name} SOS card ({npcId}). You now have {toon.NPCFriendsDict[npcId]}.'
+
+
 class SetPinkSlips(MagicWord):
     # this command gives the target toon the specified amount of pink slips
     # default is 255
