@@ -73,14 +73,19 @@ class TrunkGUI(StateData.StateData):
         self.hatFrame = addFrame(0.1, TTLocalizer.TrunkHatGUI)
         self.hatLButton = addButton(self.hatFrame, halfButtonScale, halfButtonHoverScale, -0.2, self.swapHat, -1)
         self.hatRButton = addButton(self.hatFrame, halfButtonInvertScale, halfButtonInvertHoverScale, 0.2, self.swapHat, 1)
+        # Plain check box under the Shoes row; box art is the one the party host page uses.
+        hostingGui = loader.loadModel('phase_4/models/parties/schtickerbookHostingGUI')
+        self.hideEarsFrame = DirectFrame(parent=self.parentFrame, relief=None, pos=(0.04, 0, -0.92))
         self.hideEarsButton = DirectCheckButton(
-            parent=self.parentFrame, pos=(0, 0, .26), frameSize=(-.216, .216, -.05, .05),
-            frameColor=(.96, .91, .70, 1), text=TTLocalizer.TrunkHideEars,
-            text_font=ToontownGlobals.getInterfaceFont(), text_scale=.06, text_pos=(.032, -.018),
-            indicator_pos=(-.153, 0, -.005), indicator_text_scale=.064,
+            parent=self.hideEarsFrame, relief=None, scale=0.1, boxBorder=0.08,
+            boxImage=(hostingGui.find('**/unchecked_button'), hostingGui.find('**/checked_button'), None),
+            boxImageScale=12, boxRelief=None, indicator_pos=(-1.4, 0, 0),
+            text=TTLocalizer.TrunkHideEars, text_font=ToontownGlobals.getInterfaceFont(),
+            text_scale=0.6, text_fg=(1, 1, 1, 1), text_shadow=(0, 0, 0, 1), text_align=TextNode.ALeft, text_pos=(-0.7, -0.2),
             command=self.changeHatEarPreview,
         )
-        self.hideEarsButton.hide()
+        hostingGui.removeNode()
+        self.hideEarsFrame.hide()
         self.glassesFrame = addFrame(-0.15, TTLocalizer.TrunkGlassesGUI)
         self.glassesLButton = addButton(self.glassesFrame, halfButtonScale, halfButtonHoverScale, -0.2, self.swapGlasses, -1)
         self.glassesRButton = addButton(self.glassesFrame, halfButtonInvertScale, halfButtonInvertHoverScale, 0.2, self.swapGlasses, 1)
@@ -331,10 +336,10 @@ class TrunkGUI(StateData.StateData):
             mode = self.hatEarEdits.get(hat, self.toon.getHatEarOverride(hat))
             self.toon.previewHatEars((*hat, mode))
             self.hideEarsButton['indicatorValue'] = int(ToonDNA.hatHidesEars(hat, mode))
-            self.hideEarsButton.show()
+            self.hideEarsFrame.show()
         else:
             self.toon.previewHatEars(None)
-            self.hideEarsButton.hide()
+            self.hideEarsFrame.hide()
 
     def changeHatEarPreview(self, hidden):
         hat = self.hats[self.hatChoice]
