@@ -17,6 +17,7 @@ from direct.showbase import RandomNumGen
 from toontown.toonbase import ToontownTimer
 from toontown.toonbase import ToontownGlobals
 from toontown.toonbase import TTLocalizer
+import traceback
 import time
 
 class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
@@ -33,32 +34,54 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
         self.cardId = 0
         self.jackpot = 0
         self.pond = None
-        self.spot = None
+        self.pondRequest = None
+        self.pendingState = None
         self.card = None
-        self.hasEntered = 0
+        self.cardRoot = None
+        self.phaseStamp = None
         self.initGameState = None
         self.lastCatch = None
+        self.markPending = False
         self.typeId = BingoGlobals.NORMAL_CARD
         return
 
     def generate(self):
         DistributedObject.DistributedObject.generate(self)
-        self.card = BingoCardGui.BingoCardGui()
-        self.card.reparentTo(aspect2d, 1)
-        self.card.hideNextGameTimer()
+        self.accept('gotTimeSync', self.refreshTimer)
         self.notify.debug('generate: DistributedPondBingoManager')
 
-    def delete(self):
-        del self.pond.pondBingoMgr
-        self.pond.pondBingoMgr = None
-        del self.pond
+    def __makeCardGui(self):
+        if self.card is not None:
+            return
+        self.cardRoot = aspect2d.attachNewNode(self.uniqueName('bingoCard'), 1)
+        try:
+            self.card = BingoCardGui.BingoCardGui(parent=self.cardRoot)
+        except Exception:
+            self.cardRoot.removeNode()
+            self.cardRoot = None
+            raise
+
+    def disable(self):
+        self.ignore('gotTimeSync')
+        if self.pondRequest is not None:
+            self.cr.relatedObjectMgr.abortRequest(self.pondRequest)
+            self.pondRequest = None
+        self.pendingState = None
+        self.leaveSpot()
+        if self.pond is not None and self.pond.getPondBingoManager() is self:
+            self.pond.removePondBingoManager()
         self.pond = None
-        FSM.FSM.cleanup(self)
-        self.card.destroy()
-        del self.card
-        self.notify.debug('delete: Deleting Local PondManager %s' % self.doId)
-        DistributedObject.DistributedObject.delete(self)
-        return
+        try:
+            if self.card is not None:
+                self.card.destroy()
+        except Exception:
+            self.notify.warning('Bingo card disposal failed:\n%s' % traceback.format_exc())
+        finally:
+            self.card = None
+            if self.cardRoot is not None:
+                self.cardRoot.removeNode()
+                self.cardRoot = None
+            DistributedObject.DistributedObject.disable(self)
 
     def d_cardUpdate(self, cellId, genus, species):
         self.sendUpdate('cardUpdate', [self.cardId,
@@ -75,32 +98,36 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
         self.tileSeed = tileSeed
         self.jackpot = BingoGlobals.getJackpot(typeId)
         self.initGameState = gameState
+        # A Playing update already supplied the start stamp. If the payload
+        # arrives afterward, finish that same round without restarting its clock.
+        if self.state == 'Playing' and self.card and self.card.getGame() is None:
+            try:
+                self.__startCard()
+            except Exception:
+                self.notify.warning('Bingo card initialization failed:\n%s' % traceback.format_exc())
+                self.leaveSpot()
 
     def checkForUpdate(self, cellId):
-        if self.lastCatch is not None:
-            genus = self.lastCatch[0]
-            species = self.lastCatch[1]
+        if self.state == 'Playing' and self.lastCatch is not None and not self.markPending:
+            genus, species = self.lastCatch
+            self.markPending = True
             self.d_cardUpdate(cellId, genus, species)
-            success = self.card.cellUpdateCheck(cellId, genus, species)
-            if success == BingoGlobals.WIN:
-                self.lastCatch = None
-                self.enableBingo()
-                self.pond.getLocalToonSpot().cleanupFishPanel()
-                self.pond.getLocalToonSpot().hideBootPanel()
-            elif success == BingoGlobals.UPDATE:
-                self.lastCatch = None
-                self.pond.getLocalToonSpot().cleanupFishPanel()
-                self.pond.getLocalToonSpot().hideBootPanel()
-        else:
-            self.notify.warning('CheckForWin: Attempt to Play Cell without a valid catch.')
-        return
 
-    def updateGameState(self, gameState, cellId):
-        game = self.card.getGame()
-        if game is not None:
-            game.setGameState(gameState)
-            self.card.cellUpdate(cellId)
-        return
+    def updateGameState(self, gameState, result):
+        if self.state != 'Playing' or not self.card or self.card.getGame() is None:
+            return
+        self.card.applyGameState(gameState)
+        if self.card.checkForBingo():
+            self.enableBingo()
+        if result != BingoGlobals.MARK_SYNC and self.markPending:
+            self.markPending = False
+            if result == BingoGlobals.MARK_ACCEPTED:
+                self.lastCatch = None
+                self.card.stopCellBlinking()
+                spot = self.pond.getLocalToonSpot()
+                if spot is not None:
+                    spot.cleanupFishPanel()
+                    spot.hideBootPanel()
 
     def __generateCard(self):
         self.notify.debug('__generateCard: %s' % self.typeId)
@@ -114,72 +141,108 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
         self.card.setProp('image_color', VBase4(color[0], color[1], color[2], color[3]))
         color = BingoGlobals.getButtonColor(self.typeId)
         self.card.bingo.setProp('image_color', VBase4(color[0], color[1], color[2], color[3]))
-        if self.hasEntered:
-            self.card.loadCard()
-            self.card.show()
-        else:
-            self.card.hide()
+        self.card.loadCard()
 
     def showCard(self):
-        if (self.state != 'Off' or self.state != 'CloseEvent') and self.card.getGame():
-            self.card.loadCard()
-            self.card.show()
-        elif self.state == 'GameOver':
-            self.card.show()
-        elif self.state == 'Reward':
-            self.card.show()
-        elif self.state == 'WaitCountdown':
-            self.card.show()
-            self.card.showNextGameTimer(TTLocalizer.FishBingoNextGame)
-        elif self.state == 'Intermission':
-            self.card.showNextGameTimer(TTLocalizer.FishBingoIntermission)
-            self.card.show()
-        self.hasEntered = 1
+        spot = self.pond.getLocalToonSpot() if self.pond else None
+        if (self.card and spot and spot.localToonFishing
+                and self.getCurrentOrNextState() in ('WaitCountdown', 'Playing', 'Reward', 'GameOver', 'Intermission')):
+            # The cast HUD can be detached temporarily while the Toon remains
+            # seated. Only the cast layout needs that HUD to be ready.
+            if spot.isBingoGuiReady():
+                try:
+                    spot.setCastGui(animate=False)
+                except Exception:
+                    self.notify.warning('Bingo cast layout failed at pond %s:\n%s' %
+                                        (self.pond.doId, traceback.format_exc()))
+            try:
+                self.card.show()
+            except Exception:
+                if self.isInTransition():
+                    raise
+                self.notify.warning('Bingo display failed at pond %s:\n%s' % (self.pond.doId, traceback.format_exc()))
+                self.leaveSpot()
+
+    def leaveSpot(self):
+        if self.cardRoot is not None:
+            self.cardRoot.hide()
+        try:
+            if not self.isInTransition():
+                self.cleanup()
+        except Exception:
+            self.notify.warning('Bingo cleanup failed:\n%s' % traceback.format_exc())
+        try:
+            if self.pond and self.pond.getPondBingoManager() is self:
+                self.pond.resetSpotGui()
+        except Exception:
+            self.notify.warning('Fishing layout reset failed:\n%s' % traceback.format_exc())
 
     def __cardChoice(self):
         return self.cardTypeDict.get(self.typeId)()
 
     def checkForBingo(self):
-        success = self.card.checkForBingo()
-        if success:
+        if self.state == 'Playing' and self.card.checkForBingo():
             self.d_bingoCall()
-            self.request('Reward')
 
     def enableBingo(self):
         self.card.setBingo(DGG.NORMAL, self.checkForBingo)
 
     def setPondDoId(self, pondId):
-        self.pond = base.cr.doId2do[pondId]
-        self.pond.setPondBingoManager(self)
+        self.pondRequest = self.cr.relatedObjectMgr.requestObjects([pondId], eachCallback=self.__gotPond)
+
+    def __gotPond(self, pond):
+        self.pondRequest = None
+        self.pond = pond
+        pond.setPondBingoManager(self)
+        if self.pendingState is not None:
+            state, stamp = self.pendingState
+            self.pendingState = None
+            self.setState(state, stamp)
 
     def setState(self, state, timeStamp):
         self.notify.debug('State change: %s -> %s' % (self.state, state))
-        self.request(state, timeStamp)
+        if self.pond is None:
+            self.pendingState = (state, timeStamp)
+            return
+        if state == 'Off':
+            self.leaveSpot()
+            return
+        try:
+            self.__makeCardGui()
+            self.cardRoot.show()
+            self.request(state, timeStamp)
+        except Exception:
+            self.notify.warning('Bingo transition to %s failed at pond %s:\n%s' %
+                                (state, self.pond.doId, traceback.format_exc()))
+            self.leaveSpot()
 
     def setLastCatch(self, catch):
-        self.lastCatch = catch
-        self.card.fishCaught(catch)
+        if self.state == 'Playing':
+            self.lastCatch = catch
+            self.markPending = False
+            self.card.fishCaught(catch)
 
     def castingStarted(self):
+        self.lastCatch = None
+        self.markPending = False
         if self.card:
             self.card.castingStarted()
-
-    def setSpot(self, spot):
-        self.spot = spot
 
     def setJackpot(self, jackpot):
         self.jackpot = jackpot
 
     def enterOff(self):
         self.notify.debug('enterOff: Enter Off State')
-        del self.spot
-        self.spot = None
-        if self.card.getGame:
-            self.card.removeGame()
-        self.card.hide()
-        self.card.stopNextGameTimer()
-        self.hasEntered = 0
+        self.phaseStamp = None
+        self.initGameState = None
         self.lastCatch = None
+        self.markPending = False
+        if self.card:
+            self.card.stopNextGameTimer()
+            self.card.resetGameTimer()
+            self.card.hideNextGameTimer()
+            self.card.hide()
+            self.card.removeGame()
         return
 
     def filterOff(self, request, args):
@@ -188,8 +251,6 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
         elif request == 'WaitCountdown':
             return (request, args)
         elif request == 'Playing':
-            self.__generateCard()
-            self.card.setJackpotText(str(self.jackpot))
             return (request, args)
         elif request == 'Intermission':
             return (request, args)
@@ -206,10 +267,9 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
     def enterIntro(self, args = None):
         self.notify.debug('enterIntro: Enter Intro State')
         self.pond.setSpotGui()
-        self.hasEntered = 1
 
     def filterIntro(self, request, args):
-        if request == 'WaitCountdown':
+        if request in ('WaitCountdown', 'Playing', 'GameOver'):
             return (request, args)
         else:
             self.notify.debug('filterIntro: Invalid State Transition from Intro to %s' % request)
@@ -219,33 +279,56 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
 
     def enterWaitCountdown(self, timeStamp):
         self.notify.debug('enterWaitCountdown: Enter WaitCountdown State')
-        time = BingoGlobals.TIMEOUT_SESSION - globalClockDelta.localElapsedTime(timeStamp[0])
-        self.card.startNextGameCountdown(time)
-        if self.hasEntered:
-            self.card.showNextGameTimer(TTLocalizer.FishBingoNextGame)
+        self.phaseStamp = timeStamp[0]
+        self.refreshTimer()
+        self.showCard()
 
     def filterWaitCountdown(self, request, args):
-        if request == 'Playing':
+        if request in ('Playing', 'GameOver'):
             return (request, args)
         else:
             self.notify.debug('filterOff: Invalid State Transition from WaitCountdown to %s' % request)
 
     def exitWaitCountdown(self):
         self.notify.debug('exitWaitCountdown: Exit WaitCountdown State')
-        if self.pond:
-            self.__generateCard()
-            self.card.setJackpotText(str(self.jackpot))
-            self.card.resetGameTimer()
-            self.card.hideNextGameTimer()
+        self.card.stopNextGameTimer()
+        self.card.hideNextGameTimer()
 
     def enterPlaying(self, timeStamp):
         self.notify.debug('enterPlaying: Enter Playing State')
         self.lastCatch = None
-        session = BingoGlobals.getGameTime(self.typeId)
-        time = session - globalClockDelta.localElapsedTime(timeStamp[0])
-        self.card.startGameCountdown(time)
+        self.markPending = False
+        self.phaseStamp = timeStamp[0]
+        if self.initGameState is not None:
+            self.__startCard()
+
+    def __startCard(self):
+        self.__generateCard()
+        self.initGameState = None
+        self.card.setJackpotText(str(self.jackpot))
         self.card.enableCard(self.checkForUpdate)
-        return
+        if self.card.checkForBingo():
+            self.enableBingo()
+        self.refreshTimer()
+        self.showCard()
+
+    def refreshTimer(self):
+        state = self.getCurrentOrNextState()
+        if state not in ('WaitCountdown', 'Playing') or self.phaseStamp is None:
+            return
+        if state == 'Playing' and self.card.getGame() is None:
+            return
+        if globalClockDelta.getUncertainty() is None:
+            return
+        now = globalClockDelta.globalClock.getRealTime()
+        started = globalClockDelta.networkToLocalTime(self.phaseStamp, now, bits=16)
+        elapsed = max(0.0, now - started)
+        if state == 'WaitCountdown':
+            self.card.startNextGameCountdown(max(0.0, BingoGlobals.TIMEOUT_SESSION - elapsed))
+            self.card.showNextGameTimer(TTLocalizer.FishBingoNextGame)
+        else:
+            remaining = max(0.0, BingoGlobals.getGameTime(self.typeId) - elapsed)
+            self.card.startGameCountdown(remaining)
 
     def filterPlaying(self, request, args):
         if request == 'Reward':
@@ -265,10 +348,12 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
             self.card.setBingo()
             self.card.removeGame()
             self.card.setGameOver(TTLocalizer.FishBingoVictory)
-        localToonSpot = self.pond.getLocalToonSpot()
-        if localToonSpot:
-            localToonSpot.setJarAmount(self.jackpot)
+        spot = self.pond.getLocalToonSpot()
+        if spot:
+            spot.setJarAmount(self.jackpot)
         self.jackpot = 0
+        self.lastCatch = None
+        self.showCard()
 
     def filterReward(self, request, args):
         if request == 'WaitCountdown':
@@ -291,6 +376,8 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
         self.card.setBingo()
         self.card.removeGame()
         self.card.setGameOver(TTLocalizer.FishBingoGameOver)
+        self.lastCatch = None
+        self.showCard()
 
     def filterGameOver(self, request, args):
         if request == 'WaitCountdown':
@@ -311,8 +398,8 @@ class DistributedPondBingoManager(DistributedObject.DistributedObject, FSM.FSM):
 
     def enterIntermission(self, timeStamp):
         self.notify.debug('enterIntermission: Enter Intermission State')
-        if self.hasEntered:
-            self.card.showNextGameTimer(TTLocalizer.FishBingoIntermission)
+        self.card.showNextGameTimer(TTLocalizer.FishBingoIntermission)
+        self.showCard()
         self.notify.debug('enterIntermission: timestamp %s' % timeStamp[0])
         elapsedTime = globalClockDelta.localElapsedTime(timeStamp[0])
         self.notify.debug('enterIntermission: elapsedTime %s' % elapsedTime)

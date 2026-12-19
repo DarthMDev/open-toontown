@@ -88,6 +88,8 @@ class DistributedFishingSpotAI(DistributedObjectAI):
         if av.isFishTankFull() or not av.takeMoney(FishGlobals.getCastCost(rod), False):
             self.casting = False
             return
+        if self.pond.bingoMgr:
+            self.pond.bingoMgr.setCatch(avId, None)
         self.casting = True
         self.d_setMovie(FishGlobals.CastMovie, power=power, h=heading)
 
@@ -126,6 +128,8 @@ class DistributedFishingSpotAI(DistributedObjectAI):
                     code = FishGlobals.FishItemNewRecord
                 if result != FishGlobals.COLLECT_NO_UPDATE:
                     av.d_setFishCollection(*av.fishCollection.getNetLists())
+                if self.pond.bingoMgr:
+                    self.pond.bingoMgr.setCatch(self.avId, (genus, species))
                 self.d_setMovie(FishGlobals.PullInMovie, code, genus, species, weight)
                 return
         if item == FishGlobals.JellybeanItem:
@@ -133,6 +137,8 @@ class DistributedFishingSpotAI(DistributedObjectAI):
             av.addMoney(amount)
             self.d_setMovie(FishGlobals.PullInMovie, FishGlobals.JellybeanItem, amount)
             return
+        if self.pond.bingoMgr:
+            self.pond.bingoMgr.setCatch(self.avId, FishGlobals.BingoBoot)
         self.d_setMovie(FishGlobals.PullInMovie, FishGlobals.BootItem)
 
     def sellFish(self):
