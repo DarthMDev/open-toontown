@@ -205,7 +205,6 @@ class DistributedNPCToonAI(DistributedNPCToonBaseAI):
         self.notify.debug('setMovieDone busy: %s avId: %s' % (self.busy, avId))
         if avId in self.busy:
             self.sendClearMovie(avId)
-        elif self.busy:
-            self.air.writeServerEvent('suspicious', avId, 'DistributedNPCToonAI.setMovieDone busy with %s' % self.busy)
-            self.notify.warning('somebody called setMovieDone that I was not busy with! avId: %s' % avId)
+        # Completion can arrive after the server has timed out this toon.
+        # Other customers' sessions do not make that a suspicious request.
         return

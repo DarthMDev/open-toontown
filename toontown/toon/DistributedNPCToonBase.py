@@ -108,7 +108,7 @@ class DistributedNPCToonBase(DistributedToon.DistributedToon):
         del self.cSphereNodePath
 
     def handleCollisionSphereEnter(self, collEntry):
-        self.sendUpdate('avatarEnter', [])
+        pass
 
     def setupAvatars(self, av):
         self.ignoreAvatars()

@@ -89,7 +89,6 @@ class DistributedNPCTailorAI(DistributedNPCToonBaseAI):
     def sendClearMovie(self, avId, task=None):
         if avId not in self.busy:
             return Task.done
-        self.ignore(self.air.getAvatarExitEvent(avId))
         self.customerDNAs.pop(avId, None)
         self.cancelMovieTimeout(avId)
         self.ignore(self.air.getAvatarExitEvent(avId))

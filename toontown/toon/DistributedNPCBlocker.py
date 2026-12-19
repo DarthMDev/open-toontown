@@ -19,6 +19,10 @@ class DistributedNPCBlocker(DistributedNPCToonBase):
     def announceGenerate(self):
         DistributedNPCToonBase.announceGenerate(self)
 
+    def generate(self):
+        self.cSphereNode.setCollideMask(ToontownGlobals.WallBitmask)
+        DistributedNPCToonBase.generate(self)
+
     def initToonState(self):
         self.setAnimState('neutral', 0.9, None, None)
         posh = NPCToons.BlockerPositions[self._name]
@@ -27,11 +31,13 @@ class DistributedNPCBlocker(DistributedNPCToonBase):
         return
 
     def disable(self):
+        self.cSphereNode.setCollideMask(BitMask32())
         if hasattr(self, 'movie') and self.movie:
             self.movie.cleanup()
-            del self.movie
+            self.movie = None
             if self.isLocalToon == 1:
                 base.localAvatar.posCamera(0, 0)
+        self.isLocalToon = 0
         DistributedNPCToonBase.disable(self)
 
     def handleCollisionSphereEnter(self, collEntry):

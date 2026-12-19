@@ -78,8 +78,7 @@ class DistributedNPCClerkAI(DistributedNPCToonBaseAI):
     def setInventory(self, blob, newMoney, done):
         avId = self.air.getAvatarIdFromSender()
         if avId not in self.busy:
-            self.air.writeServerEvent('suspicious', avId, 'DistributedNPCClerkAI.setInventory busy with %s' % self.busy)
-            self.notify.warning('setInventory from unknown avId: %s busy: %s' % (avId, self.busy))
+            # The client may finish shopping after its server-side timeout.
             return
         if avId in self.air.doId2do:
             av = self.air.doId2do[avId]
