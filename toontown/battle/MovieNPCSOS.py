@@ -199,22 +199,64 @@ def __doSmooch(attack, hp = 0):
     return track
 
 
+def __doJuggle(attack, recipients, hp):
+    toon = NPCToons.createLocalNPC(attack['npcId'])
+    if toon is None:
+        return
+
+    targets = attack[recipients]
+    battle = attack['battle']
+    track = Sequence(teleportIn(attack, toon))
+    if recipients == 'suits' and targets:
+        def faceCogs():
+            # Resolve positions when the movie plays, after battle adjustments.
+            center = Point3(0, 0, 0)
+            for target in targets:
+                center += target.getPos(battle)
+            center /= len(targets)
+            center.setZ(toon.getZ(battle))
+            toon.headsUp(battle, center)
+
+        track.append(Func(faceCogs))
+
+    targetTrack = Sequence(Wait(4.0))
+    for target in targets:
+        targetTrack.append(Func(__healToon, target, hp))
+
+    hips = list(toon.getHipsParts())
+    cube = globalPropPool.getProp('cubes')
+    cubes = [cube] + [MovieUtil.copyProp(cube) for _ in hips[1:]]
+    cubeTrack = Sequence(Func(MovieUtil.showProps, cubes, hips), MovieUtil.getActorIntervals(cubes, 'cubes'), Func(MovieUtil.removeProps, cubes))
+    track.append(Parallel(cubeTrack, __getSoundTrack(5, 0.7, duration=7.7, node=toon), ActorInterval(toon, 'juggle'), targetTrack))
+    track.append(Func(toon.setHpr, Vec3(180.0, 0.0, 0.0)))
+    track.append(teleportOut(attack, toon))
+    for target in targets:
+        track.append(Func(target.clearChat))
+    return track
+
+
 def __doToonsHit(attack, level, hp):
-    track = __doSprinkle(attack, 'toons', hp)
+    track = __doJuggle(attack, 'toons', hp)
+    if track is None:
+        return (None, None)
     pbpText = attack['playByPlayText']
     pbpTrack = pbpText.getShowInterval(TTLocalizer.MovieNPCSOSToonsHit, track.getDuration())
     return (track, pbpTrack)
 
 
 def __doCogsMiss(attack, level, hp):
-    track = __doSprinkle(attack, 'suits', hp)
+    track = __doJuggle(attack, 'suits', hp)
+    if track is None:
+        return (None, None)
     pbpText = attack['playByPlayText']
     pbpTrack = pbpText.getShowInterval(TTLocalizer.MovieNPCSOSCogsMiss, track.getDuration())
     return (track, pbpTrack)
 
 
 def __doRestockGags(attack, level, hp):
-    track = __doSmooch(attack, hp)
+    track = __doJuggle(attack, 'toons', hp)
+    if track is None:
+        return (None, None)
     pbpText = attack['playByPlayText']
     if level == ToontownBattleGlobals.HEAL_TRACK:
         text = TTLocalizer.MovieNPCSOSHeal

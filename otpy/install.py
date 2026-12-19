@@ -2,8 +2,15 @@
 import sys
 import types
 
+_installed = False
+
 
 def install():
+    """Install once, before game modules bind any compiled extension classes."""
+    global _installed
+    if _installed:
+        return
+
     from . import dna, movement, nametag, suit
     otp = types.ModuleType("panda3d.otp")
     tt = types.ModuleType("panda3d.toontown")
@@ -48,3 +55,5 @@ def install():
             Actor._ot_frame_blend = True
     except Exception:
         pass
+
+    _installed = True
