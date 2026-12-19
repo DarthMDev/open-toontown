@@ -307,7 +307,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                         hoodsVisited.append(canonicalHood)
                         self.b_setHoodsVisited(hoodsVisited)
 
-                    if canonicalHood == ToontownGlobals.OutdoorZone:
+                    if canonicalZoneId == ToontownGlobals.OutdoorZone:
                         self.addTeleportAccess(ToontownGlobals.OutdoorZone)
 
                     if canonicalZoneId == ToontownGlobals.SpeedwayPark:
