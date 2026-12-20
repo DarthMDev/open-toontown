@@ -5,7 +5,7 @@ HOUSE_TEST = 5
 CLEANUP_DELAY = 8
 BOOT_GRACE_PERIOD = 5
 CLEANUP_DELAY_AFTER_BOOT = 2
-WANT_TELEPORT_TIMEOUT = 0
+WANT_TELEPORT_TIMEOUT = 1
 TELEPORT_TIMEOUT = 15
 defaultEntryPoint = (23.875, -13.052, 10.092, 7.52, 0, 0)
 # The fisherman of an estate's pond (the playgrounds' ponds each have one), on the east shore, facing west towards the water. The four

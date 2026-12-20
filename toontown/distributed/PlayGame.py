@@ -5,7 +5,7 @@ from direct.directnotify import DirectNotifyGlobal
 from direct.fsm import StateData
 from direct.fsm import ClassicFSM, State
 from direct.fsm import State
-from direct.task.Task import Task
+from direct.task import Task
 from .ToontownMsgTypes import *
 from toontown.toonbase import ToontownGlobals
 from toontown.hood import TTHood
@@ -24,6 +24,7 @@ from toontown.hood import QuietZoneState
 from toontown.hood import ZoneUtil
 from toontown.hood import EstateHood
 from toontown.hood import PartyHood
+from toontown.estate import HouseGlobals
 from toontown.toonbase import TTLocalizer
 from toontown.parties.PartyGlobals import GoToPartyStatus
 
@@ -159,6 +160,8 @@ class PlayGame(StateData.StateData):
         return
 
     def exit(self):
+        taskMgr.remove('goHomeFailed')
+        self.ignore('setLocalEstateZone')
         avatar = getattr(base, 'localAvatar', None)
         if avatar is not None:
             avatar.stopHolidayIntroduction()
@@ -292,8 +295,8 @@ class PlayGame(StateData.StateData):
                             avName = friend.getName()
                             loader.beginBulkLoad('hood', TTLocalizer.HeadingToFriend % avName, count, 1, TTLocalizer.TIP_ESTATE)
                         else:
-                            self.notify.warning("we can't perform this teleport")
-                            return
+                            loader.beginBulkLoad('hood', TTLocalizer.HeadingToHood % {'to': toHoodPhrase,
+                             'hood': hoodName}, count, 1, TTLocalizer.TIP_ESTATE)
                     else:
                         avName = owner.getName()
                         loader.beginBulkLoad('hood', TTLocalizer.HeadingToEstate % avName, count, 1, TTLocalizer.TIP_ESTATE)
@@ -580,6 +583,9 @@ class PlayGame(StateData.StateData):
          'how': 'teleportIn',
          'shardId': None}
         self.acceptOnce('setLocalEstateZone', self.goHome)
+        taskMgr.remove('goHomeFailed')
+        if HouseGlobals.WANT_TELEPORT_TIMEOUT:
+            taskMgr.doMethodLater(HouseGlobals.TELEPORT_TIMEOUT, self.goHomeFailed, 'goHomeFailed')
         if avId > 0:
             base.cr.estateMgr.getLocalEstateZone(avId)
         else:
@@ -588,15 +594,17 @@ class PlayGame(StateData.StateData):
 
     def goHome(self, ownerId, zoneId):
         self.notify.debug('goHome ownerId = %s' % ownerId)
+        taskMgr.remove('goHomeFailed')
         if ownerId > 0 and ownerId != base.localAvatar.doId and not base.cr.isFriend(ownerId):
             self.doneStatus['failed'] = 1
-            taskMgr.remove('goHomeFailed')
             taskMgr.add(self.goHomeFailed, 'goHomeFailed')
             return
         if ownerId == 0 and zoneId == 0:
             self.doneStatus['failed'] = 1
             self.goHomeFailed(None)
             return
+        if self.doneStatus['zoneId'] == -1:
+            self.doneStatus['zoneId'] = zoneId
         if self.doneStatus['zoneId'] != zoneId:
             self.doneStatus['where'] = 'house'
         else:
@@ -607,9 +615,11 @@ class PlayGame(StateData.StateData):
 
     def goHomeFailed(self, task):
         self.notify.debug('goHomeFailed')
-        failedToVisitAvId = self.doneStatus.get('avId')
-        if failedToVisitAvId > 0:
-            message = TTLocalizer.EstateTeleportFailedNotFriends % base.cr.identifyAvatar(failedToVisitAvId).getName()
+        taskMgr.remove('goHomeFailed')
+        failedToVisitAvId = self.doneStatus.get('avId', -1)
+        avatar = base.cr.identifyAvatar(failedToVisitAvId) if failedToVisitAvId > 0 else None
+        if avatar:
+            message = TTLocalizer.EstateTeleportFailedNotFriends % avatar.getName()
         else:
             message = TTLocalizer.EstateTeleportFailed
         self.notify.debug('goHomeFailed, why =: %s' % message)
