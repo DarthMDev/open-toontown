@@ -1,30 +1,20 @@
 from panda3d.core import *
-from direct.task import Task
+from toontown.toonbase import ToontownGlobals
+from otp.otpbase import OTPGlobals
 from toontown.cogdominium.DistCogdoCraneObjectAI import DistCogdoCraneObjectAI
 from toontown.cogdominium import CogdoCraneGameConsts as GameConsts
 
-
 class DistCogdoCraneMoneyBagAI(DistCogdoCraneObjectAI):
-    wantsWatchDrift = 1
+    wantsWatchDrift = 0
 
-    def __init__(self, air, craneGame, index):
-        DistCogdoCraneObjectAI.__init__(self, air, craneGame)
+    def __init__(self, air, boss, index):
+        DistCogdoCraneObjectAI.__init__(self, air, boss)
         self.index = index
         self.avoidHelmet = 0
-        self._respawnTaskName = None
         cn = CollisionNode('sphere')
         cs = CollisionSphere(0, 0, 0, 6)
         cn.addSolid(cs)
         self.attachNewNode(cn)
-
-    def cleanup(self):
-        self._cancelRespawn()
-        DistCogdoCraneObjectAI.cleanup(self)
-
-    def _cancelRespawn(self):
-        if self._respawnTaskName:
-            taskMgr.remove(self._respawnTaskName)
-            self._respawnTaskName = None
 
     def resetToInitialPosition(self):
         posHpr = GameConsts.MoneyBagPosHprs[self.index]
@@ -34,44 +24,52 @@ class DistCogdoCraneMoneyBagAI(DistCogdoCraneObjectAI):
         return self.index
 
     def hitBoss(self, impact):
-        pass
+        avId = self.air.getAvatarIdFromSender()
+        self.validate(avId, impact <= 1.0, 'invalid hitBoss impact %s' % impact)
+        if avId not in self.boss.involvedToons:
+            return
 
-    def triggerExploded(self):
-        self._cancelRespawn()
-        self.stopWaitFree()
-        self.demand('Free')
-        self._respawnTaskName = self.uniqueName('bagRespawn')
-        taskMgr.doMethodLater(GameConsts.MoneyBagRespawnDelay, self._respawnTask, self._respawnTaskName)
+        if self.state != 'Dropped' and self.state != 'Grabbed':
+            return
 
-    def _respawnTask(self, task):
-        self._respawnTaskName = None
-        if not self.isDeleted():
-            self.demand('Initial')
-        return Task.done
+        if self.avoidHelmet or self == self.boss.heldObject:
+            return
+
+        if self.boss.heldObject == None:
+            if self.boss.attackCode == ToontownGlobals.BossCogDizzy:
+                damage = int(impact * 50)
+                self.boss.recordHit(max(damage, 2))
+            elif self.boss.acceptHelmetFrom(avId):
+                self.demand('Grabbed', self.boss.doId, self.boss.doId)
+                self.boss.heldObject = self
+
+        elif impact >= ToontownGlobals.CashbotBossSafeKnockImpact:
+            self.boss.heldObject.demand('Dropped', avId, self.boss.doId)
+            self.boss.heldObject.avoidHelmet = 1
+            self.boss.heldObject = None
+            self.avoidHelmet = 1
+            self.boss.waitForNextHelmet()
 
     def requestInitial(self):
         avId = self.air.getAvatarIdFromSender()
-        if not self.craneGame:
-            return
-        if avId == self.avId or (avId in self.craneGame.getToonIds() and self.state in ('Free', 'WaitFree', 'SlidingFloor')):
+        if avId == self.avId:
             self.demand('Initial')
 
     def enterGrabbed(self, avId, craneId):
-        self._cancelRespawn()
         DistCogdoCraneObjectAI.enterGrabbed(self, avId, craneId)
         self.avoidHelmet = 0
 
     def enterInitial(self):
-        self._cancelRespawn()
-        self.stopWaitFree()
         self.avoidHelmet = 0
-        self.avId = 0
-        self.craneId = 0
         self.resetToInitialPosition()
+        if self.index == 0:
+            self.stash()
+
         self.d_setObjectState('I', 0, 0)
 
     def exitInitial(self):
-        pass
+        if self.index == 0:
+            self.unstash()
 
     def enterFree(self):
         DistCogdoCraneObjectAI.enterFree(self)

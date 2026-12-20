@@ -18,7 +18,6 @@ from toontown.hood import ZoneUtil
 from toontown.cogdominium.CogdoLayout import CogdoLayout
 from toontown.cogdominium import CogdoGameConsts
 from toontown.cogdominium import CogdoBarrelRoom, CogdoBarrelRoomConsts
-from toontown.cogdominium import CogdoUtil
 from toontown.distributed import DelayDelete
 from toontown.toonbase import TTLocalizer
 from .CogdoExecutiveSuiteMovies import CogdoExecutiveSuiteIntro
@@ -26,7 +25,7 @@ from .CogdoBarrelRoomMovies import CogdoBarrelRoomIntro
 from .CogdoElevatorMovie import CogdoElevatorMovie
 PAINTING_DICT = {'s': 'tt_m_ara_crg_paintingMoverShaker',
  'l': 'tt_m_ara_crg_paintingLegalEagle',
- 'm': 'tt_m_ara_crg_paintingLegalEagle',
+ 'm': 'tt_m_ara_crg_paintingMoverShaker',
  'c': 'tt_m_ara_crg_paintingMoverShaker'}
 
 class DistributedCogdoInterior(DistributedObject.DistributedObject):
@@ -121,7 +120,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
 
     def _setupBossFloorModel(self):
         self.floorModel = None
-        if self.FOType in ('l', 'm'):
+        if self.FOType == 'l':
             self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouseLawbot', okMissing=True)
         if not self.floorModel or self.floorModel.isEmpty():
             self.floorModel = loader.loadModel('phase_5/models/cogdominium/tt_m_ara_crg_penthouse')
@@ -134,13 +133,10 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
         self.cageDoor.wrtReparentTo(self.cage)
         if self.FOType:
             paintingModelName = PAINTING_DICT.get(self.FOType)
-            if paintingModelName:
-                for i in range(4):
-                    paintingModel = loader.loadModel('phase_5/models/cogdominium/%s' % paintingModelName)
-                    if self.FOType == 'm':
-                        CogdoUtil.applyCashbotPortraitTexture(paintingModel)
-                    loc = self.floorModel.find('**/loc_painting%d' % (i + 1))
-                    paintingModel.reparentTo(loc)
+            for i in range(4):
+                paintingModel = loader.loadModel('phase_5/models/cogdominium/%s' % paintingModelName)
+                loc = self.floorModel.find('**/loc_painting%d' % (i + 1))
+                paintingModel.reparentTo(loc)
         self.__makeShopOwnerNpc()
 
     def _ensureFloorLoaded(self):
@@ -201,7 +197,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
 
     def setFOType(self, typeId):
         self.FOType = chr(typeId)
-        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 1 if self.FOType in ('l', 'm') else 0)
+        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 1 if self.FOType == 'l' else 0)
 
     def __uniqueName(self, name):
         DistributedCogdoInterior.id += 1

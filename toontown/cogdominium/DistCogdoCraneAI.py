@@ -13,7 +13,6 @@ class DistCogdoCraneAI(DistributedObjectAI.DistributedObjectAI, FSM.FSM):
         self.index = index
         self.avId = 0
         self.objectId = 0
-        self.grabbedCogId = 0
 
     def getCraneGameId(self):
         return self.craneGame.doId
@@ -42,13 +41,8 @@ class DistCogdoCraneAI(DistributedObjectAI.DistributedObjectAI, FSM.FSM):
 
     def exitControlled(self):
         if self.objectId:
-            obj = self.air.doId2do.get(self.objectId)
-            if obj and not obj.isDeleted():
-                obj.request('Dropped', self.avId, self.doId)
-        if self.grabbedCogId:
-            if self.craneGame:
-                self.craneGame.handleCraneReleasedCog(self)
-            self.grabbedCogId = 0
+            obj = self.air.doId2do[self.objectId]
+            obj.request('Dropped', self.avId, self.doId)
 
     def enterFree(self):
         self.avId = 0

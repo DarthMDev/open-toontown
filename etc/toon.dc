@@ -797,7 +797,7 @@ dclass DistributedCashbotBossObject : DistributedObject {
   requestGrab() airecv clsend;
   rejectGrab();
   requestDrop() airecv clsend;
-  hitFloor() airecv clsend;
+  hitFloor() clsend;
   requestFree(int16/10, int16/10, int16/10, uint16%360/100) airecv clsend;
   hitBoss(uint16/255) airecv clsend;
   setX(int16/10) broadcast ram clsend airecv;
@@ -1657,17 +1657,7 @@ dclass DistCogdoGame : DistributedObject {
   setGameFinish(int16) broadcast;
 };
 
-dclass DistCogdoLevelGame : DistCogdoGame {
-  setLevelZoneId(uint32) required broadcast ram;
-  setPlayerIds(uint32[]) required broadcast ram;
-  setEntranceId(uint8) required broadcast ram;
-  setZoneIds(uint32[]) broadcast ram;
-  setStartTimestamp(int32) broadcast ram;
-  setOuch(uint8) airecv clsend;
-  requestCurrentLevelSpec(string, string) airecv clsend;
-  setSpecDeny(blob);
-  setSpecSenderDoId(uint32);
-  setAttribChange(uint32, blob, blob, blob) broadcast;
+dclass DistCogdoLevelGame : DistCogdoGame, DistributedLevel {
 };
 
 dclass DistCogdoMazeGame : DistCogdoGame {
@@ -1709,15 +1699,6 @@ dclass DistCogdoBoardroomGame : DistCogdoLevelGame {
 };
 
 dclass DistCogdoCraneGame : DistCogdoLevelGame {
-  setCraneGameState(uint16, uint16, uint8, uint8, uint8) broadcast ram;
-  requestBagExplode(uint32, int16/10, int16/10, int16/10) airecv clsend;
-  bagExploded(uint32, int16/10, int16/10, int16/10) broadcast;
-  requestGrabCog(uint32) airecv clsend;
-  requestThrowCog(uint32, int16/10, int16/10, int16/100, int16/100) airecv clsend;
-  announceCombo(uint8, uint8, int16/10, int16/10) broadcast;
-  disruptCrane(uint8, int8) broadcast;
-  setBossStatus(uint32, uint8, uint8, uint8) broadcast ram;
-  announceZap(uint8, uint32) broadcast;
 };
 
 dclass DistCogdoCrane : DistributedObject {
@@ -1734,7 +1715,7 @@ dclass DistCogdoCraneObject : DistributedObject {
   requestGrab() airecv clsend;
   rejectGrab();
   requestDrop() airecv clsend;
-  hitFloor() airecv clsend;
+  hitFloor() clsend;
   requestFree(int16/10, int16/10, int16/10, uint16%360/100) airecv clsend;
   hitBoss(uint16/255) airecv clsend;
   setX(int16/10) broadcast ram clsend airecv;
@@ -1781,13 +1762,6 @@ dclass DistCogdoCraneCog : DistributedObject {
   setGameId(uint32) required broadcast ram;
   setDNAString(blob) required broadcast ram;
   setSpawnInfo(uint8, int16) required broadcast ram;
-  setPath(int16/10, int16/10, int16/10, int16/10, uint16/10, int16) broadcast ram;
-  setCowering(uint8, int16/10, int16/10) broadcast ram;
-  setGrabbed(uint32) broadcast ram;
-  setRolling(int16/10, int16/10, int16/10, int16/10, int16) broadcast ram;
-  setBossMode(uint8, uint8, uint8) broadcast ram;
-  setBossAction(uint8) broadcast;
-  setDefeated(uint8) broadcast;
 };
 
 dclass DistributedHQInterior : DistributedObject {
