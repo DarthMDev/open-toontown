@@ -81,6 +81,8 @@ class DistributedNPCPetclerk(DistributedNPCToonBase):
         return
 
     def resetPetshopClerk(self):
+        if not self.isLocalToon:
+            return
         self.ignoreAll()
         taskMgr.remove(self.uniqueName('popupPetshopGUI'))
         if self.lerpCameraSeq:
@@ -111,6 +113,8 @@ class DistributedNPCPetclerk(DistributedNPCToonBase):
         return
 
     def setMovie(self, mode, npcId, avId, extraArgs, timestamp):
+        if avId != base.localAvatar.doId:
+            return
         timeStamp = ClockDelta.globalClockDelta.localElapsedTime(timestamp)
         self.remain = NPCToons.CLERK_COUNTDOWN_TIME - timeStamp
         self.npcId = npcId

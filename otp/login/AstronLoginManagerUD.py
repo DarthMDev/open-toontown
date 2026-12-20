@@ -818,6 +818,15 @@ class MakeoverOperation(AvatarOperation):
             oldFields = {'setDNAString': (oldDna,),
                          'setMoney': (money,),
                          'setBankMoney': (bank,)}
+            oldTops = fields.get('setClothesTopsList', ([],))[0]
+            oldBottoms = fields.get('setClothesBottomsList', ([],))[0]
+            tops, bottoms = Makeover.preserveClothes(oldDna, self.dna, oldTops, oldBottoms)
+            # Save the old outfit with the new look and payment, or not at all.
+            for field, before, after in (('setClothesTopsList', oldTops, tops),
+                                         ('setClothesBottomsList', oldBottoms, bottoms)):
+                if list(before) != after:
+                    newFields[field] = (after,)
+                    oldFields[field] = (before,)
             if self.newName:
                 newFields['WishNameState'] = ('OPEN',)
                 newFields['WishName'] = ('',)

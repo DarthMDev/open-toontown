@@ -86,6 +86,8 @@ class DistributedNPCPartyPerson(DistributedNPCToonBase):
         self.lerpLookAt(Point3(av.getPos(self)), time=0.5)
 
     def resetPartyPerson(self):
+        if not self.isInteractingWithLocalToon:
+            return
         self.ignoreAll()
         taskMgr.remove(self.uniqueName('popupAskGUI'))
         if self.lerpCameraSeq:
@@ -103,6 +105,8 @@ class DistributedNPCPartyPerson(DistributedNPCToonBase):
         return Task.done
 
     def setMovie(self, mode, npcId, avId, extraArgs, timestamp):
+        if avId != base.localAvatar.doId:
+            return
         timeStamp = ClockDelta.globalClockDelta.localElapsedTime(timestamp)
         self.remain = NPCToons.CLERK_COUNTDOWN_TIME - timeStamp
         self.npcId = npcId

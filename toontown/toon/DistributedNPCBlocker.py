@@ -12,12 +12,16 @@ class DistributedNPCBlocker(DistributedNPCToonBase):
     def __init__(self, cr):
         DistributedNPCToonBase.__init__(self, cr)
         self.cSphereNodePath.setScale(4.5, 1.0, 6.0)
-        self.isLocalToon = 1
+        self.isLocalToon = 0
         self.movie = None
         return
 
     def announceGenerate(self):
         DistributedNPCToonBase.announceGenerate(self)
+
+    def generate(self):
+        self.cSphereNode.setCollideMask(ToontownGlobals.WallBitmask)
+        DistributedNPCToonBase.generate(self)
 
     def initToonState(self):
         self.setAnimState('neutral', 0.9, None, None)
@@ -27,11 +31,13 @@ class DistributedNPCBlocker(DistributedNPCToonBase):
         return
 
     def disable(self):
+        self.cSphereNode.setCollideMask(BitMask32())
         if hasattr(self, 'movie') and self.movie:
             self.movie.cleanup()
-            del self.movie
+            self.movie = None
             if self.isLocalToon == 1:
                 base.localAvatar.posCamera(0, 0)
+        self.isLocalToon = 0
         DistributedNPCToonBase.disable(self)
 
     def handleCollisionSphereEnter(self, collEntry):
@@ -42,6 +48,8 @@ class DistributedNPCBlocker(DistributedNPCToonBase):
         self.notify.warning('unexpected exit')
 
     def resetBlocker(self):
+        if not self.isLocalToon:
+            return
         self.cSphereNode.setCollideMask(BitMask32())
         if hasattr(self, 'movie') and self.movie:
             self.movie.cleanup()
@@ -55,6 +63,8 @@ class DistributedNPCBlocker(DistributedNPCToonBase):
         return
 
     def setMovie(self, mode, npcId, avId, timestamp):
+        if avId != base.localAvatar.doId:
+            return
         timeStamp = ClockDelta.globalClockDelta.localElapsedTime(timestamp)
         self.npcId = npcId
         self.isLocalToon = avId == base.localAvatar.doId

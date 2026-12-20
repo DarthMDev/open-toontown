@@ -3,7 +3,6 @@ from panda3d.core import *
 from .DistributedNPCToonBaseAI import *
 from . import ToonDNA
 from direct.task.Task import Task
-from toontown.ai import DatabaseObject
 from toontown.estate import ClosetGlobals
 
 class DistributedNPCTailorAI(DistributedNPCToonBaseAI):
@@ -12,10 +11,8 @@ class DistributedNPCTailorAI(DistributedNPCToonBaseAI):
 
     def __init__(self, air, npcId):
         DistributedNPCToonBaseAI.__init__(self, air, npcId)
-        self.timedOut = 0
         self.givesQuests = 0
-        self.customerDNA = None
-        self.customerId = None
+        self.customerDNAs = {}
         return
 
     def getTailor(self):
@@ -24,8 +21,7 @@ class DistributedNPCTailorAI(DistributedNPCToonBaseAI):
     def delete(self):
         taskMgr.remove(self.uniqueName('clearMovie'))
         self.ignoreAll()
-        self.customerDNA = None
-        self.customerId = None
+        self.customerDNAs = {}
         DistributedNPCToonBaseAI.delete(self)
         return
 
@@ -34,14 +30,13 @@ class DistributedNPCTailorAI(DistributedNPCToonBaseAI):
         if avId not in self.air.doId2do:
             self.notify.warning('Avatar: %s not found' % avId)
             return
-        if self.isBusy():
+        if self.isBusy(avId):
             self.freeAvatar(avId)
             return
         av = self.air.doId2do[avId]
-        self.customerDNA = ToonDNA.ToonDNA()
-        self.customerDNA.makeFromNetString(av.getDNAString())
-        self.customerId = avId
-        av.b_setDNAString(self.customerDNA.makeNetString())
+        customerDNA = ToonDNA.ToonDNA()
+        customerDNA.makeFromNetString(av.getDNAString())
+        self.customerDNAs[avId] = customerDNA
         self.acceptOnce(self.air.getAvatarExitEvent(avId), self.__handleUnexpectedExit, extraArgs=[avId])
         flag = NPCToons.PURCHASE_MOVIE_START_BROWSE
         if self.freeClothes:
@@ -66,56 +61,58 @@ class DistributedNPCTailorAI(DistributedNPCToonBaseAI):
         return 0
 
     def sendShoppingMovie(self, avId, flag):
-        self.busy = avId
-        self.sendUpdate('setMovie', [flag,
+        if avId not in self.busy:
+            self.busy.append(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [flag,
          self.npcId,
          avId,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
-        taskMgr.doMethodLater(NPCToons.TAILOR_COUNTDOWN_TIME, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+        self.scheduleMovieTimeout(avId, NPCToons.TAILOR_COUNTDOWN_TIME, self.sendTimeoutMovie)
 
     def rejectAvatar(self, avId):
         self.notify.warning('rejectAvatar: should not be called by a Tailor!')
 
-    def sendTimeoutMovie(self, task):
-        toon = self.air.doId2do.get(self.customerId)
-        if toon != None and self.customerDNA:
-            toon.b_setDNAString(self.customerDNA.makeNetString())
-        self.timedOut = 1
-        self.sendUpdate('setMovie', [NPCToons.PURCHASE_MOVIE_TIMEOUT,
-         self.npcId,
-         self.busy,
-         ClockDelta.globalClockDelta.getRealNetworkTime()])
-        self.sendClearMovie(None)
-        return Task.done
-
-    def sendClearMovie(self, task):
-        self.ignore(self.air.getAvatarExitEvent(self.busy))
-        self.customerDNA = None
-        self.customerId = None
-        self.busy = 0
-        self.timedOut = 0
-        self.sendUpdate('setMovie', [NPCToons.PURCHASE_MOVIE_CLEAR,
-         self.npcId,
-         0,
-         ClockDelta.globalClockDelta.getRealNetworkTime()])
-        self.sendUpdate('setCustomerDNA', [0, ''])
-        return Task.done
-
-    def completePurchase(self, avId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.PURCHASE_MOVIE_COMPLETE,
+    def sendTimeoutMovie(self, avId, task=None):
+        if avId not in self.busy:
+            return Task.done
+        toon = self.air.doId2do.get(avId)
+        customerDNA = self.customerDNAs.get(avId)
+        if toon is not None and customerDNA:
+            toon.b_setDNAString(customerDNA.makeNetString())
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.PURCHASE_MOVIE_TIMEOUT,
          self.npcId,
          avId,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
-        self.sendClearMovie(None)
+        self.sendClearMovie(avId)
+        return Task.done
+
+    def sendClearMovie(self, avId, task=None):
+        if avId not in self.busy:
+            return Task.done
+        self.customerDNAs.pop(avId, None)
+        self.cancelMovieTimeout(avId)
+        self.ignore(self.air.getAvatarExitEvent(avId))
+        self.busy.remove(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.PURCHASE_MOVIE_CLEAR,
+         self.npcId,
+         avId,
+         ClockDelta.globalClockDelta.getRealNetworkTime()])
+        return Task.done
+
+    def completePurchase(self, avId):
+        if avId not in self.busy:
+            self.busy.append(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.PURCHASE_MOVIE_COMPLETE,
+         self.npcId,
+         avId,
+         ClockDelta.globalClockDelta.getRealNetworkTime()])
+        self.sendClearMovie(avId)
         return
 
     def setDNA(self, blob, finished, which):
         avId = self.air.getAvatarIdFromSender()
-        if avId != self.customerId:
-            if self.customerId:
-                self.air.writeServerEvent('suspicious', avId, 'DistributedNPCTailorAI.setDNA customer is %s' % self.customerId)
-                self.notify.warning('customerId: %s, but got setDNA for: %s' % (self.customerId, avId))
+        customerDNA = self.customerDNAs.get(avId)
+        if avId not in self.busy or customerDNA is None:
             return
         testDNA = ToonDNA.ToonDNA()
         if not testDNA.isValidNetString(blob):
@@ -127,57 +124,47 @@ class DistributedNPCTailorAI(DistributedNPCToonBaseAI):
                 if self.air.questManager.removeClothingTicket(av, self) == 1 or self.freeClothes:
                     av.b_setDNAString(blob)
                     if which & ClosetGlobals.SHIRT:
-                        if av.addToClothesTopsList(self.customerDNA.topTex, self.customerDNA.topTexColor, self.customerDNA.sleeveTex, self.customerDNA.sleeveTexColor) == 1:
+                        if av.addToClothesTopsList(customerDNA.topTex, customerDNA.topTexColor, customerDNA.sleeveTex, customerDNA.sleeveTexColor) == 1:
                             av.b_setClothesTopsList(av.getClothesTopsList())
                         else:
                             self.notify.warning('NPCTailor: setDNA() - unable to save old tops - we exceeded the tops list length')
                     if which & ClosetGlobals.SHORTS:
-                        if av.addToClothesBottomsList(self.customerDNA.botTex, self.customerDNA.botTexColor) == 1:
+                        if av.addToClothesBottomsList(customerDNA.botTex, customerDNA.botTexColor) == 1:
                             av.b_setClothesBottomsList(av.getClothesBottomsList())
                         else:
                             self.notify.warning('NPCTailor: setDNA() - unable to save old bottoms - we exceeded the bottoms list length')
-                    self.air.writeServerEvent('boughtTailorClothes', avId, '%s|%s|%s' % (self.doId, which, self.customerDNA.asTuple()))
+                    self.air.writeServerEvent('boughtTailorClothes', avId, '%s|%s|%s' % (self.doId, which, customerDNA.asTuple()))
                 else:
                     self.air.writeServerEvent('suspicious', avId, 'DistributedNPCTailorAI.setDNA bogus clothing ticket')
                     self.notify.warning('NPCTailor: setDNA() - client tried to purchase with bogus clothing ticket!')
-                    if self.customerDNA:
-                        av.b_setDNAString(self.customerDNA.makeNetString())
+                    if customerDNA:
+                        av.b_setDNAString(customerDNA.makeNetString())
             elif finished == 1:
-                if self.customerDNA:
-                    av.b_setDNAString(self.customerDNA.makeNetString())
+                if customerDNA:
+                    av.b_setDNAString(customerDNA.makeNetString())
             else:
-                self.sendUpdate('setCustomerDNA', [avId, blob])
+                self.sendUpdateToAvatarId(avId, 'setCustomerDNA', [avId, blob])
         else:
             self.notify.warning('no av for avId: %d' % avId)
-        if self.timedOut == 1 or finished == 0:
+        if finished == 0:
             return
-        if self.busy == avId:
-            taskMgr.remove(self.uniqueName('clearMovie'))
+        if avId in self.busy:
+            self.cancelMovieTimeout(avId)
             self.completePurchase(avId)
-        elif self.busy:
-            self.air.writeServerEvent('suspicious', avId, 'DistributedNPCTailorAI.setDNA busy with %s' % self.busy)
-            self.notify.warning('setDNA from unknown avId: %s busy: %s' % (avId, self.busy))
 
     def __handleUnexpectedExit(self, avId):
         self.notify.warning('avatar:' + str(avId) + ' has exited unexpectedly')
-        if self.customerId == avId:
-            # the customer left in the middle of a change: keep the look they had picked, saved through the database
-            # directly (the old DatabaseObject helper fails on Python 3 and used to take the whole district down)
-            if self.customerDNA:
-                try:
-                    netString = self.customerDNA.makeNetString()
-                    toon = self.air.doId2do.get(avId)
-                    if toon is not None:
-                        toon.setDNAString(netString)
-                    self.air.dbInterface.updateObject(self.air.dbId, avId, self.air.dclassesByName['DistributedToonAI'],
-                                                      {'setDNAString': (netString,)})
-                except Exception:
-                    import traceback
-                    self.notify.warning('could not save the look of toon %s: %s' % (avId, traceback.format_exc()))
-        else:
-            self.notify.warning('invalid customer avId: %s, customerId: %s ' % (avId, self.customerId))
-        if self.busy == avId:
-            self.sendClearMovie(None)
-        else:
-            self.notify.warning('not busy with avId: %s, busy: %s ' % (avId, self.busy))
-        return
+        customerDNA = self.customerDNAs.get(avId)
+        if customerDNA is not None:
+            try:
+                netString = customerDNA.makeNetString()
+                toon = self.air.doId2do.get(avId)
+                if toon is not None:
+                    toon.setDNAString(netString)
+                self.air.dbInterface.updateObject(self.air.dbId, avId,
+                                                  self.air.dclassesByName['DistributedToonAI'],
+                                                  {'setDNAString': (netString,)})
+            except Exception:
+                import traceback
+                self.notify.warning('could not save the look of toon %s: %s' % (avId, traceback.format_exc()))
+        self.sendClearMovie(avId)

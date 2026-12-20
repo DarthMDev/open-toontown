@@ -804,17 +804,20 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
             self.notify.info('dumpAllSubShardObjects: doIds left: %s' % list(self.doId2do.keys()))
 
     def _removeCurrentShardInterest(self, callback):
-        if self.old_setzone_interest_handle is None:
-            self.notify.warning('removeToontownShardInterest: no shard interest open')
-            callback()
-            return
         self.acceptOnce(ToontownClientRepository.ClearInterestDoneEvent, Functor(self._tcrRemoveUberZoneInterest, callback))
         self._removeEmulatedSetZone(ToontownClientRepository.ClearInterestDoneEvent)
         return
 
     def _tcrRemoveUberZoneInterest(self, callback):
+        if not self.isValidInterestHandle(self.uberZoneInterest):
+            self._tcrRemoveShardInterestDone(callback)
+            return
         self.acceptOnce(ToontownClientRepository.ClearInterestDoneEvent, Functor(self._tcrRemoveShardInterestDone, callback))
         self.removeInterest(self.uberZoneInterest, ToontownClientRepository.ClearInterestDoneEvent)
+
+    def exitSwitchShards(self):
+        self.ignore(ToontownClientRepository.ClearInterestDoneEvent)
+        OTPClientRepository.OTPClientRepository.exitSwitchShards(self)
 
     def _tcrRemoveShardInterestDone(self, callback):
         self.uberZoneInterest = None
@@ -1165,6 +1168,8 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
     def resetInterestStateForConnectionLoss(self):
         OTPClientRepository.OTPClientRepository.resetInterestStateForConnectionLoss(self)
         self.old_setzone_interest_handle = None
+        self.uberZoneInterest = None
+        self.previousInterestZones = None
         self.setZoneQueue.clear()
         return
 
@@ -1200,14 +1205,22 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
                     self.alterInterest(self.old_setzone_interest_handle, parentId, interestZones, name, ToontownClientRepository.SetZoneDoneEvent)
             self.previousInterestZones = interestZones
         elif op == ToontownClientRepository.ClearInterest:
-            self.removeInterest(self.old_setzone_interest_handle, ToontownClientRepository.SetZoneDoneEvent)
+            handle = self.old_setzone_interest_handle
             self.old_setzone_interest_handle = None
             self.previousInterestZones = None
+            if self.isValidInterestHandle(handle):
+                self.removeInterest(handle, ToontownClientRepository.SetZoneDoneEvent)
+            else:
+                # Missing interests produce no completion event. Advance the
+                # queue ourselves so district teardown cannot wait forever.
+                self._handleEmuSetZoneDone()
         else:
             self.notify.error('unknown setZone op: %s' % op)
         return
 
     def _handleEmuSetZoneDone(self):
+        if self.setZoneQueue.isEmpty():
+            return  # A completion can arrive after a disconnect cleared it.
         op, args, event = self.setZoneQueue.pop()
         queueIsEmpty = self.setZoneQueue.isEmpty()
         if event is not None:

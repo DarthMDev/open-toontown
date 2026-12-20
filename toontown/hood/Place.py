@@ -6,6 +6,7 @@ from direct.fsm.StateData import StateData
 from direct.showbase.MessengerGlobal import messenger
 from direct.showbase.PythonUtil import Functor, PriorityCallbacks, SubframeCall, uniqueName
 from direct.task.TaskManagerGlobal import taskMgr
+from direct.task import Task
 
 from otp.avatar.Avatar import teleportNotify
 from otp.avatar.Emote import globalEmote
@@ -68,6 +69,7 @@ class Place(StateData, FriendsListManager):
         self._setZoneCompleteLocalCallbacks = None
         del self._tempFSM
         taskMgr.remove('goHomeFailed')
+        self.ignore('setLocalEstateZone')
         del self.walkDoneEvent
         self.walkStateData.unload()
         del self.walkStateData
@@ -685,6 +687,8 @@ class Place(StateData, FriendsListManager):
         base.localAvatar.obscureMoveFurnitureButton(1)
 
     def exitTeleportOut(self):
+        taskMgr.remove('goHomeFailed')
+        self.ignore('setLocalEstateZone')
         base.localAvatar.laffMeter.stop()
         base.localAvatar.stopQuestMap()
         base.localAvatar.obscureMoveFurnitureButton(-1)
@@ -710,13 +714,13 @@ class Place(StateData, FriendsListManager):
         self.doneStatus = requestStatus
         avId = requestStatus['avId']
         self.acceptOnce('setLocalEstateZone', self.goHome)
+        taskMgr.remove('goHomeFailed')
+        if HouseGlobals.WANT_TELEPORT_TIMEOUT:
+            taskMgr.doMethodLater(HouseGlobals.TELEPORT_TIMEOUT, self._goHomeTimeout, 'goHomeFailed')
         if avId > 0:
             base.cr.estateMgr.getLocalEstateZone(avId)
         else:
             base.cr.estateMgr.getLocalEstateZone(base.localAvatar.getDoId())
-
-        if HouseGlobals.WANT_TELEPORT_TIMEOUT:
-            taskMgr.doMethodLater(HouseGlobals.TELEPORT_TIMEOUT, self.goHomeFailed, 'goHomeFailed')
 
     def goHome(self, ownerId, zoneId):
         self.notify.debug('goHome ownerId = %s' % ownerId)
@@ -727,7 +731,7 @@ class Place(StateData, FriendsListManager):
             return
 
         if ownerId == 0 and zoneId == 0:
-            if self.doneStatus['shardId'] is None or self.doneStatus['shardId'] is base.localAvatar.defaultShard:
+            if self.doneStatus['shardId'] is None or self.doneStatus['shardId'] == base.localAvatar.defaultShard:
                 self.doneStatus['failed'] = 1
                 self.goHomeFailed(None)
                 return
@@ -749,6 +753,10 @@ class Place(StateData, FriendsListManager):
         messenger.send(self.doneEvent)
         messenger.send('localToonLeft')
 
+    def _goHomeTimeout(self, task):
+        self.goHomeFailed(task)
+        return Task.done
+
     def goHomeFailed(self, task):
         self.notify.debug('goHomeFailed')
         self.notifyUserGoHomeFailed()
@@ -756,10 +764,12 @@ class Place(StateData, FriendsListManager):
         self.doneStatus['hood'] = base.localAvatar.lastHood
         self.doneStatus['zone'] = base.localAvatar.lastHood
         self.fsm.request('teleportIn', [self.doneStatus])
-        return task.done
+        return Task.done
 
     def notifyUserGoHomeFailed(self):
         self.notify.debug('notifyUserGoHomeFailed')
+        taskMgr.remove('goHomeFailed')
+        self.ignore('setLocalEstateZone')
         failedToVisitAvId = self.doneStatus.get('avId', -1)
         avName = None
         if failedToVisitAvId != -1:

@@ -51,6 +51,10 @@ The browser client, and the scripts that build its download packs from your reso
 The upstream way (Panda3D SDK, then Astron, UberDOG, a district and the client by hand from `win32`, `darwin` or `linux`) still works
 for development; see the [upstream README](https://github.com/open-toontown/open-toontown#setup).
 
+The `otp` and `toontown` packages automatically install the bundled `otpy` classes before loading game code, including on desktop.
+Existing `panda3d.otp` and `panda3d.toontown` imports resolve to these Python replacements. Panda3D still provides the core engine;
+compiled `libotp` and `libtoontown` extensions are not used by the game.
+
 ## License and credits
 
 Open Toontown is the work of its contributors; this fork adds Toontown: Anywhere's changes on top. See [LICENSE](LICENSE). Panda3D files in

@@ -409,6 +409,10 @@ class OTPClientRepository(ClientRepositoryBase):
                       'waitOnEnterResponses'])],
             'gameOff', 'gameOff')
         self.loginFSM.getStateNamed('playingGame').addChild(self.gameFSM)
+        self.loginFSM.addState(State('title', self.enterTitle, self.exitTitle, ['connect', 'shutdown']))
+        for state in self.loginFSM.getStates():
+            if state.getName() != 'title':
+                state.addTransition('title')
         self.loginFSM.enterInitialState()
         self.loginScreen = None
         self.music = None
@@ -452,6 +456,52 @@ class OTPClientRepository(ClientRepositoryBase):
     def exitLoginOff(self):
         self.handler = None
         return
+
+    def returnToTitle(self):
+        self.cleanupWaitingForDatabase()
+        # A deliberate exit must not leave a reconnectable ghost Toon behind.
+        manager = getattr(self, 'astronLoginManager', None)
+        if self.isConnected() and manager is not None:
+            manager.sendCleanDisconnect()
+            self.considerFlush()
+        self.sendDisconnect()
+        self.loginFSM.request('title')
+
+    def enterTitle(self):
+        self.stopReaderPollTask()
+        self.resetInterestStateForConnectionLoss()
+        self.shardListHandle = None
+        self.uberZoneInterest = None
+        self.__currentAvId = 0
+        self.handler = self.handleMessageType
+        if sys.platform == 'emscripten':
+            # Reload the browser shell to its sign-in/title screen, rather than
+            # terminating Python and leaving a frozen canvas behind.
+            import platform
+            platform.window.tta.exiting = True
+            platform.window.onbeforeunload = None
+            platform.window.tta.devRestart()
+            return
+        dialogClass = OTPGlobals.getGlobalDialogClass()
+        self.titleBox = dialogClass(
+            message=OTPLocalizer.CRTitle, doneEvent='titleAck',
+            style=OTPDialog.TwoChoice,
+            okButtonText=OTPLocalizer.CRTitlePlay,
+            cancelButtonText=OTPLocalizer.lQuit)
+        self.accept('titleAck', self.__handleTitleAck)
+        self.titleBox.show()
+
+    def __handleTitleAck(self):
+        if self.titleBox.doneStatus == 'ok':
+            self.loginFSM.request('connect', [self.serverList])
+        else:
+            self.loginFSM.request('shutdown')
+
+    def exitTitle(self):
+        self.ignore('titleAck')
+        if getattr(self, 'titleBox', None) is not None:
+            self.titleBox.cleanup()
+            self.titleBox = None
 
     def getServerVersion(self):
         return self.serverVersion
@@ -608,7 +658,7 @@ class OTPClientRepository(ClientRepositoryBase):
             self.loginFSM.request('connect', [self.serverList])
             messenger.send('connectionRetrying')
         elif doneStatus == 'cancel':
-            self.loginFSM.request('shutdown')
+            self.returnToTitle()
         else:
             self.notify.error('Unrecognized doneStatus: ' + str(doneStatus))
 
@@ -653,7 +703,7 @@ class OTPClientRepository(ClientRepositoryBase):
             self.loginFSM.request('connect', [self.serverList])
             messenger.send('connectionRetrying')
         elif doneStatus == 'cancel':
-            self.loginFSM.request('shutdown')
+            self.returnToTitle()
         else:
             self.notify.error('Unrecognized doneStatus: ' + str(doneStatus))
 
@@ -869,7 +919,7 @@ class OTPClientRepository(ClientRepositoryBase):
         if self.lostConnectionBox.doneStatus == 'ok' and self.loginInterface.supportsRelogin():
             self.loginFSM.request('connect', [self.serverList])
         else:
-            self.loginFSM.request('shutdown')
+            self.returnToTitle()
 
     @report(types=['args', 'deltaStamp'], dConfigParam='teleport')
     def exitNoConnection(self):
@@ -1467,9 +1517,9 @@ class OTPClientRepository(ClientRepositoryBase):
         hoodId = self.handlerArgs['hoodId']
         zoneId = self.handlerArgs['zoneId']
         avId = self.handlerArgs['avId']
-        self.uberZoneInterest = self.addInterest(base.localAvatar.defaultShard, OTPGlobals.UberZone, 'uberZone', 'uberZoneInterestComplete')
         self.acceptOnce('uberZoneInterestComplete', self.uberZoneInterestComplete)
         self.waitForDatabaseTimeout(20, requestName='waitingForUberZone')
+        self.uberZoneInterest = self.addInterest(base.localAvatar.defaultShard, OTPGlobals.UberZone, 'uberZone', 'uberZoneInterestComplete')
 
     @report(types=['args', 'deltaStamp'], dConfigParam='teleport')
     def uberZoneInterestComplete(self):
@@ -1488,10 +1538,9 @@ class OTPClientRepository(ClientRepositoryBase):
                 self.hashFiles(pyc)
             self.timeManager.d_setSignature(self.userSignature, h.asBin(), pyc.asBin())
             self.timeManager.sendCpuInfo()
-            if self.timeManager.synchronize('startup'):
-                self.accept('gotTimeSync', self.gotTimeSync)
-                self.waitForDatabaseTimeout(requestName='uberZoneInterest-timeSync')
-            else:
+            self.acceptOnce('gotTimeSync', self.gotTimeSync)
+            self.waitForDatabaseTimeout(requestName='uberZoneInterest-timeSync')
+            if not self.timeManager.synchronize('startup'):
                 self.notify.info('No sync from TimeManager.')
                 self.gotTimeSync()
         return
@@ -1499,6 +1548,7 @@ class OTPClientRepository(ClientRepositoryBase):
     @report(types=['args', 'deltaStamp'], dConfigParam='teleport')
     def exitWaitOnEnterResponses(self):
         self.ignore('uberZoneInterestComplete')
+        self.ignore('gotTimeSync')
         self.cleanupWaitingForDatabase()
         self.handler = None
         self.handlerArgs = None
@@ -1698,6 +1748,7 @@ class OTPClientRepository(ClientRepositoryBase):
          zoneId,
          avId]
         localAvatar.setLeftDistrict()
+        self.waitForDatabaseTimeout(requestName='SwitchShards-removeOldShard')
         self.removeShardInterest(self._handleOldShardGone)
 
     @report(types=['args', 'deltaStamp'], dConfigParam='teleport')
@@ -1706,7 +1757,7 @@ class OTPClientRepository(ClientRepositoryBase):
 
     @report(types=['args', 'deltaStamp'], dConfigParam='teleport')
     def exitSwitchShards(self):
-        pass
+        self.cleanupWaitingForDatabase()
 
     def isFreeTimeExpired(self):
         if self.accountOldAuth:
@@ -1899,7 +1950,7 @@ class OTPClientRepository(ClientRepositoryBase):
         return Task.done
 
     def __handleCancelWaiting(self, value):
-        self.loginFSM.request('shutdown')
+        self.returnToTitle()
 
     def renderFrame(self):
         gsg = base.win.getGsg()
