@@ -12,7 +12,8 @@ class DistributedNPCToonAI(DistributedNPCToonBaseAI):
         DistributedNPCToonBaseAI.__init__(self, air, npcId, questCallback)
         self.hq = hq
         self.tutorial = 0
-        self.pendingAvId = None
+        self.pendingQuests = {}
+        self.pendingTracks = {}
         return
 
     def getTutorial(self):
@@ -32,215 +33,178 @@ class DistributedNPCToonAI(DistributedNPCToonBaseAI):
 
     def chooseQuest(self, questId):
         avId = self.air.getAvatarIdFromSender()
-        self.notify.debug('chooseQuest: avatar %s choseQuest %s' % (avId, questId))
-        if not self.pendingAvId:
-            self.notify.warning('chooseQuest: not expecting an answer from any avatar: %s' % avId)
-            return
-        if self.pendingAvId != avId:
-            self.notify.warning('chooseQuest: not expecting an answer from this avatar: %s' % avId)
-            return
-        if self.pendingQuests is None:
-            self.notify.warning('chooseQuest: not expecting a quest choice from this avatar: %s' % avId)
-            self.air.writeServerEvent('suspicious', avId, 'unexpected chooseQuest')
+        quests = self.pendingQuests.get(avId)
+        if not quests or avId not in self.busy:
+            self.notify.warning('chooseQuest: not expecting a choice from %s' % avId)
             return
         if questId == 0:
-            self.pendingAvId = None
-            self.pendingQuests = None
+            del self.pendingQuests[avId]
             self.air.questManager.avatarCancelled(avId)
             self.cancelChoseQuest(avId)
             return
         if questId == 401:
-            av = self.air.getDo(avId)
-            if not av:
-                self.notify.warning('chooseQuest: av not present: %s' % avId)
+            av = self.air.doId2do.get(avId)
+            if av is None:
                 return
             if av.getGameAccess() != ToontownGlobals.AccessFull:
-                simbase.air.writeServerEvent('suspicious', avId, 'NPCToonAI.chooseQuest: non-paid player choosing task beyond velvet rope')
-                self.sendTimeoutMovie(None)
+                self.air.writeServerEvent('suspicious', avId, 'NPCToonAI.chooseQuest: non-paid player choosing task beyond velvet rope')
+                self.sendTimeoutMovie(avId)
                 if self.FourthGagVelvetRopeBan:
                     av.ban('fourth gag track velvet rope hacking')
                 return
-        for quest in self.pendingQuests:
+        for quest in quests:
             if questId == quest[0]:
-                self.pendingAvId = None
-                self.pendingQuests = None
+                del self.pendingQuests[avId]
                 self.air.questManager.avatarChoseQuest(avId, self, *quest)
                 return
-
-        self.notify.warning('chooseQuest: avatar: %s chose a quest not offered: %s' % (avId, questId))
-        self.pendingAvId = None
-        self.pendingQuests = None
-        return
+        self.air.writeServerEvent('suspicious', avId, 'chooseQuest: quest not offered: %s' % questId)
 
     def chooseTrack(self, trackId):
         avId = self.air.getAvatarIdFromSender()
-        self.notify.debug('chooseTrack: avatar %s choseTrack %s' % (avId, trackId))
-        if not self.pendingAvId:
-            self.notify.warning('chooseTrack: not expecting an answer from any avatar: %s' % avId)
+        choice = self.pendingTracks.get(avId)
+        if choice is None or avId not in self.busy:
+            self.notify.warning('chooseTrack: not expecting a choice from %s' % avId)
             return
-        if self.pendingAvId != avId:
-            self.notify.warning('chooseTrack: not expecting an answer from this avatar: %s' % avId)
-            return
-        if self.pendingTracks is None:
-            self.notify.warning('chooseTrack: not expecting a track choice from this avatar: %s' % avId)
-            self.air.writeServerEvent('suspicious', avId, 'unexpected chooseTrack')
-            return
+        questId, tracks = choice
         if trackId == -1:
-            self.pendingAvId = None
-            self.pendingTracks = None
-            self.pendingTrackQuest = None
+            del self.pendingTracks[avId]
             self.air.questManager.avatarCancelled(avId)
             self.cancelChoseTrack(avId)
-            return
-        for track in self.pendingTracks:
-            if trackId == track:
-                self.air.questManager.avatarChoseTrack(avId, self, self.pendingTrackQuest, trackId)
-                self.pendingAvId = None
-                self.pendingTracks = None
-                self.pendingTrackQuest = None
-                return
+        elif trackId in tracks:
+            del self.pendingTracks[avId]
+            self.air.questManager.avatarChoseTrack(avId, self, questId, trackId)
+        else:
+            self.air.writeServerEvent('suspicious', avId, 'chooseTrack: track not offered: %s' % trackId)
 
-        self.notify.warning('chooseTrack: avatar: %s chose a track not offered: %s' % (avId, trackId))
-        self.pendingAvId = None
-        self.pendingTracks = None
-        self.pendingTrackQuest = None
-        return
-
-    def sendTimeoutMovie(self, task):
-        self.pendingAvId = None
-        self.pendingQuests = None
-        self.pendingTracks = None
-        self.pendingTrackQuest = None
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_TIMEOUT,
-         self.npcId,
-         self.busy,
-         [],
-         ClockDelta.globalClockDelta.getRealNetworkTime()])
-        self.sendClearMovie(None)
-        self.busy = 0
+    def sendTimeoutMovie(self, avId, task=None):
+        if avId not in self.busy:
+            return Task.done
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_TIMEOUT,
+         self.npcId, avId, [], ClockDelta.globalClockDelta.getRealNetworkTime()])
+        self.sendClearMovie(avId)
         return Task.done
 
-    def sendClearMovie(self, task):
-        self.pendingAvId = None
-        self.pendingQuests = None
-        self.pendingTracks = None
-        self.pendingTrackQuest = None
-        self.busy = 0
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_CLEAR,
-         self.npcId,
-         0,
-         [],
-         ClockDelta.globalClockDelta.getRealNetworkTime()])
+    def sendClearMovie(self, avId, task=None):
+        self.cancelMovieTimeout(avId)
+        self.ignore(self.air.getAvatarExitEvent(avId))
+        self.pendingQuests.pop(avId, None)
+        self.pendingTracks.pop(avId, None)
+        if avId not in self.busy:
+            return Task.done
+        self.busy.remove(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_CLEAR,
+         self.npcId, avId, [], ClockDelta.globalClockDelta.getRealNetworkTime()])
         return Task.done
+
+    def startMovie(self, avId):
+        if avId not in self.busy:
+            self.busy.append(avId)
+            self.acceptOnce(self.air.getAvatarExitEvent(avId), self.sendClearMovie,
+                            extraArgs=[avId])
 
     def rejectAvatar(self, avId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_REJECT,
+        self.startMovie(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_REJECT,
          self.npcId,
          avId,
          [],
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(5.5, self.sendClearMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 5.5, self.sendClearMovie)
 
     def rejectAvatarTierNotDone(self, avId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_TIER_NOT_DONE,
+        self.startMovie(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_TIER_NOT_DONE,
          self.npcId,
          avId,
          [],
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(5.5, self.sendClearMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 5.5, self.sendClearMovie)
 
     def completeQuest(self, avId, questId, rewardId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_COMPLETE,
+        self.startMovie(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_COMPLETE,
          self.npcId,
          avId,
          [questId, rewardId, 0],
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(60.0, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 60.0, self.sendTimeoutMovie)
 
     def incompleteQuest(self, avId, questId, completeStatus, toNpcId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_INCOMPLETE,
+        self.startMovie(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_INCOMPLETE,
          self.npcId,
          avId,
          [questId, completeStatus, toNpcId],
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(60.0, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 60.0, self.sendTimeoutMovie)
 
     def assignQuest(self, avId, questId, rewardId, toNpcId):
-        self.busy = avId
+        self.startMovie(avId)
         if self.questCallback:
             self.questCallback()
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_ASSIGN,
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_ASSIGN,
          self.npcId,
          avId,
          [questId, rewardId, toNpcId],
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(60.0, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 60.0, self.sendTimeoutMovie)
 
     def presentQuestChoice(self, avId, quests):
-        self.busy = avId
-        self.pendingAvId = avId
-        self.pendingQuests = quests
+        self.startMovie(avId)
+        self.pendingQuests[avId] = quests
         flatQuests = []
         for quest in quests:
             flatQuests.extend(quest)
 
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_QUEST_CHOICE,
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_QUEST_CHOICE,
          self.npcId,
          avId,
          flatQuests,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(60.0, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 60.0, self.sendTimeoutMovie)
 
     def presentTrackChoice(self, avId, questId, tracks):
-        self.busy = avId
-        self.pendingAvId = avId
-        self.pendingTracks = tracks
-        self.pendingTrackQuest = questId
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_TRACK_CHOICE,
+        self.startMovie(avId)
+        self.pendingTracks[avId] = (questId, tracks)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_TRACK_CHOICE,
          self.npcId,
          avId,
          tracks,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(60.0, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 60.0, self.sendTimeoutMovie)
 
     def cancelChoseQuest(self, avId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_QUEST_CHOICE_CANCEL,
+        self.startMovie(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_QUEST_CHOICE_CANCEL,
          self.npcId,
          avId,
          [],
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(60.0, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 60.0, self.sendTimeoutMovie)
 
     def cancelChoseTrack(self, avId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.QUEST_MOVIE_TRACK_CHOICE_CANCEL,
+        self.startMovie(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.QUEST_MOVIE_TRACK_CHOICE_CANCEL,
          self.npcId,
          avId,
          [],
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(60.0, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, 60.0, self.sendTimeoutMovie)
 
     def setMovieDone(self):
         avId = self.air.getAvatarIdFromSender()
         self.notify.debug('setMovieDone busy: %s avId: %s' % (self.busy, avId))
-        if self.busy == avId:
-            taskMgr.remove(self.uniqueName('clearMovie'))
-            self.sendClearMovie(None)
-        elif self.busy:
-            self.air.writeServerEvent('suspicious', avId, 'DistributedNPCToonAI.setMovieDone busy with %s' % self.busy)
-            self.notify.warning('somebody called setMovieDone that I was not busy with! avId: %s' % avId)
+        if avId in self.busy:
+            self.sendClearMovie(avId)
+        # Completion can arrive after the server has timed out this toon.
+        # Other customers' sessions do not make that a suspicious request.
         return

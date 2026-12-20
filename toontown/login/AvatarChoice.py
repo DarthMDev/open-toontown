@@ -65,9 +65,7 @@ class AvatarChoice(DirectButton):
         self.buttonBgs.append(self.pickAToonGui.find('**/tt_t_gui_pat_squareBlue'))
         self.buttonBgs.append(self.pickAToonGui.find('**/tt_t_gui_pat_squarePink'))
         self.buttonBgs.append(self.pickAToonGui.find('**/tt_t_gui_pat_squareYellow'))
-        # no coloured square behind the slot any more: the toon / "Make A Toon" text sit straight on the backdrop, so give the button a fixed
-        # clickable area where the square used to be
-        self['frameSize'] = (-0.43, 0.43, -0.40, 0.40)
+        self['image'] = self.buttonBgs[position]                # the coloured square (card) behind each toon / Make A Toon slot
         self.setScale(1.01)
         if self.mode is AvatarChoice.MODE_LOCKED:
             self['command'] = self.__handleTrialer

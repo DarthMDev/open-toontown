@@ -37,14 +37,21 @@ class DistributedNPCToon(DistributedNPCToonBase):
     def cleanupMovie(self):
         self.clearChat()
         self.ignore('chooseQuest')
+        self.ignore('chooseTrack')
+        if self.lerpCameraSeq:
+            self.lerpCameraSeq.finish()
+            self.lerpCameraSeq = None
+        self.nametag3d.clearDepthTest()
+        self.nametag3d.clearBin()
         if self.questChoiceGui:
             self.questChoiceGui.destroy()
             self.questChoiceGui = None
         self.ignore(self.uniqueName('doneChatPage'))
         if self.curQuestMovie:
-            self.curQuestMovie.timeout(fFinish=1)
-            self.curQuestMovie.cleanup()
+            movie = self.curQuestMovie
             self.curQuestMovie = None
+            movie.timeout(fFinish=1)
+            movie.cleanup()
         if self.trackChoiceGui:
             self.trackChoiceGui.destroy()
             self.trackChoiceGui = None
@@ -100,6 +107,8 @@ class DistributedNPCToon(DistributedNPCToonBase):
             self.nametag3d.clearBin()
 
     def setupCamera(self, mode):
+        if self.lerpCameraSeq:
+            self.lerpCameraSeq.finish()
         camera.wrtReparentTo(render)
         if mode == NPCToons.QUEST_MOVIE_QUEST_CHOICE or mode == NPCToons.QUEST_MOVIE_TRACK_CHOICE:
             quat = Quat()
@@ -113,6 +122,8 @@ class DistributedNPCToon(DistributedNPCToonBase):
             self.lerpCameraSeq.start()
 
     def setMovie(self, mode, npcId, avId, quests, timestamp):
+        if avId != base.localAvatar.doId:
+            return
         timeStamp = ClockDelta.globalClockDelta.localElapsedTime(timestamp)
         isLocalToon = avId == base.localAvatar.doId
         if mode == NPCToons.QUEST_MOVIE_CLEAR:
@@ -124,8 +135,10 @@ class DistributedNPCToon(DistributedNPCToonBase):
                 self.freeAvatar()
             self.setPageNumber(0, -1)
             self.clearChat()
+            base.localAvatar.startLookAround()
             self.startLookAround()
             self.detectAvatars()
+            self.initPos()
             return
         av = base.cr.doId2do.get(avId)
         if av is None:
@@ -138,6 +151,8 @@ class DistributedNPCToon(DistributedNPCToonBase):
             if isLocalToon:
                 base.localAvatar.posCamera(0, 0)
                 base.cr.playGame.getPlace().setState('walk')
+                self.nametag3d.clearDepthTest()
+                self.nametag3d.clearBin()
             return
         if mode == NPCToons.QUEST_MOVIE_TIER_NOT_DONE:
             rejectString = Quests.chooseQuestDialogTierNotDone()
@@ -146,6 +161,8 @@ class DistributedNPCToon(DistributedNPCToonBase):
             if isLocalToon:
                 base.localAvatar.posCamera(0, 0)
                 base.cr.playGame.getPlace().setState('walk')
+                self.nametag3d.clearDepthTest()
+                self.nametag3d.clearBin()
             return
         self.setupAvatars(av)
         fullString = ''
@@ -177,9 +194,10 @@ class DistributedNPCToon(DistributedNPCToonBase):
             scriptId = 'quest_incomplete_' + str(questId)
             if QuestParser.questDefined(scriptId):
                 if self.curQuestMovie:
-                    self.curQuestMovie.timeout()
-                    self.curQuestMovie.cleanup()
+                    movie = self.curQuestMovie
                     self.curQuestMovie = None
+                    movie.timeout(fFinish=1)
+                    movie.cleanup()
                 self.curQuestMovie = QuestParser.NPCMoviePlayer(scriptId, av, self)
                 self.curQuestMovie.play()
                 return
@@ -197,9 +215,10 @@ class DistributedNPCToon(DistributedNPCToonBase):
             scriptId = 'quest_assign_' + str(questId)
             if QuestParser.questDefined(scriptId):
                 if self.curQuestMovie:
-                    self.curQuestMovie.timeout()
-                    self.curQuestMovie.cleanup()
+                    movie = self.curQuestMovie
                     self.curQuestMovie = None
+                    movie.timeout(fFinish=1)
+                    movie.cleanup()
                 self.curQuestMovie = QuestParser.NPCMoviePlayer(scriptId, av, self)
                 self.curQuestMovie.play()
                 return

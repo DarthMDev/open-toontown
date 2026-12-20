@@ -28,39 +28,46 @@ class DistributedNPCBlockerAI(DistributedNPCToonBaseAI):
         if av is None:
             self.notify.warning('toon isnt there! toon: %s' % avId)
             return
+        if self.isBusy(avId):
+            return
         self.acceptOnce(self.air.getAvatarExitEvent(avId), self.__handleUnexpectedExit, extraArgs=[avId])
         self.sendStartMovie(avId)
         return
 
     def sendStartMovie(self, avId):
-        self.busy = avId
-        self.sendUpdate('setMovie', [NPCToons.BLOCKER_MOVIE_START,
+        if avId not in self.busy:
+            self.busy.append(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.BLOCKER_MOVIE_START,
          self.npcId,
          avId,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         if not self.tutorial:
-            taskMgr.doMethodLater(NPCToons.CLERK_COUNTDOWN_TIME, self.sendTimeoutMovie, self.uniqueName('clearMovie'))
+            self.scheduleMovieTimeout(avId, NPCToons.CLERK_COUNTDOWN_TIME, self.sendTimeoutMovie)
 
-    def sendTimeoutMovie(self, task):
-        self.timedOut = 1
-        self.sendUpdate('setMovie', [NPCToons.BLOCKER_MOVIE_TIMEOUT,
+    def sendTimeoutMovie(self, avId, task=None):
+        if avId not in self.busy:
+            return Task.done
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.BLOCKER_MOVIE_TIMEOUT,
          self.npcId,
-         self.busy,
+         avId,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
-        self.sendClearMovie(None)
+        self.sendClearMovie(avId)
         return Task.done
 
-    def sendClearMovie(self, task):
-        self.busy = 0
-        self.timedOut = 0
-        self.sendUpdate('setMovie', [NPCToons.BLOCKER_MOVIE_CLEAR,
+    def sendClearMovie(self, avId, task=None):
+        if avId not in self.busy:
+            return Task.done
+        self.cancelMovieTimeout(avId)
+        self.ignore(self.air.getAvatarExitEvent(avId))
+        self.busy.remove(avId)
+        self.sendUpdateToAvatarId(avId, 'setMovie', [NPCToons.BLOCKER_MOVIE_CLEAR,
          self.npcId,
-         0,
+         avId,
          ClockDelta.globalClockDelta.getRealNetworkTime()])
         return Task.done
 
     def __handleUnexpectedExit(self, avId):
         self.notify.warning('avatar:' + str(avId) + ' has exited unexpectedly')
         if not self.tutorial:
-            self.sendTimeoutMovie(None)
+            self.sendTimeoutMovie(avId)
         return

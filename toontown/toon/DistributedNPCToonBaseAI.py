@@ -15,12 +15,15 @@ class DistributedNPCToonBaseAI(DistributedToonAI.DistributedToonAI):
         DistributedToonAI.DistributedToonAI.__init__(self, air)
         self.air = air
         self.npcId = npcId
-        self.busy = 0
+        self.busy = []
         self.questCallback = questCallback
         self.givesQuests = 1
 
     def delete(self):
         taskMgr.remove(self.uniqueName('clearMovie'))
+        for avId in list(self.busy):
+            self.cancelMovieTimeout(avId)
+        self.ignoreAll()
         DistributedToonAI.DistributedToonAI.delete(self)
 
     def _doPlayerEnter(self):
@@ -47,8 +50,19 @@ class DistributedNPCToonBaseAI(DistributedToonAI.DistributedToonAI):
     def avatarEnter(self):
         pass
 
-    def isBusy(self):
-        return self.busy > 0
+    def movieTaskName(self, avId):
+        return self.uniqueName('clearMovie-%s' % avId)
+
+    def cancelMovieTimeout(self, avId):
+        taskMgr.remove(self.movieTaskName(avId))
+
+    def scheduleMovieTimeout(self, avId, delay, callback):
+        self.cancelMovieTimeout(avId)
+        taskMgr.doMethodLater(delay, callback, self.movieTaskName(avId),
+                              extraArgs=[avId], appendTask=True)
+
+    def isBusy(self, avId):
+        return avId in self.busy
 
     def getNpcId(self):
         return self.npcId

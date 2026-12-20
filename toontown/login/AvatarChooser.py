@@ -64,19 +64,29 @@ class AvatarChooser(StateData.StateData):
             if panel.position == choice and panel.mode == AvatarChoice.AvatarChoice.MODE_CHOOSE:
                 self.__handlePanelDone('chose', panelChoice=choice)
 
+    def _streetTexture(self):
+        from . import PatBackdropData
+        return PatBackdropData.streetTexture()
+
     def _buildBackdrop(self):
-        """A full-screen sky backdrop for any screen shape: one 2:1 picture scaled evenly so it covers the whole screen, a little cropped at the
-        top and bottom on a very wide one. (The original backdrop is a 4:3 picture with the six slot recesses painted into it, which cannot
-        stretch to a wide screen or follow the buttons.)"""
+        """A full-screen backdrop for any screen shape: the street picture of the sign-in screen (or, if it cannot be made, the old sky picture),
+        scaled evenly so it covers the whole screen, a little cropped at the top and bottom on a very wide one. (The original backdrop is a 4:3
+        picture with the six slot recesses painted into it, which cannot stretch to a wide screen or follow the buttons.)"""
         try:
             self._clearBackdrop()
             aspect = max(base.getAspectRatio(), 1.0)
-            h = max(1.05, (aspect + 0.15) / 2.0)           # half height of the picture in aspect2d units (the screen is -1..1 tall, -aspect..aspect wide)
-            w = 2.0 * h                                     # the picture is 2:1, so its half width is twice its half height
+            tex = self._streetTexture()
+            if tex is not None:
+                from . import PatBackdropData
+                pa = PatBackdropData.ASPECT
+            else:
+                tex = loader.loadTexture('phase_3/maps/pat_sky_backdrop.jpg')
+                pa = 2.0
+            h = max(1.05, (aspect + 0.15) / pa)             # half height of the picture in aspect2d units (the screen is -1..1 tall, -aspect..aspect wide)
+            w = pa * h                                      # half width
             cm = CardMaker('pat-backdrop')
             cm.setFrame(-w, w, -h, h)
             bg = aspect2d.attachNewNode(cm.generate(), -100)
-            tex = loader.loadTexture('phase_3/maps/pat_sky_backdrop.jpg')
             tex.setMinfilter(SamplerState.FT_linear)
             tex.setMagfilter(SamplerState.FT_linear)
             tex.setWrapU(SamplerState.WM_clamp)
