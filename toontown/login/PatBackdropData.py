@@ -742,3 +742,25 @@ JPEG_B64 = (
     'AGiwF3mVI9YA0i3tRcwvqLoi9x0ujDAOCM1oEZAIA5BEb2bnQnkUAFiSNxRxaxsPG6QlorPnH6gNulg3LfiPFIhxHK172QOlJuDx'
     '4oIijygEk7gk2zMaLd/BAXa2udyOY2sYDYFLAukkoj5GvGhJ8ETrI7ai570R8ojOYBIvrS0+oDfW5T7WXTLnL//Z'
 )
+
+ASPECT = WIDTH / float(HEIGHT)
+_tex = None
+
+
+def streetTexture():
+    """The street picture as a Panda texture, built once and kept; None if it cannot be made (the caller then uses the old sky picture)."""
+    global _tex
+    if _tex is not None:
+        return _tex
+    try:
+        import base64
+        from panda3d.core import PNMImage, StringStream, Texture
+        img = PNMImage()
+        if not img.read(StringStream(base64.b64decode(JPEG_B64)), 'pat_street.jpg'):
+            return None
+        tex = Texture('street-backdrop')
+        tex.load(img)
+        _tex = tex
+        return _tex
+    except Exception:
+        return None

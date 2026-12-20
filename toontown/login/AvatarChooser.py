@@ -65,19 +65,8 @@ class AvatarChooser(StateData.StateData):
                 self.__handlePanelDone('chose', panelChoice=choice)
 
     def _streetTexture(self):
-        """The street picture of the sign-in screen (kept in PatBackdropData, inside the code pack); None if it cannot be made."""
-        try:
-            import base64
-            from . import PatBackdropData
-            img = PNMImage()
-            if not img.read(StringStream(base64.b64decode(PatBackdropData.JPEG_B64)), 'pat_street.jpg'):
-                return None
-            tex = Texture('pat-street-backdrop')
-            tex.load(img)
-            return tex
-        except Exception:
-            self.notify.warning('could not build the street picture')
-            return None
+        from . import PatBackdropData
+        return PatBackdropData.streetTexture()
 
     def _buildBackdrop(self):
         """A full-screen backdrop for any screen shape: the street picture of the sign-in screen (or, if it cannot be made, the old sky picture),
@@ -88,7 +77,8 @@ class AvatarChooser(StateData.StateData):
             aspect = max(base.getAspectRatio(), 1.0)
             tex = self._streetTexture()
             if tex is not None:
-                pa = 750.0 / 446.0
+                from . import PatBackdropData
+                pa = PatBackdropData.ASPECT
             else:
                 tex = loader.loadTexture('phase_3/maps/pat_sky_backdrop.jpg')
                 pa = 2.0

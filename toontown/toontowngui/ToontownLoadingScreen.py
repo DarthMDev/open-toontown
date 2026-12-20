@@ -61,16 +61,27 @@ class ToontownLoadingScreen:
         return TTLocalizer.TipTitle + '\n' + random.choice(self.__tipsFor(tipCategory)).replace('"', '')
 
     def __fitBackdrop(self):
-        """A full-screen sky picture (2:1) scaled evenly to cover any screen shape."""
+        """A full-screen picture scaled evenly to cover any screen shape: the street picture of the sign-in screen (or, if it cannot be made, the old 2:1 sky)."""
         if self.backdrop is not None:
             self.backdrop.removeNode()
         aspect = max(base.getAspectRatio(), 1.0)
-        h = max(1.05, (aspect + 0.15) / 2.0)
-        w = 2.0 * h
+        tex = None
+        pa = 2.0
+        try:
+            from toontown.login import PatBackdropData
+            tex = PatBackdropData.streetTexture()
+            if tex is not None:
+                pa = PatBackdropData.ASPECT
+        except Exception:
+            tex = None
+        if tex is None:
+            tex = loader.loadTexture('phase_3/maps/pat_sky_backdrop.jpg')
+            pa = 2.0
+        h = max(1.05, (aspect + 0.15) / pa)
+        w = pa * h
         cm = CardMaker('loading-backdrop')
         cm.setFrame(-w, w, -h, h)
         self.backdrop = self.gui.attachNewNode(cm.generate(), -10)
-        tex = loader.loadTexture('phase_3/maps/pat_sky_backdrop.jpg')
         tex.setWrapU(SamplerState.WM_clamp)
         tex.setWrapV(SamplerState.WM_clamp)
         self.backdrop.setTexture(tex)
