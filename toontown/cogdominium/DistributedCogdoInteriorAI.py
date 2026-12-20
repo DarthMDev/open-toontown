@@ -31,8 +31,7 @@ CogdoGames = {
     'flying': DistCogdoFlyingGameAI}
 TrackToCogdoGame = {
     's': 'maze',
-    'l': 'flying',
-    'm': 'crane'}
+    'l': 'flying'}
 IntGames = set([
     'boardroom',
     'crane',
@@ -79,7 +78,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self.suitsKilledPerFloor = []
         self.battle = None
         self.timer = Timer.Timer()
-        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 1 if self.bldg.track in ('l', 'm') else 0)
+        self._wantBarrelRoom = config.GetBool('cogdo-want-barrel-room', 1 if self.bldg.track == 'l' else 0)
         self.barrelRoom = None
         self.intElevator = None
         self.responses = {}
@@ -676,7 +675,7 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         self._cleanupGame()
         if self._wantBarrelRoom and not self.isBossFloor(self.currentFloor):
             score = self.getGameScore()
-            self.barrelRoom.setScore(score if score is not None else 1.0)
+            self.barrelRoom.setScore(score if score else 1.0)
             self.brBarrier = ToonBarrier.ToonBarrier('waitBrIntroDone', self.uniqueName('waitBrIntroDone'), self.toons, CogdoBarrelRoomConsts.BarrelRoomIntroTimeout + 4.0, doneFunc = self.__brIntroDone)
         else:
             self.__brIntroDone()
@@ -1019,8 +1018,8 @@ class DistributedCogdoInteriorAI(DistributedObjectAI.DistributedObjectAI):
         if difficulty < 0 or difficulty > 5:
             return None
 
-        isHigherTier = getattr(getattr(self, 'bldg', None), 'track', None) in ('l', 'm')
-        if isHigherTier:
+        isLawbot = getattr(getattr(self, 'bldg', None), 'track', None) == 'l'
+        if isLawbot:
             if difficulty <= 1:
                 minStars, maxStars = (1, 2)
             elif difficulty <= 3:

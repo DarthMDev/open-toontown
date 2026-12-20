@@ -1,5 +1,4 @@
 from panda3d.core import *
-from panda3d.physics import *
 from direct.interval.IntervalGlobal import *
 from direct.directnotify import DirectNotifyGlobal
 from direct.distributed import DistributedSmoothNode
@@ -79,9 +78,7 @@ class DistCogdoCraneObject(DistributedSmoothNode.DistributedSmoothNode, FSM.FSM)
             base.cTrav.addCollider(self.collisionNodePath, self.handler)
             self.physicsActivated = 1
             self.accept(self.collideName + '-floor', self.__hitFloor)
-            self.accept(self.collideName + '-wallsCollision', self.__hitWall)
             self.accept(self.collideName + '-goon', self.__hitGoon)
-            self.accept(self.collideName + '-craneCog', self.__hitCraneCog)
             self.acceptOnce(self.collideName + '-headTarget', self.__hitBoss)
             self.accept(self.collideName + '-dropPlane', self.__hitDropPlane)
 
@@ -91,9 +88,7 @@ class DistCogdoCraneObject(DistributedSmoothNode.DistributedSmoothNode, FSM.FSM)
             base.cTrav.removeCollider(self.collisionNodePath)
             self.physicsActivated = 0
             self.ignore(self.collideName + '-floor')
-            self.ignore(self.collideName + '-wallsCollision')
             self.ignore(self.collideName + '-goon')
-            self.ignore(self.collideName + '-craneCog')
             self.ignore(self.collideName + '-headTarget')
             self.ignore(self.collideName + '-dropPlane')
 
@@ -111,18 +106,8 @@ class DistCogdoCraneObject(DistributedSmoothNode.DistributedSmoothNode, FSM.FSM)
 
     def __hitFloor(self, entry):
         if self.state == 'Dropped' or self.state == 'LocalDropped':
-            self.doHitFloor(entry)
-
-    def doHitFloor(self, entry):
-        self.d_hitFloor()
-        self.demand('SlidingFloor', localAvatar.doId)
-
-    def __hitWall(self, entry):
-        if self.state in ('Dropped', 'LocalDropped') and self.avId == localAvatar.doId:
-            self.doHitWall(entry)
-
-    def doHitWall(self, entry):
-        pass
+            self.d_hitFloor()
+            self.demand('SlidingFloor', localAvatar.doId)
 
     def __hitGoon(self, entry):
         if self.state == 'Dropped' or self.state == 'LocalDropped':
@@ -132,13 +117,6 @@ class DistCogdoCraneObject(DistributedSmoothNode.DistributedSmoothNode, FSM.FSM)
                 self.doHitGoon(goon)
 
     def doHitGoon(self, goon):
-        pass
-
-    def __hitCraneCog(self, entry):
-        if self.state in ('Dropped', 'LocalDropped', 'SlidingFloor') and self.avId == localAvatar.doId:
-            self.doHitCraneCog(entry)
-
-    def doHitCraneCog(self, entry):
         pass
 
     def __hitBoss(self, entry):
@@ -171,13 +149,9 @@ class DistCogdoCraneObject(DistributedSmoothNode.DistributedSmoothNode, FSM.FSM)
     def __watchDrift(self, task):
         v = self.physicsObject.getVelocity()
         if abs(v[0]) < 0.0001 and abs(v[1]) < 0.0001:
-            self.onStoppedDrifting()
-            return Task.done
+            self.d_requestFree()
+            self.demand('Free')
         return Task.cont
-
-    def onStoppedDrifting(self):
-        self.d_requestFree()
-        self.demand('Free')
 
     def prepareGrab(self):
         pass
@@ -250,10 +224,9 @@ class DistCogdoCraneObject(DistributedSmoothNode.DistributedSmoothNode, FSM.FSM)
 
     def exitLocalGrabbed(self):
         if self.newState != 'Grabbed':
-            if getattr(self, 'crane', None):
-                self.crane.dropObject(self)
-                self.prepareRelease()
-                del self.crane
+            self.crane.dropObject(self)
+            self.prepareRelease()
+            del self.crane
             self.showShadows()
 
     def enterGrabbed(self, avId, craneId):
@@ -271,11 +244,10 @@ class DistCogdoCraneObject(DistributedSmoothNode.DistributedSmoothNode, FSM.FSM)
         self.crane.grabObject(self)
 
     def exitGrabbed(self):
-        if getattr(self, 'crane', None):
-            self.crane.dropObject(self)
-            self.prepareRelease()
-            del self.crane
+        self.crane.dropObject(self)
+        self.prepareRelease()
         self.showShadows()
+        del self.crane
 
     def enterLocalDropped(self, avId, craneId):
         self.avId = avId
