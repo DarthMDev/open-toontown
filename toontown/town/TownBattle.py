@@ -20,6 +20,17 @@ from toontown.toonbase import TTLocalizer
 from toontown.pets import PetConstants
 from direct.gui.DirectGui import DGG
 from toontown.battle import FireCogPanel
+import platform
+
+
+def _isMobileClient():
+    try:
+        navigator = platform.window.navigator
+        agent = str(navigator.userAgent).lower()
+        return (any(device in agent for device in ('iphone', 'ipad', 'ipod', 'android'))
+                or (str(navigator.platform) == 'MacIntel' and int(navigator.maxTouchPoints) > 1))
+    except (AttributeError, TypeError, ValueError):
+        return False
 
 class TownBattle(StateData.StateData):
     notify = DirectNotifyGlobal.directNotify.newCategory('TownBattle')
@@ -139,9 +150,12 @@ class TownBattle(StateData.StateData):
         self.timer.setPos(1.182, 0, 0.842)
         self.timer.setScale(0.4)
         self.timer.hide()
+        self.mobileCogPanels = _isMobileClient()
+        self.accept('window-event', self.__layoutCogPanels)
         return
 
     def cleanup(self):
+        self.ignore('window-event')
         self.ignore(self.attackPanelDoneEvent)
         self.unload()
         del self.fsm
@@ -165,6 +179,20 @@ class TownBattle(StateData.StateData):
         self.timer.destroy()
         del self.timer
         del self.toons
+
+    def __layoutCogPanels(self, window=None):
+        panels = [panel for panel in self.cogPanels if panel.cog is not None]
+        scale, spacing, height = 0.8, 0.4, 0.84
+        if self.mobileCogPanels:
+            aspect = base.getAspectRatio()
+            # Leave room for the timer even on narrower phone viewports.
+            scale = max(0.8, min(1.5, (aspect - 0.6) / 0.91))
+            spacing = scale * 0.46
+            height = 0.97 - scale * 0.1761
+            self.timer.setX(aspect - 0.28)
+        for i, panel in enumerate(panels):
+            panel.setScale(scale)
+            panel.setPos((len(panels) - 1) * spacing / 2 - i * spacing, 0, height)
 
     def enter(self, event, parentFSMState, bldg = 0, creditMultiplier = 1, tutorialFlag = 0):
         self.parentFSMState = parentFSMState
@@ -473,12 +501,11 @@ class TownBattle(StateData.StateData):
         for i, cogPanel in enumerate(self.cogPanels):
             if i < numCogs:
                 cogPanel.setCog(cogs[i])
-                # Match the right-to-left order of the Cog target arrows.
-                cogPanel.setPos((numCogs - 1) * 0.2 - i * 0.4, 0, 0.84)
                 if currStateName != 'Off':
                     cogPanel.show()
             else:
                 cogPanel.setCog(None)
+        self.__layoutCogPanels()
         if resetActivateMode:
             self.__enterPanels(self.numToons, self.localNum)
             for i in range(len(toons)):
