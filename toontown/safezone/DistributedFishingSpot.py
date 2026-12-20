@@ -47,6 +47,7 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
         self.castTrack = None
         self.pond = None
         self.guiTrack = None
+        self.bingoCastGui = False
         self.madeGui = 0
         self.castGui = None
         self.itemGui = None
@@ -106,7 +107,8 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
         self.__hideBob()
         self.nodePath.detachNode()
         self.__unmakeGui()
-        self.pond.stopCheckingTargets()
+        if self.pond:
+            self.pond.clearLocalToonSpot(self)
         self.pond = None
         DistributedObject.DistributedObject.disable(self)
         return
@@ -237,7 +239,7 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
         if wasLocalToon and not self.localToonFishing:
             self.__hideCastGui()
             if base.wantBingo:
-                self.pond.setLocalToonSpot()
+                self.pond.clearLocalToonSpot(self)
             base.setCellsAvailable([base.bottomCells[1], base.bottomCells[2]], 1)
             base.setCellsAvailable(base.rightCells, 1)
             place = base.cr.playGame.getPlace()
@@ -386,7 +388,7 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
 
     def __userExit(self, event = None):
         if self.localToonFishing:
-            self.fsm.request('leaving')
+            # The server validates occupancy and responds with ExitMovie.
             self.d_requestExit()
 
     def __sellFish(self, result = None):
@@ -397,8 +399,7 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
                     button['state'] = DGG.DISABLED
 
             else:
-                self.fsm.request('leaving')
-                self.d_requestExit()
+                self.__userExit()
 
     def __sellFishConfirm(self, result = None):
         if self.localToonFishing:
@@ -420,9 +421,6 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
         target = base.cr.doFind('DistributedTarget')
         if target:
             target.hideGui()
-        if base.wantBingo:
-            self.__setBingoCastGui()
-
         def requestLocalAdjusting(mouseEvent):
             if self.av.isFishTankFull() and self.__allowSellFish():
                 self.fsm.request('sellFish')
@@ -437,9 +435,12 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
         self.castButton.bind(DGG.B3PRESS, requestLocalAdjusting)
         self.castButton.bind(DGG.B1RELEASE, requestLocalCasting)
         self.castButton.bind(DGG.B3RELEASE, requestLocalCasting)
+        self.resetCastGui(animate=False)
+        if base.wantBingo:
+            self.pond.showBingoGui()
         if self.firstCast and len(self.av.fishCollection) == 0 and len(self.av.fishTank) == 0:
             self.__showHowTo(TTLocalizer.FishingHowToFirstTime)
-        elif base.wantBingo and self.pond.hasPondBingoManager() and not self.av.bFishBingoTutorialDone:
+        elif self.bingoCastGui and not self.av.bFishBingoTutorialDone:
             self.__showHowTo(TTLocalizer.FishBingoHelpMain)
             self.av.b_setFishBingoTutorialDone(True)
 
@@ -557,6 +558,7 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
         if target:
             target.showGui()
         if self.madeGui:
+            self.__stopGuiTrack()
             self.timer.hide()
             self.castGui.detachNode()
             self.itemGui.detachNode()
@@ -656,62 +658,69 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
         self.jarHolder.setX(-0.52 * k)
         self.bucketHolder.setX((-0.33 if bingo else 0.4) * k)
 
-    def __setBingoCastGui(self):
-        if self.pond.hasPondBingoManager():
-            self.notify.debug('__setBingoCastGui: Has PondBing Manager %s' % self.pond.getPondBingoManager().getDoId())
-            bucket = self.castGui.find('**/bucket')
-            self.castGui.find('**/display_bucket').reparentTo(bucket)
-            self.bucket.reparentTo(bucket)
-            jar = self.castGui.find('**/jar')
-            self.castGui.find('**/display_jar').reparentTo(jar)
-            self.jar.reparentTo(jar)
-            base.setCellsAvailable(base.rightCells, 0)
-            self.__spreadGui(1)
-            bucket.setScale(0.9)
-            bucket.setX(-1.9)
-            bucket.setZ(-.11)
-            jar.setScale(0.9)
-            jar.setX(-.375)
-            jar.setZ(-.135)
-        else:
-            self.notify.debug('__setItemFramePos: Has No Pond Bingo Manager')
-            self.__spreadGui(0)
-            bucket = self.castGui.find('**/bucket')
-            bucket.setScale(1)
-            bucket.setPos(0, 0, 0)
-            jar = self.castGui.find('**/jar')
-            jar.setScale(1)
-            jar.setPos(0, 0, 0)
+    def isBingoGuiReady(self):
+        return (self.localToonFishing and self.madeGui and self.castGui
+                and not self.castGui.getParent().isEmpty())
 
-    def resetCastGui(self):
+    def __stopGuiTrack(self):
+        if self.guiTrack is not None:
+            self.guiTrack.pause()
+            self.guiTrack = None
+
+    def resetCastGui(self, animate=True):
+        if not self.isBingoGuiReady():
+            return
+        if animate and not self.bingoCastGui:
+            return
         self.notify.debug('resetCastGui: Bingo Night Ends - resetting Gui')
+        self.__stopGuiTrack()
+        self.bingoCastGui = False
+        base.setCellsAvailable(base.rightCells, 1)
         bucket = self.castGui.find('**/bucket')
         jar = self.castGui.find('**/jar')
+        self.__spreadGui(0)
+        if bucket.isEmpty() or jar.isEmpty():
+            return
+        if not animate:
+            for node in (bucket, jar):
+                node.setPos(0, 0, 0)
+                node.setScale(1)
+            return
         bucketPosInt = bucket.posInterval(5.0, Point3(0, 0, 0), startPos=bucket.getPos(), blendType='easeInOut')
         bucketScaleInt = bucket.scaleInterval(5.0, VBase3(1.0, 1.0, 1.0), startScale=bucket.getScale(), blendType='easeInOut')
         bucketTrack = Parallel(bucketPosInt, bucketScaleInt)
         jarPosInt = jar.posInterval(5.0, Point3(0, 0, 0), startPos=jar.getPos(), blendType='easeInOut')
         jarScaleInt = jar.scaleInterval(5.0, VBase3(1.0, 1.0, 1.0), startScale=jar.getScale(), blendType='easeInOut')
         jarTrack = Parallel(jarPosInt, jarScaleInt)
-        self.__spreadGui(0)
         self.guiTrack = Parallel(bucketTrack, jarTrack)
         self.guiTrack.start()
 
-    def setCastGui(self):
+    def setCastGui(self, animate=True):
+        if not self.isBingoGuiReady() or self.bingoCastGui:
+            return
         self.notify.debug('setCastGui: Bingo Night Starts - setting Gui')
+        self.__stopGuiTrack()
+        self.bingoCastGui = True
+        base.setCellsAvailable(base.rightCells, 0)
         bucket = self.castGui.find('**/bucket')
         self.castGui.find('**/display_bucket').reparentTo(bucket)
         self.bucket.reparentTo(bucket)
         jar = self.castGui.find('**/jar')
         self.castGui.find('**/display_jar').reparentTo(jar)
         self.jar.reparentTo(jar)
+        self.__spreadGui(1)
+        if not animate:
+            bucket.setPos(-1.9, 0, -.11)
+            bucket.setScale(0.9)
+            jar.setPos(-.375, 0, -.135)
+            jar.setScale(0.9)
+            return
         bucketPosInt = bucket.posInterval(3.0, Point3(-1.9, 0, -.11), startPos=bucket.getPos(), blendType='easeInOut')
         bucketScaleInt = bucket.scaleInterval(3.0, VBase3(0.9, 0.9, 0.9), startScale=bucket.getScale(), blendType='easeInOut')
         bucketTrack = Parallel(bucketPosInt, bucketScaleInt)
         jarPosInt = jar.posInterval(3.0, Point3(-.375, 0, -.135), startPos=jar.getPos(), blendType='easeInOut')
         jarScaleInt = jar.scaleInterval(3.0, VBase3(0.9, 0.9, 0.9), startScale=jar.getScale(), blendType='easeInOut')
         jarTrack = Parallel(jarPosInt, jarScaleInt)
-        self.__spreadGui(1)
         self.guiTrack = Parallel(bucketTrack, jarTrack)
         self.guiTrack.start()
 
@@ -738,6 +747,7 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
         self.brokeDialog.cleanup()
         self.howToDialog.cleanup()
         self.castGui.removeNode()
+        self.castGui = None
         self.madeGui = 0
 
     def localAdjustingCastTask(self, state):
@@ -842,15 +852,10 @@ class DistributedFishingSpot(DistributedObject.DistributedObject):
                 self.track.append(LerpPosHprInterval(nodePath=camera, other=self.av, duration=1.5, pos=Point3(0, -12, 15), hpr=VBase3(0, -38, 0), blendType='easeInOut'))
                 toonTrack.append(Func(self.__showCastGui))
                 toonTrack.append(Func(self.__initCastGui))
-                if base.wantBingo:
-                    self.__appendBingoMethod(toonTrack, self.pond.showBingoGui)
             self.track.append(toonTrack)
         else:
             self.__showCastGui()
         self.track.start()
-
-    def __appendBingoMethod(self, interval, callback):
-        interval.append(Func(callback))
 
     def exitWaiting(self):
         self.track.finish()

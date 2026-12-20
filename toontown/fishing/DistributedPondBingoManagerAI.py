@@ -18,16 +18,16 @@ CARD_WEIGHTS = ((BingoGlobals.NORMAL_CARD, 55), (BingoGlobals.FOURCORNER_CARD, 1
 
 class DistributedPondBingoManagerAI(DistributedObjectAI):
     """Fish bingo for one pond. Everyone fishing at the pond shares one card: each catch that fits a cell marks it for all of them,
-    and when the card is full of lines the jackpot goes to everyone at the pond. The game only runs while someone is fishing.
+    and when the card is full of lines the jackpot goes to everyone fishing. An active round can finish at an empty pond.
 
-    The client is a state machine that only accepts certain next states, so every toon on the pond has their own state tracked
-    here and is walked through the states it needs."""
+    The pond owns the card and deadlines."""
     notify = DirectNotifyGlobal.directNotify.newCategory('DistributedPondBingoManagerAI')
 
     def __init__(self, air, pond):
         DistributedObjectAI.__init__(self, air)
         self.pond = pond
         self.members = {}              # avId -> the state that toon's client is in
+        self.catches = {}              # Unused catch from each angler's latest cast in this round
         self.phase = 'Idle'            # Idle, WaitCountdown, Playing, Over
         self.cardId = 0
         self.typeId = BingoGlobals.NORMAL_CARD
@@ -35,6 +35,7 @@ class DistributedPondBingoManagerAI(DistributedObjectAI):
         self.game = None
         self.gameState = 0
         self.phaseStamp = 0
+        self.phaseDeadline = 0.0
 
     def __taskName(self):
         return 'bingoPhase-%d' % self.doId
@@ -42,52 +43,60 @@ class DistributedPondBingoManagerAI(DistributedObjectAI):
     def getPondDoId(self):
         return self.pond.doId
 
+    def __clearRound(self):
+        self.catches.clear()
+        self.typeId = BingoGlobals.NORMAL_CARD
+        self.tileSeed = 0
+        self.game = None
+        self.gameState = 0
+        self.phaseStamp = 0
+        self.phaseDeadline = 0.0
+
     def closeForTheNight(self):
         """Bingo night is over: take everyone's game down gently, then go away."""
         taskMgr.remove(self.__taskName())
         self.phase = 'Closed'
         for avId in list(self.members):
             self.avatarExit(avId)
+        self.__clearRound()
         taskMgr.doMethodLater(8.0, lambda task: (self.requestDelete() if not self.isDeleted() else None, task.done)[1], self.__taskName() + '-close')
 
     def delete(self):
         taskMgr.remove(self.__taskName())
+        taskMgr.remove(self.__taskName() + '-close')
         DistributedObjectAI.delete(self)
 
     # ---- who is playing ------------------------------------------------------------------------------------------------
     def avatarEnter(self, avId):
-        if avId in self.members:
+        if avId in self.members or self.phase == 'Closed':
             return
+        if globalClockDelta.globalClock.getRealTime() >= self.phaseDeadline:
+            if self.phase == 'WaitCountdown':
+                self.__startGame()
+            elif self.phase == 'Playing':
+                self.__timeUp()
         self.members[avId] = 'Off'
         self.__walk(avId, 'Intro')
         if self.phase == 'Playing':
-            self.__walk(avId, 'WaitCountdown')
             self.sendUpdateToAvatarId(avId, 'setCardState', [self.cardId, self.typeId, self.tileSeed, self.gameState])
             self.__walk(avId, 'Playing', self.phaseStamp)
+        elif self.phase == 'WaitCountdown':
+            self.__walk(avId, 'WaitCountdown', self.phaseStamp)
+        elif self.phase == 'Idle':
+            self.__startWaiting()
         else:
-            self.__walk(avId, 'WaitCountdown')
-            if self.phase == 'Idle':
-                self.__startWaiting()
+            self.__walk(avId, 'GameOver')
 
     def avatarExit(self, avId):
         if avId not in self.members:
             return
-        route = self.__routeToOff(self.members[avId])
-        if 'Playing' in route:        # the client builds its card when it enters Playing, so it must have been sent one
-            self.sendUpdateToAvatarId(avId, 'setCardState', [self.cardId, self.typeId, self.tileSeed or 1, self.gameState or 1 << 12])
-        for step in route:
-            self.__walk(avId, step)
+        self.__walk(avId, 'Off')
         del self.members[avId]
-        if not self.members:
+        self.catches.pop(avId, None)
+        if not self.members and self.phase not in ('Playing', 'Closed'):
             taskMgr.remove(self.__taskName())
             self.phase = 'Idle'
-
-    @staticmethod
-    def __routeToOff(state):
-        """The states a client must pass through to get from `state` to Off."""
-        routes = {'Off': [], 'Intro': ['WaitCountdown', 'Playing', 'GameOver', 'Off'], 'WaitCountdown': ['Playing', 'GameOver', 'Off'],
-                  'Playing': ['GameOver', 'Off'], 'Reward': ['Off'], 'GameOver': ['Off'], 'Intermission': ['Off']}
-        return routes.get(state, [])
+            self.__clearRound()
 
     def __walk(self, avId, state, stamp=None):
         if self.members.get(avId) == state:
@@ -109,33 +118,44 @@ class DistributedPondBingoManagerAI(DistributedObjectAI):
         taskMgr.doMethodLater(seconds, method, self.__taskName())
 
     def __startWaiting(self):
-        self.phase = 'WaitCountdown'
-        self.__everyone('WaitCountdown')
-        self.__later(BingoGlobals.TIMEOUT_SESSION, self.__startGame)
+        self.__startPhase('WaitCountdown', BingoGlobals.TIMEOUT_SESSION, self.__startGame)
+
+    def __startPhase(self, phase, duration, nextPhase):
+        now = globalClockDelta.globalClock.getRealTime()
+        self.phase = phase
+        self.phaseStamp = globalClockDelta.localToNetworkTime(now, bits=16)
+        self.phaseDeadline = now + duration
+        self.__everyone(phase, self.phaseStamp)
+        self.__later(max(0.0, self.phaseDeadline - globalClockDelta.globalClock.getRealTime()), nextPhase)
 
     def __startGame(self, task=None):
         if not self.members:
             self.phase = 'Idle'
             return
         types, weights = zip(*CARD_WEIGHTS)
+        self.catches.clear()
         self.cardId = (self.cardId + 1) % 65535
         self.typeId = random.choices(types, weights)[0]
         self.tileSeed = random.randint(1, 60000)
         self.game = CARD_CLASSES[self.typeId]()
-        self.gameState = self.game.getGameState()
         try:
             self.game.generateCard(self.tileSeed, self.pond.getArea())
         except Exception:
             self.notify.warning('could not build the bingo card for pond %s: %s' % (self.pond.doId, traceback.format_exc()))
-            self.game.cellList = []
-        self.phase = 'Playing'
-        self.phaseStamp = globalClockDelta.getRealNetworkTime(bits=16)
+            self.game = None
+            self.__timeUp()
+            return
+        self.gameState = self.game.getGameState()
         for avId in list(self.members):
             self.sendUpdateToAvatarId(avId, 'setCardState', [self.cardId, self.typeId, self.tileSeed, self.gameState])
-        self.__everyone('Playing', self.phaseStamp)
-        self.__later(BingoGlobals.getGameTime(self.typeId), self.__timeUp)
+        self.__startPhase('Playing', BingoGlobals.getGameTime(self.typeId), self.__timeUp)
 
     def __timeUp(self, task=None):
+        if not self.members:
+            self.phase = 'Idle'
+            self.__clearRound()
+            return
+        self.catches.clear()
         self.phase = 'Over'
         self.__everyone('GameOver')
         self.__later(BingoGlobals.REWARD_TIMEOUT, self.__nextRound)
@@ -147,35 +167,50 @@ class DistributedPondBingoManagerAI(DistributedObjectAI):
         self.__startWaiting()
 
     # ---- messages from the clients ----------------------------------------------------------------------------------------
+    def __canPlay(self, avId, cardId):
+        return (self.phase == 'Playing' and self.game is not None and cardId == self.cardId
+                and avId in self.members and globalClockDelta.globalClock.getRealTime() < self.phaseDeadline)
+
+    def setCatch(self, avId, catch):
+        if catch is None:
+            self.catches.pop(avId, None)
+        elif self.__canPlay(avId, self.cardId):
+            self.catches[avId] = catch
+
     def cardUpdate(self, cardId, cellId, genus, species):
         avId = self.air.getAvatarIdFromSender()
-        if avId not in self.members or cardId != self.cardId or self.phase != 'Playing' or not 0 <= cellId < BingoGlobals.CARD_SIZE:
+        if not self.__canPlay(avId, cardId):
             return
-        cells = self.game.cellList
-        if cells and tuple(cells[cellId]) != (genus, species):
-            self.notify.warning('%s sent a catch that does not fit cell %s' % (avId, cellId))
+        catch = self.catches.get(avId)
+        if (catch != (genus, species) or not 0 <= cellId < len(self.game.cellList)
+                or self.game.cellCheck(cellId)
+                or not BingoGlobals.catchMatches(catch, self.game.cellList[cellId][0])):
+            self.sendUpdateToAvatarId(avId, 'updateGameState', [self.gameState, BingoGlobals.MARK_REJECTED])
             return
+        del self.catches[avId]
         self.gameState |= 1 << cellId
-        self.game.gameState = self.gameState
-        self.sendUpdate('updateGameState', [self.gameState, cellId])
+        self.game.setGameState(self.gameState)
+        for member in self.members:
+            result = BingoGlobals.MARK_ACCEPTED if member == avId else BingoGlobals.MARK_SYNC
+            self.sendUpdateToAvatarId(member, 'updateGameState', [self.gameState, result])
 
     def handleBingoCall(self, cardId):
         avId = self.air.getAvatarIdFromSender()
-        if avId not in self.members or cardId != self.cardId or self.phase != 'Playing':
+        if not self.__canPlay(avId, cardId):
             return
-        self.game.gameState = self.gameState
         try:
             won = bool(self.game.checkForBingo())
         except Exception:
-            self.notify.warning('bingo check failed, trusting the call: %s' % traceback.format_exc())
-            won = True
+            self.notify.warning('bingo check failed: %s' % traceback.format_exc())
+            return
         if not won:
             return
+        self.phase = 'Over'
+        self.catches.clear()
         jackpot = BingoGlobals.getJackpot(self.typeId)
         for member in list(self.members):
             av = self.air.doId2do.get(member)
             if av is not None:
                 av.addMoney(jackpot)
-        self.phase = 'Over'
         self.__everyone('Reward')
         self.__later(BingoGlobals.REWARD_TIMEOUT, self.__nextRound)

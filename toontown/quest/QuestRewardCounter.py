@@ -59,6 +59,9 @@ class QuestRewardCounter:
 
         self.notify.debug('Ignoring rewards: %s' % rewardIds)
         self.setRewardIndex(av.rewardTier, rewardIds, av.rewardHistory)
+        # Acorn Acres access comes from visiting, rather than a quest reward.
+        if ToontownGlobals.OutdoorZone in av.getHoodsVisited():
+            self.addTeleportAccess(ToontownGlobals.OutdoorZone)
         fishHp = int(len(av.fishCollection) / FishGlobals.FISH_PER_BONUS)
         self.notify.debug('Adding %s hp for fish collection' % fishHp)
         self.maxHp += fishHp

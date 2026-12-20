@@ -3,7 +3,6 @@ from direct.directnotify import DirectNotifyGlobal
 from toontown.toonbase import ToontownGlobals
 from toontown.toonbase import TTLocalizer
 from . import FishGlobals
-from toontown.fishing import DistributedPondBingoManager
 from panda3d.core import Vec3
 from direct.task import Task
 
@@ -19,12 +18,11 @@ class DistributedFishingPond(DistributedObject.DistributedObject):
         self.localToonBobPos = None
         self.localToonSpot = None
         self.pondBingoMgr = None
-        self.visitedSpots = {}
         return
 
     def disable(self):
-        self.visitedSpots.clear()
         self.stopCheckingTargets()
+        self.localToonSpot = None
         DistributedObject.DistributedObject.disable(self)
 
     def setArea(self, area):
@@ -43,8 +41,6 @@ class DistributedFishingPond(DistributedObject.DistributedObject):
 
     def startCheckingTargets(self, spot, bobPos):
         self.notify.debug('startCheckingTargets')
-        if base.wantBingo:
-            pass
         self.localToonSpot = spot
         self.localToonBobPos = bobPos
         taskMgr.doMethodLater(self.pollInterval * 2, self.checkTargets, self.taskName('checkTargets'))
@@ -82,7 +78,6 @@ class DistributedFishingPond(DistributedObject.DistributedObject):
         self.pondBingoMgr = pondBingoMgr
 
     def removePondBingoManager(self):
-        del self.pondBingoMgr
         self.pondBingoMgr = None
         return
 
@@ -102,13 +97,15 @@ class DistributedFishingPond(DistributedObject.DistributedObject):
 
     def cleanupBingoMgr(self):
         if self.pondBingoMgr:
-            self.pondBingoMgr.cleanup()
+            self.pondBingoMgr.leaveSpot()
 
-    def setLocalToonSpot(self, spot = None):
+    def setLocalToonSpot(self, spot):
         self.localToonSpot = spot
-        if spot is not None and spot.getDoId() not in self.visitedSpots:
-            self.visitedSpots[spot.getDoId()] = spot
-        return
+
+    def clearLocalToonSpot(self, spot):
+        if self.localToonSpot is spot:
+            self.stopCheckingTargets()
+            self.localToonSpot = None
 
     def showBingoGui(self):
         if self.pondBingoMgr:
@@ -118,9 +115,9 @@ class DistributedFishingPond(DistributedObject.DistributedObject):
         return self.localToonSpot
 
     def resetSpotGui(self):
-        for spot in list(self.visitedSpots.values()):
-            spot.resetCastGui()
+        if self.localToonSpot:
+            self.localToonSpot.resetCastGui()
 
     def setSpotGui(self):
-        for spot in list(self.visitedSpots.values()):
-            spot.setCastGui()
+        if self.localToonSpot:
+            self.localToonSpot.setCastGui()

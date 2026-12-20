@@ -242,6 +242,9 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
         DistributedPlayerAI.DistributedPlayerAI.announceGenerate(self)
         DistributedSmoothNodeAI.DistributedSmoothNodeAI.announceGenerate(self)
         if self.isPlayerControlled():
+            # Backfill teleport access for Toons who visited before this unlock existed.
+            if ToontownGlobals.OutdoorZone in self.getHoodsVisited():
+                self.addTeleportAccess(ToontownGlobals.OutdoorZone)
             self.holidayIntroAtArrival, _ = HollyJollyAI.activeIntroduction(HollyJollyAI.schedule(), time.time())
             taskMgr.doMethodLater(self.HOLIDAY_INTRO_WATCH_SECONDS, self.__holidayIntroWatch,
                                   self.uniqueName('holiday-intro-watch'))
@@ -303,6 +306,9 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                     if canonicalHood not in hoodsVisited:
                         hoodsVisited.append(canonicalHood)
                         self.b_setHoodsVisited(hoodsVisited)
+
+                    if canonicalZoneId == ToontownGlobals.OutdoorZone:
+                        self.addTeleportAccess(ToontownGlobals.OutdoorZone)
 
                     if canonicalZoneId == ToontownGlobals.SpeedwayPark:
                         teleportAccess = self.getTeleportAccess()

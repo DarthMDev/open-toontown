@@ -1,4 +1,5 @@
 from toontown.toonbase import TTLocalizer
+from toontown.fishing import FishGlobals
 NORMAL_CARD = 0
 FOURCORNER_CARD = 1
 DIAGONAL_CARD = 2
@@ -66,6 +67,10 @@ def getHelpString(typeId):
     return CardTypeDict[typeId][4]
 
 
+def catchMatches(catch, cellGenus):
+    return catch == FishGlobals.BingoBoot or catch[0] == cellGenus
+
+
 CellColorActive = (1.0, 1.0, 1.0, 1.0)
 CellColorInactive = (0.8, 0.8, 0.8, 1.0)
 ROLLOVER_AMOUNT = 100
@@ -74,6 +79,10 @@ MAX_SUPER_JACKPOT = 10000
 NO_UPDATE = 0
 UPDATE = 1
 WIN = 2
+# The directed update carries the shared mask and the recipient's mark result.
+MARK_SYNC = 0
+MARK_ACCEPTED = 1
+MARK_REJECTED = 2
 CARD_ROWS = 5
 CARD_COLS = 5
 CARD_SIZE = 25

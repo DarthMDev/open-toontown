@@ -3,6 +3,7 @@ from direct.gui.DirectGui import *
 from panda3d.core import *
 from direct.task import Task
 import random
+from math import ceil
 from toontown.fishing import BingoCardCell
 from toontown.fishing import BingoGlobals
 from toontown.fishing import FishBase
@@ -40,7 +41,7 @@ class BingoCardGui(DirectFrame):
 
     def show(self):
         DirectFrame.show(self)
-        if self.game and self.game.checkForBingo():
+        if self.game and self.bingo['state'] != DGG.NORMAL and self.game.checkForBingo():
             self.__indicateBingo(True)
             if self.game.getGameType() == BG.BLOCKOUT_CARD:
                 self.showJackpot()
@@ -55,15 +56,20 @@ class BingoCardGui(DirectFrame):
         self.timer.reparentTo(self)
         self.timer.setScale(0.17)
         self.timer.setPos(0.24, 0, -0.18)
+        self.timer.hide()
 
     def resetGameTimer(self):
         self.timer.reset()
+        self.timer.hide()
 
     def startGameCountdown(self, time):
         self.notify.debug('startGameCountdown: %s' % time)
+        self.timer.setTime(ceil(time))
         self.timer.countdown(time)
+        self.timer.show()
 
     def startNextGameCountdown(self, time):
+        self.nextGameTimer.setTime(ceil(time))
         self.nextGameTimer.countdown(time)
 
     def hideNextGameTimer(self):
@@ -151,7 +157,7 @@ class BingoCardGui(DirectFrame):
         cardSize = self.game.getCardSize()
         for index in range(cardSize):
             self.cellGuiList[index].generateLogo()
-            if index == cardSize / 2:
+            if index == cardSize // 2:
                 self.cellGuiList[index].generateMarkedLogo()
             elif self.game.getGameState() & 1 << index:
                 self.cellGuiList[index].disable()
@@ -164,8 +170,9 @@ class BingoCardGui(DirectFrame):
     def enableCard(self, callback = None):
         self.notify.info('enable Bingo card')
         self.stopCellBlinking()
+        marked = self.game.getGameState()
         for index in range(len(self.cellGuiList)):
-            if index != self.game.getCardSize() / 2:
+            if not marked & (1 << index):
                 self.cellGuiList[index].enable(callback)
 
     def generateCard(self, tileSeed, zoneId):
@@ -204,20 +211,12 @@ class BingoCardGui(DirectFrame):
                 cellGui = BingoCardCell.BingoCardCell(i * rowSize + j, tmpFish, self.model, color, self, image_scale=BG.CellImageScale, pos=(xPos, 0, yPos))
                 self.cellGuiList.append(cellGui)
 
-    def cellUpdateCheck(self, id, genus, species):
-        fishTuple = (genus, species)
-        if self.cellGuiList[id].getFishGenus() == genus or fishTuple == FishGlobals.BingoBoot:
-            self.notify.debug('Square found!  Cell disabled: %s' % id)
-            self.stopCellBlinking()
-            self.cellGuiList[id].disable()
-            self.game.setGameState(self.game.getGameState() | 1 << id)
-            if self.game.checkForBingo():
-                return BG.WIN
-            return BG.UPDATE
-        return BG.NO_UPDATE
-
-    def cellUpdate(self, cellId):
-        self.cellGuiList[cellId].disable()
+    def applyGameState(self, gameState):
+        newMarks = gameState & ~self.game.getGameState()
+        self.game.setGameState(gameState)
+        for cell in self.cellGuiList:
+            if newMarks & (1 << cell.cellId):
+                cell.disable()
 
     def addGame(self, game):
         self.game = game
@@ -230,6 +229,7 @@ class BingoCardGui(DirectFrame):
         return self.game
 
     def removeGame(self):
+        self.setBingo()
         self.stopCellBlinking()
         if self.game:
             self.game.destroy()
@@ -248,7 +248,7 @@ class BingoCardGui(DirectFrame):
         matches = []
         for cell in self.cellGuiList:
             if cell['state'] == DGG.NORMAL:
-                if cell.getFishGenus() == fish[0] or fish == FishGlobals.BingoBoot:
+                if BG.catchMatches(fish, cell.getFishGenus()):
                     matches.append(cell)
 
         return matches
@@ -376,12 +376,13 @@ class BingoCardGui(DirectFrame):
 
     def flashJackpotLights(self, flashMode, nTimeIndex = 0):
         if flashMode == 2:
+            half = self.NumLights // 2
             self.lightSwitch(self.Off)
             self.lightSwitch(self.On, nTimeIndex)
             self.lightSwitch(self.On, self.NumLights - nTimeIndex)
-            self.lightSwitch(self.On, self.NumLights / 2 + nTimeIndex)
-            self.lightSwitch(self.On, self.NumLights / 2 - nTimeIndex)
-            nTimeIndex = (nTimeIndex + 1) % (self.NumLights / 2)
+            self.lightSwitch(self.On, half + nTimeIndex)
+            self.lightSwitch(self.On, half - nTimeIndex)
+            nTimeIndex = (nTimeIndex + 1) % half
             delay = 0.05
         elif flashMode == 1:
             if nTimeIndex:

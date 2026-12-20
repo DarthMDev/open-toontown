@@ -48,6 +48,47 @@ def leaveForMakeover():
     base.localAvatar.b_setAnimState('TeleportOut', 1, go, [0])
 
 
+def preserveClothes(oldNet, newNet, tops, bottoms):
+    """Put replaced clothes in the closet; holiday bottoms follow a gender change."""
+    old = ToonDNA.ToonDNA(oldNet)
+    new = ToonDNA.ToonDNA(newNet)
+    tops, bottoms = list(tops), list(bottoms)
+
+    def remember(items, item):
+        step = len(item)
+        if not any(tuple(items[i:i + step]) == item for i in range(0, len(items), step)):
+            items.extend(item)
+
+    oldTop = (old.topTex, old.topTexColor, old.sleeveTex, old.sleeveTexColor)
+    newTop = (new.topTex, new.topTexColor, new.sleeveTex, new.sleeveTexColor)
+    if oldTop != newTop:
+        remember(tops, oldTop)
+
+    oldBottom = (old.botTex, old.botTexColor)
+    if old.gender != new.gender:
+        # The two genders use different texture indices. Convert owned holiday
+        # bottoms, including skirts, to the other gender's holiday shorts.
+        holidayBottoms = {}
+        for outfit in ('MERRY_BRIGHT', 'SANTA', 'SNOWMAN', 'SNOWFLAKE'):
+            boy = getattr(ToonDNA, outfit + '_BOY_SHORTS')
+            girl = getattr(ToonDNA, outfit + '_GIRL_SHORTS')
+            skirt = getattr(ToonDNA, outfit + '_SKIRT')
+            holidayBottoms.update({boy: girl} if old.gender == 'm' else {girl: boy, skirt: boy})
+        converted = []
+        for i in range(0, len(bottoms), 2):
+            remember(converted, (holidayBottoms.get(bottoms[i], bottoms[i]), bottoms[i + 1]))
+        bottoms = converted
+        if old.botTex in holidayBottoms:
+            oldBottom = (holidayBottoms[old.botTex], old.botTexColor)
+        else:
+            oldBottom = None
+    if oldBottom and oldBottom != (new.botTex, new.botTexColor):
+        remember(bottoms, oldBottom)
+    # Preserve ownership even if the closet is full. Normal purchases still
+    # enforce its limit; a makeover must never discard an already owned outfit.
+    return tops, bottoms
+
+
 def problem(oldNet, newNet):
     """Why the look in newNet can't replace oldNet, or '' when it can."""
     new = ToonDNA.ToonDNA()
