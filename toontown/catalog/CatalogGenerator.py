@@ -1,7 +1,7 @@
 from direct.directnotify import DirectNotifyGlobal
 from . import CatalogItem
 from . import CatalogItemList
-from .CatalogFurnitureItem import CatalogFurnitureItem, nextAvailableCloset, getAllClosets, get50ItemCloset, getMaxClosets, get50ItemTrunk
+from .CatalogFurnitureItem import CatalogFurnitureItem, getAccessoryTrunk, getMaxTrunks
 from .CatalogAnimatedFurnitureItem import CatalogAnimatedFurnitureItem
 from .CatalogClothingItem import CatalogClothingItem, getAllClothes
 from .CatalogChatItem import CatalogChatItem, getChatRange
@@ -827,8 +827,7 @@ WeeklySchedule = ((100,
   4500,
   CatalogFurnitureItem(110),
   CatalogFurnitureItem(100),
-  nextAvailablePole,
-  nextAvailableCloset),
+  nextAvailablePole),
  (100,
   (5, 2000),
   CatalogEmoteItem(9),
@@ -848,8 +847,7 @@ WeeklySchedule = ((100,
   CatalogAnimatedFurnitureItem(490),
   CatalogFurnitureItem(1000),
   CatalogClothingItem(117, 0),
-  CatalogClothingItem(217, 0),
-  nextAvailableCloset),
+  CatalogClothingItem(217, 0)),
  (100,
   (5, 2000),
   CatalogFurnitureItem(1430),
@@ -870,8 +868,7 @@ WeeklySchedule = ((100,
   4500,
   CatalogFurnitureItem(1210),
   CatalogClothingItem(409, 0),
-  nextAvailablePole,
-  nextAvailableCloset),
+  nextAvailablePole),
  (300,
   (5, 2000),
   CatalogEmoteItem(13),
@@ -890,8 +887,7 @@ WeeklySchedule = ((100,
   CatalogFurnitureItem(910),
   CatalogFurnitureItem(1600),
   CatalogClothingItem(118, 0),
-  CatalogClothingItem(218, 0),
-  nextAvailableCloset),
+  CatalogClothingItem(218, 0)),
  (100,
   (5, 2000),
   3000,
@@ -909,8 +905,7 @@ WeeklySchedule = ((100,
   4000,
   4500,
   CatalogFurnitureItem(620),
-  nextAvailablePole,
-  nextAvailableCloset),
+  nextAvailablePole),
  (300,
   (5, 2000),
   3000,
@@ -930,8 +925,7 @@ WeeklySchedule = ((100,
   CatalogFurnitureItem(630),
   CatalogFurnitureItem(1630),
   CatalogEmoteItem(11),
-  CatalogNametagItem(11),
-  nextAvailableCloset),
+  CatalogNametagItem(11)),
  (100,
   (2, 2000),
   (3, 2010),
@@ -955,8 +949,7 @@ WeeklySchedule = ((100,
   CatalogClothingItem(120, 0),
   CatalogClothingItem(220, 0),
   nextAvailablePole,
-  5000,
-  nextAvailableCloset),
+  5000),
  (100,
   (2, 2000),
   (3, 2010),
@@ -977,8 +970,7 @@ WeeklySchedule = ((100,
   CatalogFurnitureItem(1120),
   CatalogFurnitureItem(930),
   CatalogFurnitureItem(1500),
-  CatalogEmoteItem(6),
-  nextAvailableCloset),
+  CatalogEmoteItem(6)),
  (300,
   (2, 2000),
   (3, 2010),
@@ -1518,9 +1510,7 @@ class CatalogGenerator:
             for item in schedule:
                 weeklyCatalog += self.__selectItem(avatar, item, monthlyCatalog, saleItem=saleItem)
 
-            if nextAvailableCloset not in schedule:
-                weeklyCatalog += self.__selectItem(avatar, nextAvailableCloset, monthlyCatalog, saleItem=0)
-            weeklyCatalog += self.__selectItem(avatar, get50ItemTrunk, monthlyCatalog, saleItem=0)
+            weeklyCatalog += self.__selectItem(avatar, getAccessoryTrunk, monthlyCatalog, saleItem=0)
         if getattr(avatar, 'petId', 0):
 
             def hasPetTrick(catalog):
@@ -1559,7 +1549,11 @@ class CatalogGenerator:
             while item in backCatalog:
                 backCatalog.remove(item)
 
-        return backCatalog
+        # Saved catalogs can still contain wardrobe upgrades from before unlimited storage.
+        return CatalogItemList.CatalogItemList([
+            item for item in backCatalog
+            if not isinstance(item, CatalogFurnitureItem) or not item.notOfferedTo(avatar)
+        ])
 
     def __getReleasedItemLists(self, dayNumber, weekStart):
         itemLists = self.__releasedItemLists.get(dayNumber)
@@ -1753,11 +1747,7 @@ class CatalogGenerator:
             if callable(item):
                 if item == nextAvailablePole:
                     item = getAllPoles()
-                elif item == nextAvailableCloset:
-                    item = getAllClosets()
-                elif item == get50ItemCloset:
-                    item = getMaxClosets()
-                elif item == get50ItemTrunk:
+                elif item == getAccessoryTrunk:
                     item = getMaxTrunks()
                 else:
                     self.notify.warning("Don't know how to interpret function " % repr(name))

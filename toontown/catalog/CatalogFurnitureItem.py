@@ -937,13 +937,12 @@ class CatalogFurnitureItem(CatalogAtticItem.CatalogAtticItem):
         return None
 
     def notOfferedTo(self, avatar):
-        if self.getFlags() & FLCloset or self.getFlags() & FLTrunk:
-            decade = self.furnitureType - self.furnitureType % 10
-            forBoys = (decade == 500 or decade == 4000)
-            if avatar.getStyle().getGender() == 'm':
-                return not forBoys
-            else:
-                return forBoys
+        if self.getFlags() & FLCloset:
+            # The default wardrobe has unlimited storage; capacity upgrades are retired.
+            return 1
+        if self.getFlags() & FLTrunk:
+            forBoys = self.furnitureType == MaxTrunkIds[0]
+            return forBoys != (avatar.getStyle().getGender() == 'm')
         return 0
 
     def isDeletable(self):
@@ -972,18 +971,15 @@ class CatalogFurnitureItem(CatalogAtticItem.CatalogAtticItem):
         return None
 
     def reachedPurchaseLimit(self, avatar):
+        if self.getFlags() & FLCloset:
+            return 1
+        if self.getFlags() & FLTrunk:
+            if avatar.getMaxAccessories() > 0:
+                return 1
+            if self in avatar.onOrder or self in avatar.mailboxContents:
+                return 1
         if self.getFlags() & FLBank:
             if self.getMaxBankMoney() <= avatar.getMaxBankMoney():
-                return 1
-            if self in avatar.onOrder or self in avatar.mailboxContents:
-                return 1
-        if self.getFlags() & FLCloset:
-            if self.getMaxClothes() <= avatar.getMaxClothes():
-                return 1
-            if self in avatar.onOrder or self in avatar.mailboxContents:
-                return 1
-        if self.getFlags() & FLTrunk:
-            if self.getMaxAccessories() <= avatar.getMaxAccessories():
                 return 1
             if self in avatar.onOrder or self in avatar.mailboxContents:
                 return 1
@@ -1023,10 +1019,7 @@ class CatalogFurnitureItem(CatalogAtticItem.CatalogAtticItem):
         house, retcode = self.getHouseInfo(avatar)
         self.giftTag = None
         if retcode >= 0:
-            if self.getFlags() & FLCloset:
-                if avatar.getMaxClothes() > self.getMaxClothes():
-                    return ToontownGlobals.P_AlreadyOwnBiggerCloset
-                avatar.b_setMaxClothes(self.getMaxClothes())
+            # Honor already-paid orders without restoring the old storage limits.
             if self.getFlags() & FLTrunk:
                 avatar.b_setMaxAccessories(self.getMaxAccessories())
             house.addAtticItem(self)
@@ -1115,42 +1108,6 @@ class CatalogFurnitureItem(CatalogAtticItem.CatalogAtticItem):
         return CatalogAtticItem.CatalogAtticItem.getAcceptItemErrorText(self, retcode)
 
 
-def nextAvailableCloset(avatar, duplicateItems):
-    if avatar.getStyle().getGender() == 'm':
-        index = 0
-    else:
-        index = 1
-    if not hasattr(avatar, 'maxClothes'):
-        return None
-    closetIds = ClothesToCloset.get(avatar.getMaxClothes())
-    closetIds = list(closetIds)
-    closetIds.sort()
-    closetId = closetIds[index]
-    if closetId == None or closetId == MaxClosetIds[index]:
-        return
-    closetId += 2
-    item = CatalogFurnitureItem(closetId)
-    while item in avatar.onOrder or item in avatar.mailboxContents:
-        closetId += 2
-        if closetId > MaxClosetIds[index]:
-            return
-        item = CatalogFurnitureItem(closetId)
-
-    return item
-
-
-def get50ItemCloset(avatar, duplicateItems):
-    if avatar.getStyle().getGender() == 'm':
-        index = 0
-    else:
-        index = 1
-    closetId = MaxClosetIds[index]
-    item = CatalogFurnitureItem(closetId)
-    if item in avatar.onOrder or item in avatar.mailboxContents:
-        return None
-    return item
-
-
 def getMaxClosets():
     maxClosets = []
     for closetId in MaxClosetIds:
@@ -1167,14 +1124,14 @@ def getAllClosets():
     return allClosets
 
 
-def get50ItemTrunk(avatar, duplicateItems):
+def getAccessoryTrunk(avatar, duplicateItems):
     if avatar.getStyle().getGender() == 'm':
         index = 0
     else:
         index = 1
     trunkId = MaxTrunkIds[index]
     item = CatalogFurnitureItem(trunkId)
-    if item in avatar.onOrder or item in avatar.mailboxContents:
+    if item.reachedPurchaseLimit(avatar):
         return None
     return item
 

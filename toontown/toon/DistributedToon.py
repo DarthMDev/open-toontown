@@ -720,8 +720,8 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
         return self.shoesList
 
     def isTrunkFull(self, extraAccessories = 0):
-        numAccessories = ToonDNA.countStoredAccessories(self.hatList, self.glassesList, self.backpackList, self.shoesList)
-        return numAccessories + extraAccessories >= self.maxAccessories
+        # Keep the legacy field for trunk ownership; owned trunks have no item limit.
+        return self.maxAccessories == 0
 
     def setMaxClothes(self, max):
         self.maxClothes = max
@@ -752,8 +752,7 @@ class DistributedToon(DistributedPlayer.DistributedPlayer, Toon.Toon, Distribute
             self.loop('neutral')
 
     def isClosetFull(self, extraClothes = 0):
-        numClothes = len(self.clothesTopsList) / 4 + len(self.clothesBottomsList) / 2
-        return numClothes + extraClothes >= self.maxClothes
+        return False
 
     def setMaxHp(self, hitPoints):
         DistributedPlayer.DistributedPlayer.setMaxHp(self, hitPoints)
