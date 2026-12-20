@@ -10,6 +10,7 @@ from . import TownBattleSOSPanel
 from . import TownBattleSOSPetSearchPanel
 from . import TownBattleSOSPetInfoPanel
 from . import TownBattleToonPanel
+from . import TownBattleCogPanel
 from toontown.toontowngui import TTDialog
 from direct.directnotify import DirectNotifyGlobal
 from toontown.battle import BattleBase
@@ -133,6 +134,7 @@ class TownBattle(StateData.StateData):
          TownBattleToonPanel.TownBattleToonPanel(1),
          TownBattleToonPanel.TownBattleToonPanel(2),
          TownBattleToonPanel.TownBattleToonPanel(3))
+        self.cogPanels = tuple(TownBattleCogPanel.TownBattleCogPanel() for i in range(4))
         self.timer = ToontownTimer.ToontownTimer()
         self.timer.setPos(1.182, 0, 0.842)
         self.timer.setScale(0.4)
@@ -157,6 +159,9 @@ class TownBattle(StateData.StateData):
             toonPanel.cleanup()
 
         del self.toonPanels
+        for cogPanel in self.cogPanels:
+            cogPanel.cleanup()
+        del self.cogPanels
         self.timer.destroy()
         del self.timer
         del self.toons
@@ -185,6 +190,8 @@ class TownBattle(StateData.StateData):
 
     def exit(self):
         base.localAvatar.laffMeter.stop()
+        for cogPanel in self.cogPanels:
+            cogPanel.setCog(None)
         self.parentFSMState.removeChild(self.fsm)
         del self.parentFSMState
         base.localAvatar.inventory.setBattleCreditMultiplier(1)
@@ -204,6 +211,8 @@ class TownBattle(StateData.StateData):
     def unload(self):
         if not self.isLoaded:
             return
+        for cogPanel in self.cogPanels:
+            cogPanel.setCog(None)
         self.attackPanel.unload()
         self.waitPanel.unload()
         self.chooseCogPanel.unload()
@@ -308,6 +317,8 @@ class TownBattle(StateData.StateData):
         self.toonPanels[toonNum].updateLaffMeter(hp)
 
     def enterOff(self):
+        for cogPanel in self.cogPanels:
+            cogPanel.hide()
         if self.isLoaded:
             for toonPanel in self.toonPanels:
                 toonPanel.hide()
@@ -324,6 +335,8 @@ class TownBattle(StateData.StateData):
     def exitOff(self):
         if self.isLoaded:
             self.__enterPanels(self.numToons, self.localNum)
+            for cogPanel in self.cogPanels:
+                cogPanel.show()
         self.timer.show()
         self.track = -1
         self.level = -1
@@ -457,6 +470,15 @@ class TownBattle(StateData.StateData):
         self.numToons = len(toons)
         self.localNum = toons.index(base.localAvatar)
         currStateName = self.fsm.getCurrentState().getName()
+        for i, cogPanel in enumerate(self.cogPanels):
+            if i < numCogs:
+                cogPanel.setCog(cogs[i])
+                # Match the right-to-left order of the Cog target arrows.
+                cogPanel.setPos((numCogs - 1) * 0.2 - i * 0.4, 0, 0.84)
+                if currStateName != 'Off':
+                    cogPanel.show()
+            else:
+                cogPanel.setCog(None)
         if resetActivateMode:
             self.__enterPanels(self.numToons, self.localNum)
             for i in range(len(toons)):
