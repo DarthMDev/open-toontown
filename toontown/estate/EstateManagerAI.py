@@ -91,6 +91,16 @@ class EstateManagerAI(DistributedObjectAI.DistributedObjectAI):
 
         self.__enterEstate(self.air.getAvatarIdFromSender(), ownerId)
 
+        # The zone is reserved before the estate and houses finish loading.
+        # A second request must not send clients into that unfinished zone.
+        if ownerId in self.estateLoads:
+            if ownerId != self.air.getAvatarIdFromSender():
+                av = self.air.doId2do.get(self.air.getAvatarIdFromSender())
+                if av:
+                    av.stopToonUp()
+                self.sendUpdateToAvatarId(self.air.getAvatarIdFromSender(), 'setEstateZone', [0, 0])
+            return
+
         # if the localToon is not going to his own estate,
         # we need to make sure that the estate has already
         # been created.  If not, we cannot create it, i.e
