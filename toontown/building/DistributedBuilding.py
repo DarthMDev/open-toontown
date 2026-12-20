@@ -18,9 +18,10 @@ from toontown.distributed import DelayDelete
 from toontown.toon import TTEmote
 from otp.avatar import Emote
 from toontown.hood import ZoneUtil
+from toontown.cogdominium import CogdoUtil
 FO_DICT = {'s': 'tt_m_ara_cbe_fieldOfficeMoverShaker',
  'l': 'tt_m_ara_cbe_fieldOfficeLegalEagle',
- 'm': 'tt_m_ara_cbe_fieldOfficeMoverShaker',
+ 'm': 'tt_m_ara_cbe_fieldOfficeLegalEagle',
  'c': 'tt_m_ara_cbe_fieldOfficeMoverShaker'}
 
 class DistributedBuilding(DistributedObject.DistributedObject):
@@ -567,17 +568,30 @@ class DistributedBuilding(DistributedObject.DistributedObject):
         signTextNodePath.setPosHprScale(0.0, 0.0, -0.13 + textHeight * 0.1 / zScale, 0.0, 0.0, 0.0, 0.1 * 8.0 / 20.0, 0.1, 0.1 / zScale)
         signTextNodePath.setColor(1.0, 1.0, 1.0, 1.0)
         signTextNodePath.setAttrib(DepthOffsetAttrib.make(1))
-        frontNP = suitBuildingNP.find('**/*_front/+GeomNode;+s')
+        if chr(self.track) in ('l', 'm'):
+            frontNP = suitBuildingNP.find('**/*_front')
+        else:
+            frontNP = suitBuildingNP.find('**/*_front/+GeomNode;+s')
         if frontNP.isEmpty():
             frontNP = suitBuildingNP.find('**/*_front;+s')
         backgroundNP.wrtReparentTo(frontNP)
         frontNP.node().setEffect(DecalEffect.make())
         suitBuildingNP.setName('cb' + str(self.block) + ':_landmark__DNARoot')
         suitBuildingNP.setPosHprScale(nodePath, 15.463, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)
+        if chr(self.track) == 'm':
+            self._applyCashbotFieldOfficePosters(suitBuildingNP)
         suitBuildingNP.flattenMedium()
-        suitBuildingNP.setColorScale(0.6, 0.6, 0.6, 1.0)
+        if chr(self.track) == 'm':
+            suitBuildingNP.setColorScale(0.47, 0.57, 0.48, 1.0)
+        else:
+            suitBuildingNP.setColorScale(0.6, 0.6, 0.6, 1.0)
         self.loadElevator(suitBuildingNP, cogdo=True)
         return suitBuildingNP
+
+    @staticmethod
+    def _applyCashbotFieldOfficePosters(suitBuildingNP):
+        # Use the existing banner UVs so the portrait is printed on both posters.
+        CogdoUtil.applyCashbotPortraitTexture(suitBuildingNP)
 
     def animToToon(self, timeStamp):
         self.stopTransition()

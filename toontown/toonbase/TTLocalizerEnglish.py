@@ -9336,8 +9336,37 @@ CogdoBarrelRoomTitle = 'Stomper Room'
 CogdoBarrelIntroMovieDialogue = "Good work! You've halted the %s! Grab the Laff and Gag Barrels before the Cogs come!" % CogdoStomperName
 BoardroomGameTitle = 'Boardroom Hijinks'
 BoardroomGameInstructions = 'The COGS are having a meeting to decide what to do with stolen gags. Slide on through and grab as many gag-destruction memos as you can!'
-CogdoCraneGameTitle = 'Vend-A-Stomper'
-CogdoCraneGameInstructions = 'The COGS are using a coin-operated machine to destroy laff barrels. Use the cranes to pick up and throw money bags, in order to prevent barrel destruction!'
+CogdoCraneGameTitle = 'Cashbot Crane Defense'
+CogdoCraneGameInstructions = 'Use the arrow keys to move the crane and hold CTRL to energize the magnet. Throw Money Bags at oncoming Cogs for an explosive blast, or grab and roll Cogs to bowl through lines of Cogs and hit Moneybags!'
+CogdoCraneIntroMovieDialogue = (
+    (
+        "Cogs, advance! Overrun these Toons and empty their Laff reserves!",
+        "Move in, drones! Keep the pressure on and crush every Toon in the vault!",
+        "Send wave after wave! They won't survive our Cashbot onslaught!",
+    ),
+    (
+        'This is the Toon Resistance! Hold off the Cog waves with your cranes! Toss Money Bags for explosive blasts, or grab Cogs and roll them into Moneybags at the back!',
+        'Attention Toons! Protect your cranes for 3 minutes! Throw Money Bags at groups of Cogs, or bowl Cogs across the floor to earn bonus Laff barrels!',
+        'Toon Resistance here! Chain multiple Cog hits for bigger Laff multipliers, and watch out when Moneybags loses his patience!',
+    ),
+    (
+        "Hmph! I'll keep an eye on your cranes myself, Toons!",
+        "Try your best! My Cashbots don't take kindly to interference!",
+        "We'll see how long you last when I step in myself!",
+    ),
+)
+CogdoCraneLaffBankTitle = 'LAFF BANK'
+CogdoCraneCogsGuiTitle = 'COGS STOPPED'
+CogdoCraneBossGuiTitle = 'MONEYBAGS'
+CogdoCraneIntroMessage = 'Hold CTRL to grab Money Bags or Cogs! Defend for 3:00!'
+CogdoCraneOvertimeMessage = 'No more waves! Clear the remaining Cogs!'
+CogdoCraneBossChargeTaunt = 'Do I have to do everything myself?'
+CogdoCraneBossDisruptTaunt = 'Hands off the merchandise!'
+CogdoCraneBossChargingBanner = 'Moneybags is advancing! Hit him before he reaches the center!'
+CogdoCraneCraneDisruptedMessage = 'Moneybags jolted your crane!'
+CogdoCraneZapMessage = 'A Cog reached your crane!'
+CogdoCraneFinishTitle = 'All Clear! Great Defense!'
+CogdoCraneFinishSummary = 'Team Laff Bank: %d\nCogs Stopped: %d   |   Best Combo: %dx\nBonus Laff Barrels Earned: %d / %d'
 CogdoMazeGameTitle = 'Mover & Shaker\nField Office'
 CogdoMazeGameInstructions = 'The big Mover & Shaker Cogs have the code to open the door. Defeat them with your water balloons in order to get it!'
 CogdoMazeIntroMovieDialogue = (("This is the Toon Resistance! The Movers & Shakers\nhave our Jokes, and they've locked the exit!",), ('Grab water balloons at coolers, and throw them at Cogs!\nSmall Cogs drop Jokes, BIG COGS open the exit.',), ('The more Jokes you rescue, the bigger your Toon-Up\nat the end. Good luck!',))
