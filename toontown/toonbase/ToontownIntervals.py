@@ -1,10 +1,13 @@
 from direct.interval.MetaInterval import Sequence
+from direct.interval.IntervalManager import ivalMgr
 from direct.interval.FunctionInterval import Wait, Func
 PULSE_GUI_DURATION = 0.2
 PULSE_GUI_CHANGE = 0.333
 
 def cleanup(name):
     taskMgr.remove(name)
+    if name:
+        ivalMgr.finishIntervalsMatching(name)
 
 
 def start(ival):

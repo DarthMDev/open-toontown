@@ -48,6 +48,7 @@ class CogdoExecutiveSuiteIntro(CogdoGameMovie):
         suit.setScale(1, 1, 2)
         suit.setPos(0, 0, -4.4)
         suit.reparentTo(self.toonHead)
+        self.suit = suit
         suit.loop('neutral')        # the disguise suit is its own character: without this it stood in its arms-out bind pose
         for part in suit.getHeadParts():
             part.hide()
@@ -133,10 +134,18 @@ class CogdoExecutiveSuiteIntro(CogdoGameMovie):
         del self.bg
         self.chatBubble.removeNode()
         del self.chatBubble
+        if hasattr(self, 'suit') and self.suit:
+            self.suit.delete()
+            del self.suit
+        self.toonHead.clearClipPlane()
+        self.toonHead.clearScissor()
+        self.clipPlane.removeNode()
+        del self.clipPlane
+        self._toonDialogueSfx = None
         self.toonHead.stopBlink()
         self.toonHead.stop()
-        self.toonHead.removeNode()
         self.toonHead.delete()
         del self.toonHead
+        del self.toonDNA
         CogdoGameMovie.unload(self)
         return

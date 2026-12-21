@@ -24,6 +24,7 @@ class CogdoFlyingGuiManager:
         self._initHud()
         self._initMessageDisplay()
         self.sentTimeRunningOutMessage = False
+        self._presentIvals = []
         self._refuelGui = CogdoFlyingFuelGui(self.root)
         self._progressGui = CogdoFlyingProgressGui(self.root, self._level)
 
@@ -58,19 +59,20 @@ class CogdoFlyingGuiManager:
         self._progressGui.hide()
 
     def presentProgressGui(self):
-        ToontownIntervals.start(ToontownIntervals.getPresentGuiIval(self._progressGui, 'present_progress_gui'))
+        self._presentIvals.append(ToontownIntervals.start(ToontownIntervals.getPresentGuiIval(self._progressGui, 'present_progress_gui')))
 
     def presentRefuelGui(self):
-        ToontownIntervals.start(ToontownIntervals.getPresentGuiIval(self._refuelGui, 'present_fuel_gui'))
+        self._presentIvals.append(ToontownIntervals.start(ToontownIntervals.getPresentGuiIval(self._refuelGui, 'present_fuel_gui')))
 
     def presentTimerGui(self):
-        ToontownIntervals.start(ToontownIntervals.getPresentGuiIval(self._timer, 'present_timer_gui'))
+        self._presentIvals.append(ToontownIntervals.start(ToontownIntervals.getPresentGuiIval(self._timer, 'present_timer_gui')))
 
     def presentMemoGui(self):
-        ToontownIntervals.start(ToontownIntervals.getPresentGuiIval(self._memoGui, 'present_memo_gui'))
+        self._presentIvals.append(ToontownIntervals.start(ToontownIntervals.getPresentGuiIval(self._memoGui, 'present_memo_gui')))
 
     def offstage(self):
         self.root.stash()
+        self._memoGui.hide()
         self._refuelGui.hide()
         self._progressGui.hide()
         self.hideTimer()
@@ -165,6 +167,9 @@ class CogdoFlyingGuiManager:
         self._progressGui.update()
 
     def destroy(self):
+        for ival in self._presentIvals:
+            ival.clearToInitial()
+        del self._presentIvals[:]
         ToontownIntervals.cleanup('present_fuel_gui')
         ToontownIntervals.cleanup('present_timer_gui')
         ToontownIntervals.cleanup('present_memo_gui')
@@ -178,6 +183,7 @@ class CogdoFlyingGuiManager:
         self.destroyTimer()
         self._messageDisplay.destroy()
         self._messageDisplay = None
+        self._level = None
         self.root.removeNode()
         self.root = None
         return

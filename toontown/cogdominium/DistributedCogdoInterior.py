@@ -78,6 +78,7 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
         self.penthouseOutroTrack = None
         self.penthouseOutroChatDoneTrack = None
         self.penthouseIntroTrack = None
+        self._copiedElevNodes = []
         self.waitMusic = base.loader.loadMusic('phase_7/audio/bgm/encntr_toon_winning_indoor.ogg')
         self.elevatorMusic = base.loader.loadMusic('phase_7/audio/bgm/tt_elevator.ogg')
         self.fsm = ClassicFSM.ClassicFSM('DistributedCogdoInterior', [State.State('WaitForAllToonsInside', self.enterWaitForAllToonsInside, self.exitWaitForAllToonsInside, ['Elevator']),
@@ -146,9 +147,11 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             self.currentFloor = 0
         inResting = self.fsm.getCurrentState() and self.fsm.getCurrentState().getName() == 'Resting'
         if self.isBossFloor(self.currentFloor) and not inResting:
+            self._cleanupCopiedElevNodes()
             self._setupBossFloorModel()
             self.floorModel.reparentTo(render)
             self.elevIn = self.floorModel.find(CogdoGameConsts.PenthouseElevatorInPath).copyTo(render)
+            self._copiedElevNodes.append(self.elevIn)
             self.elevOut = self.floorModel.find(CogdoGameConsts.PenthouseElevatorOutPath)
             frame = self.elevatorModelOut.find('**/frame')
             if not frame.isEmpty():
@@ -165,19 +168,23 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             self.elevIn = self.floorModel.find('**/elevator-in')
             self.elevOut = self.floorModel.find('**/elevator-out')
         elif self._wantBarrelRoom and getattr(self, 'barrelRoom', None) is not None:
+            self._cleanupCopiedElevNodes()
             self.barrelRoom.load()
             self.barrelRoom.show()
             self.elevIn = self.barrelRoom.model.find(CogdoBarrelRoomConsts.BarrelRoomElevatorInPath)
             elevOut = self.barrelRoom.model.find(CogdoBarrelRoomConsts.BarrelRoomElevatorOutPath)
             y = elevOut.getY(render)
             self.elevOut = elevOut.copyTo(render)
+            self._copiedElevNodes.append(self.elevOut)
             self.elevOut.setY(render, y - 0.75)
             self._showExitElevator()
             self.setElevatorLights(self.elevatorModelOut)
         else:
+            self._cleanupCopiedElevNodes()
             floorModel = loader.loadModel('phase_7/models/modules/boss_suit_office')
             self.elevIn = floorModel.find('**/elevator-in').copyTo(render)
             self.elevOut = floorModel.find('**/elevator-out').copyTo(render)
+            self._copiedElevNodes.extend([self.elevIn, self.elevOut])
             floorModel.removeNode()
         self.elevatorModelIn.reparentTo(self.elevIn)
         self.leftDoorIn.setPos(3.5, 0, 0)
@@ -318,6 +325,12 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
                 return True
         return False
 
+    def _cleanupCopiedElevNodes(self):
+        for node in self._copiedElevNodes:
+            if node and not node.isEmpty():
+                node.removeNode()
+        self._copiedElevNodes = []
+
     def __cleanup(self):
         self.toons = []
         self.suits = []
@@ -330,6 +343,9 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             self.elevatorModelIn.removeNode()
         if self.elevatorModelOut != None:
             self.elevatorModelOut.removeNode()
+        self._cleanupCopiedElevNodes()
+        self.elevIn = None
+        self.elevOut = None
         if self.floorModel != None:
             self.floorModel.removeNode()
         if self.cage != None:
@@ -366,6 +382,13 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             interval.finish()
 
         self.activeIntervals = {}
+        if self.penthouseOutroTrack:
+            self.penthouseOutroTrack.finish()
+            DelayDelete.cleanupDelayDeletes(self.penthouseOutroTrack)
+            self.penthouseOutroTrack = None
+        if self.penthouseOutroChatDoneTrack:
+            self.penthouseOutroChatDoneTrack.finish()
+            self.penthouseOutroChatDoneTrack = None
 
     def __closeInElevator(self):
         self.leftDoorIn.setPos(3.5, 0, 0)
@@ -533,7 +556,9 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
             self.floorModel.reparentTo(render)
             if self.isBossFloor(self.currentFloor):
                 self.notify.debug('Load boss_suit_office')
+                self._cleanupCopiedElevNodes()
                 elevIn = self.floorModel.find(CogdoGameConsts.PenthouseElevatorInPath).copyTo(render)
+                self._copiedElevNodes.append(elevIn)
                 elevOut = self.floorModel.find(CogdoGameConsts.PenthouseElevatorOutPath)
                 frame = self.elevatorModelOut.find('**/frame')
                 if not frame.isEmpty():
@@ -546,16 +571,21 @@ class DistributedCogdoInterior(DistributedObject.DistributedObject):
                 elevIn = self.floorModel.find('**/elevator-in')
                 elevOut = self.floorModel.find('**/elevator-out')
         elif self._wantBarrelRoom and self.barrelRoom.isLoaded():
+            self._cleanupCopiedElevNodes()
             elevIn = render.attachNewNode('cogdo-elevator-in')
             self._ownedElevIn = elevIn
+            self._copiedElevNodes.append(elevIn)
             elevOut = self.barrelRoom.model.find(CogdoBarrelRoomConsts.BarrelRoomElevatorOutPath)
             y = elevOut.getY(render)
             elevOut = elevOut.copyTo(render)
+            self._copiedElevNodes.append(elevOut)
             elevOut.setY(render, y - 0.75)
         else:
             floorModel = loader.loadModel('phase_7/models/modules/boss_suit_office')
             elevIn = floorModel.find('**/elevator-in').copyTo(render)
             elevOut = floorModel.find('**/elevator-out').copyTo(render)
+            self._cleanupCopiedElevNodes()
+            self._copiedElevNodes.extend([elevIn, elevOut])
             floorModel.removeNode()
         self.elevIn = elevIn
         self.elevOut = elevOut

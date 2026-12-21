@@ -117,7 +117,17 @@ class CogdoFlyingCameraManager:
         del self._frozen
         self._enabled = False
 
+    def destroy(self):
+        self.disable()
+        self._toon = None
+        self._camera = None
+        self._parent = None
+        self._player = None
+        self._level = None
+
     def update(self, dt = 0.0):
+        if not self._enabled:
+            return
         self._updateCam(dt)
         self._updateCollisions()
 
