@@ -9,6 +9,7 @@ import sys
 import urllib.request
 
 from .device import NativeDeviceSettings
+from .hd_textures import apply_hd_textures, get_system_ram_mb
 from .paths import get_bundle_dir, get_etc_dir, get_resources_dir, get_user_data_dir
 from .wsproxy import LocalWSProxy, derive_ws_url
 
@@ -52,7 +53,7 @@ def _fetch_gameconfig(server_url, timeout=5.0):
     return None
 
 
-def _run_selftest(etc_dir, res_dir, data_dir):
+def _run_selftest(etc_dir, res_dir, data_dir, hd_plan=None):
     """Verify otpy installation, DC files, native modules, and loopback proxy without opening a window."""
     lines = []
     import panda3d.otp  # noqa: F401
@@ -86,6 +87,12 @@ def _run_selftest(etc_dir, res_dir, data_dir):
         assert isinstance(proxy.bound_port, int) and proxy.bound_port > 0
         lines.append('wsproxy_port: %d' % proxy.bound_port)
 
+    ram_mb = hd_plan.ram_mb if hd_plan is not None else get_system_ram_mb()
+    lines.append('system_ram_mb: %s' % ('unknown' if ram_mb is None else ram_mb))
+    if hd_plan is not None:
+        lines.append('hd_textures: %s (%s)' % ('on' if hd_plan.enabled else 'off', hd_plan.reason))
+    else:
+        lines.append('hd_textures: off (not configured)')
     lines.append('etc_dir: %s' % etc_dir)
     lines.append('resources_dir: %s' % res_dir)
     lines.append('data_dir: %s' % data_dir)
@@ -109,6 +116,7 @@ def parse_args(argv=None):
     parser.add_argument('--ws-url', default=os.environ.get('TTA_WS_URL', ''), help='Explicit WebSocket URL (wss://.../ws)')
     parser.add_argument('--token', default=os.environ.get('LOGIN_TOKEN', ''), help='Signed login token')
     parser.add_argument('--resources', default=os.environ.get('OT_RESOURCES_DIR', ''), help='Path to extracted resources/')
+    parser.add_argument('--hd-pack', default=os.environ.get('OT_HD_PACK', ''), help='Path to optional hd_restoration.zip overlay')
     parser.add_argument('--data-dir', default=os.environ.get('OT_USER_DATA_DIR', ''), help='Writable user data directory')
     parser.add_argument('--gameconfig', default=os.environ.get('OT_GAMECONFIG', ''), help='gameconfig JSON string or file path')
     parser.add_argument('--selftest', action='store_true', help='Run headless native client self-test and exit')
@@ -188,8 +196,17 @@ def main(argv=None):
     device.apply_startup_prc()
     builtins.ttaDevice = device
 
+    hd_plan = apply_hd_textures(
+        res_dir=res_dir,
+        mode=device.get('texture_quality'),
+        pack_override=args.hd_pack or None,
+        user_data_dir=data_dir,
+        bundle_dir=get_bundle_dir(),
+    )
+    print('native: hd_textures=%s (%s)' % ('on' if hd_plan.enabled else 'off', hd_plan.reason), flush=True)
+
     if args.selftest:
-        return _run_selftest(etc_dir, res_dir, data_dir)
+        return _run_selftest(etc_dir, res_dir, data_dir, hd_plan=hd_plan)
 
     ws_url = args.ws_url.strip() or derive_ws_url(args.server)
     proxy = None
