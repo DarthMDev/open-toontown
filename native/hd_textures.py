@@ -138,12 +138,20 @@ def get_system_ram_mb():
 
 def find_hd_pack(res_dir, override=None, user_data_dir=None, bundle_dir=None):
     """Locate hd_restoration.zip (or an unpacked overlay directory)."""
-    candidates = []
+    explicit = []
     if override:
-        candidates.append(override)
+        explicit.append(override)
     env_pack = os.environ.get('OT_HD_PACK', '').strip()
     if env_pack:
-        candidates.append(env_pack)
+        explicit.append(env_pack)
+
+    for candidate in explicit:
+        expanded = os.path.abspath(os.path.expanduser(candidate))
+        if os.path.isfile(expanded) or os.path.isdir(expanded):
+            return expanded
+        print('native: explicit HD pack not found: %s' % expanded, flush=True)
+
+    candidates = []
     if res_dir:
         candidates.append(os.path.join(res_dir, HD_PACK_FILENAME))
     if bundle_dir:
@@ -278,6 +286,10 @@ def apply_hd_textures(
                 plan.enabled = False
                 plan.reason = 'failed to open HD pack'
                 return plan
+            if za.getNumSubfiles() <= 0 or not za.readSubfile(0):
+                plan.enabled = False
+                plan.reason = 'HD pack is empty or unreadable'
+                return plan
             mount = VirtualFileMountZip(za)
             ok = vfs.mount(mount, res_fn, VirtualFileSystem.MFReadOnly)
             if not ok:
@@ -291,6 +303,12 @@ def apply_hd_textures(
         plan.reason = 'mount error: %s' % exc
         return plan
 
+    # These PRC vars are global to Panda3D (not scoped per texture). They are only
+    # set when the HD overlay is active:
+    # - compressed-textures 1 lets the GPU driver use S3TC/BC1-BC3 (4x-6x less VRAM)
+    #   for the much larger restoration sheets.
+    # - keep-texture-ram 0 drops the CPU-side copy after upload to avoid doubling RAM;
+    #   no game code calls getRamImage().
     prc_lines = []
     if plan.compressed_textures:
         prc_lines.append('compressed-textures 1')
