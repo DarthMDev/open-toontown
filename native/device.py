@@ -35,10 +35,17 @@ _COG_FONT_SIZES = (
     ('200', '200%'),
 )
 
+_TEXTURE_QUALITIES = (
+    ('auto', 'Auto'),
+    ('hd', 'Full HD'),
+    ('standard', 'Standard'),
+)
+
 _DEFAULTS = {
     'window_mode': 'window',
     'window_size': '1280x720',
     'smooth_edges': '1',
+    'texture_quality': 'auto',
     'fps': '1',
     'volume': '100',
     'toon_talk_text_size': '100',
@@ -130,6 +137,15 @@ class NativeDeviceSettings:
             },
             {
                 'section': 'Display',
+                'id': 'texture_quality',
+                'type': 'choice',
+                'label': 'Textures',
+                'hint': 'Full HD uses the restoration texture pack when your device has enough RAM',
+                'choices': [list(pair) for pair in _TEXTURE_QUALITIES],
+                'restart': 'Texture quality changes when the game restarts.',
+            },
+            {
+                'section': 'Display',
                 'id': 'fps',
                 'type': 'choice',
                 'label': 'Speed counter',
@@ -181,6 +197,8 @@ class NativeDeviceSettings:
         if row_id not in _DEFAULTS:
             return ''
         val = str(self._data.get(row_id, _DEFAULTS[row_id]))
+        if row_id == 'texture_quality' and val not in ('auto', 'hd', 'standard'):
+            return _DEFAULTS[row_id]
         if row_id == 'toon_talk_text_size' and val not in ('75', '100', '125', '150', '175', '200'):
             return _DEFAULTS[row_id]
         if row_id == 'cog_level_font_size' and val not in ('100', '125', '150', '175', '200'):
@@ -191,7 +209,9 @@ class NativeDeviceSettings:
         if row_id not in _DEFAULTS:
             return
         val = str(value)
-        if row_id == 'volume':
+        if row_id == 'texture_quality' and val not in ('auto', 'hd', 'standard'):
+            val = 'auto'
+        elif row_id == 'volume':
             val = str(max(0, min(100, int(float(val)))))
         elif row_id == 'stick_sensitivity':
             val = str(max(50, min(160, int(float(val)))))
