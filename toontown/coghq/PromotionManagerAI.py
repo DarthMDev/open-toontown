@@ -3,9 +3,12 @@ from direct.directnotify import DirectNotifyGlobal
 import random
 from toontown.suit import SuitDNA
 from . import CogDisguiseGlobals
+from panda3d.core import ConfigVariableDouble
 from toontown.toonbase.ToontownBattleGlobals import getInvasionMultiplier
 from functools import reduce
 MeritMultiplier = 0.5
+# CHG-01: every merit, Cog Buck, Jury Notice and Stock Option is earned at 2x; set to 1.0 for the original rate.
+BaselineMeritMultiplier = ConfigVariableDouble('merit-baseline-multiplier', 2.0)
 
 class PromotionManagerAI:
     notify = DirectNotifyGlobal.directNotify.newCategory('PromotionManagerAI')
@@ -27,11 +30,12 @@ class PromotionManagerAI:
              0,
              0,
              0]
+        baseline = BaselineMeritMultiplier.value
         if self.air.suitInvasionManager.getInvading():
             multiplier *= getInvasionMultiplier()
         for i in range(len(extraMerits)):
             if CogDisguiseGlobals.isSuitComplete(av.getCogParts(), i):
-                meritsRecovered[i] += extraMerits[i]
+                meritsRecovered[i] += int(round(extraMerits[i] * baseline))
                 self.notify.debug('recoverMerits: extra merits = %s' % extraMerits[i])
 
         self.notify.debug('recoverMerits: multiplier = %s' % multiplier)
@@ -48,6 +52,7 @@ class PromotionManagerAI:
                             merits *= 2
                         merits = merits * multiplier
                         merits = int(round(merits))
+                        merits = int(round(merits * baseline))
                         meritsRecovered[dept] += merits
                         self.notify.debug('recoverMerits: merits = %s' % merits)
                     else:
@@ -63,14 +68,15 @@ class PromotionManagerAI:
              0]
             merits = av.getCogMerits()
             for i in range(len(meritsRecovered)):
-                max = CogDisguiseGlobals.getTotalMerits(av, i)
-                if max:
-                    if merits[i] + meritsRecovered[i] <= max:
+                maxMerits = CogDisguiseGlobals.getTotalMerits(av, i)
+                if maxMerits:
+                    if merits[i] + meritsRecovered[i] <= maxMerits:
                         actualCounted[i] = meritsRecovered[i]
                         merits[i] += meritsRecovered[i]
-                    else:
-                        actualCounted[i] = max - merits[i]
-                        merits[i] = max
+                    elif merits[i] < maxMerits:
+                        actualCounted[i] = maxMerits - merits[i]
+                        merits[i] = maxMerits
+                    # else: already at/over the requirement: keep what they have, add nothing
                     av.b_setCogMerits(merits)
 
             if reduce(lambda x, y: x + y, actualCounted):
