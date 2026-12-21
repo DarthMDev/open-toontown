@@ -372,7 +372,6 @@ TrophyRequirements = {CoursesCompleted: (4, 20, 100),
   EagleOrBetterShots: (2, 8, 30),
   BirdieOrBetterShots: (3, 15, 75),
   ParOrBetterShots: (4, 20, 100),
-  MultiPlayerCoursesCompleted: (3, 15, 75),
   CourseZeroWins: (1, 5, 25),
   CourseOneWins: (1, 4, 20),
   CourseTwoWins: (1, 3, 15)}
@@ -414,16 +413,13 @@ TrophiesPerCup = NumTrophies // NumCups
 
 def calcTrophyListFromHistory(history):
     retval = []
-    historyIndex = 0
-    for trophyIndex in range(NumHistory):
-        requirements = TrophyRequirements[trophyIndex]
+    for historyIndex in sorted(TrophyRequirements):
+        requirements = TrophyRequirements[historyIndex]
         for amountNeeded in requirements:
             if history[historyIndex] >= amountNeeded:
                 retval.append(True)
             else:
                 retval.append(False)
-
-        historyIndex += 1
 
     return retval
 
@@ -465,11 +461,11 @@ def getHoleName(holeId):
 
 
 def getHistoryIndexForTrophy(trophyIndex):
-    retval = -1
+    historyIndices = sorted(TrophyRequirements)
     divBy3 = int(trophyIndex / 3)
-    if divBy3 < NumHistory:
-        retval = divBy3
-    return retval
+    if 0 <= divBy3 < len(historyIndices):
+        return historyIndices[divBy3]
+    return -1
 
 
 def packGolfHoleBest(holeBest):

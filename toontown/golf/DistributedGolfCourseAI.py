@@ -726,7 +726,6 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
             totalScore = self.getTotalScore(avId)
             if totalScore < coursePar:
                 self.incrementEndingHistory(avId, GolfGlobals.CoursesUnderPar)
-            self.incrementEndingHistory(avId, GolfGlobals.MultiPlayerCoursesCompleted)
             if self.rankingsById[avId] == 1:
                 if self.courseId == 0:
                     self.incrementEndingHistory(avId, GolfGlobals.CourseZeroWins)

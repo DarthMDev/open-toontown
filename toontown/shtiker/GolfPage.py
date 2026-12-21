@@ -380,7 +380,7 @@ class GolfTrophy(DirectFrame):
             self.nameLabel.hide()
         else:
             self.nameLabel.show()
-            if level >= 30:
+            if level >= GolfGlobals.NumTrophies:
                 self.trophy.hide()
                 self.greyBowl.hide()
                 self.goldBowl.show()
@@ -389,11 +389,11 @@ class GolfTrophy(DirectFrame):
                 self.trophy.show()
                 self.goldBowl.hide()
                 self.greyBowl.hide()
-            if level == 30:
+            if level == GolfGlobals.NumTrophies:
                 self.goldBowl.setScale(4.4, 3.1, 3.1)
-            elif level == 31:
+            elif level == GolfGlobals.NumTrophies + 1:
                 self.goldBowl.setScale(3.6, 3.5, 3.5)
-            elif level >= 32:
+            elif level >= GolfGlobals.NumTrophies + 2:
                 self.goldBowl.setScale(5.6, 3.9, 3.9)
             if level % 3 == 0:
                 self.column.setScale(1.3229, 1.26468, 1.11878)
@@ -407,11 +407,11 @@ class GolfTrophy(DirectFrame):
                 self.column.setScale(1.3229, 1.26468, 2.11878)
                 self.top.setPos(0, 0, 0)
                 self.__gold()
-            if level < 10:
+            if level < GolfGlobals.TrophiesPerCup:
                 self.__tealColumn()
-            elif level < 20:
+            elif level < GolfGlobals.TrophiesPerCup * 2:
                 self.__purpleColumn()
-            elif level < 30:
+            elif level < GolfGlobals.NumTrophies:
                 self.__blueColumn()
             else:
                 self.__redColumn()
