@@ -207,7 +207,7 @@ class RewardPanel(DirectFrame):
                 if totalMerits:
                     meritBar['range'] = totalMerits
                     meritBar['value'] = merits
-                    if merits == totalMerits:
+                    if merits >= totalMerits:
                         meritBar['text'] = TTLocalizer.RewardPanelMeritAlert
                     else:
                         meritBar['text'] = '%s/%s %s' % (merits, totalMerits, TTLocalizer.RewardPanelMeritBarLabels[i])
@@ -503,7 +503,7 @@ class RewardPanel(DirectFrame):
         intervalList = []
         totalMerits = CogDisguiseGlobals.getTotalMerits(toon, dept)
         neededMerits = 0
-        if totalMerits and origMerits != totalMerits:
+        if totalMerits and origMerits < totalMerits:
             neededMerits = totalMerits - origMerits
             intervalList.append(Func(self.showMeritIncLabel, dept, min(neededMerits, earnedMerits)))
         barTime = 0.5

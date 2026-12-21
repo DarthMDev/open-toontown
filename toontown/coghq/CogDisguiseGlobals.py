@@ -325,6 +325,8 @@ MeritsPerLevel = ((100,
   2360,
   5500,
   0))
+# CHG-02: promotions need 20% fewer merits, Cog Bucks, Jury Notices and Stock Options than the original table.
+PromotionMeritScale = 0.8
 leftLegUpper = 1
 leftLegLower = 2
 leftLegFoot = 4
@@ -475,7 +477,7 @@ def getTotalMerits(toon, index):
     cogBaseLevel = SuitBattleGlobals.SuitAttributes[cogTypeStr]['level']
     cogLevel = toon.cogLevels[index] - cogBaseLevel
     cogLevel = max(min(cogLevel, len(MeritsPerLevel[cogIndex]) - 1), 0)
-    return MeritsPerLevel[cogIndex][cogLevel]
+    return int(round(MeritsPerLevel[cogIndex][cogLevel] * PromotionMeritScale))
 
 
 def getTotalParts(bitString, shiftWidth = 32):

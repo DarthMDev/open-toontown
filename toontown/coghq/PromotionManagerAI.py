@@ -68,14 +68,15 @@ class PromotionManagerAI:
              0]
             merits = av.getCogMerits()
             for i in range(len(meritsRecovered)):
-                max = CogDisguiseGlobals.getTotalMerits(av, i)
-                if max:
-                    if merits[i] + meritsRecovered[i] <= max:
+                maxMerits = CogDisguiseGlobals.getTotalMerits(av, i)
+                if maxMerits:
+                    if merits[i] + meritsRecovered[i] <= maxMerits:
                         actualCounted[i] = meritsRecovered[i]
                         merits[i] += meritsRecovered[i]
-                    else:
-                        actualCounted[i] = max - merits[i]
-                        merits[i] = max
+                    elif merits[i] < maxMerits:
+                        actualCounted[i] = maxMerits - merits[i]
+                        merits[i] = maxMerits
+                    # else: already at/over the requirement: keep what they have, add nothing
                     av.b_setCogMerits(merits)
 
             if reduce(lambda x, y: x + y, actualCounted):
