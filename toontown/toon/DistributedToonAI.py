@@ -2391,6 +2391,13 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
 
     def setHouseId(self, id):
         self.houseId = id
+        self._syncHouseName()
+
+    def _syncHouseName(self):
+        house = self.air.doId2do.get(getattr(self, 'houseId', 0))
+        name = getattr(self, 'name', '')
+        if house is not None and house.ownerId == self.doId and name and house.getName() != name:
+            house.b_setName(name)
 
     def getHouseId(self):
         return self.houseId
@@ -4489,6 +4496,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
             if self.isGenerated():
                 self._checkOldGMName()
         self._updateGMName()
+        self._syncHouseName()
 
     def _checkOldGMName(self):
         if '$' in set(self.name):

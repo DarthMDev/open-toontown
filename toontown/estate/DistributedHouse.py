@@ -308,11 +308,13 @@ class DistributedHouse(DistributedObject.DistributedObject):
 
     def setName(self, name):
         self.name = name
-        if self.nameText and self.nameText.getText() != self.name:
-            if self.name == '':
-                self.nameText.setText('')
-            else:
-                self.nameText.setText(self.name + "'s\n House")
+        houseName = TTLocalizer.AvatarsHouse % TTLocalizer.GetPossesive(name) if name else ''
+        if self.nameText:
+            self.nameText.setText(houseName)
+        if self.matText:
+            self.matText.setText(houseName)
+        if self.nametag:
+            self.nametag.setName(houseName)
 
     def getName(self):
         return self.name
