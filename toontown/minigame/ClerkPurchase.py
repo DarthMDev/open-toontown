@@ -8,6 +8,10 @@ DELAY_AFTER_COUNT_UP = 1.75
 COUNT_DOWN_RATE = 0.075
 DELAY_AFTER_COUNT_DOWN = 0.0
 DELAY_AFTER_CELEBRATE = 3.0
+SHOP_HALF_WIDTH = 1.78
+SHOP_MAX_ZOOM = 1.2
+SHOP_PANEL_TOP = 0.67
+INVENTORY_POS = (0.2, 0, -0.04)
 
 class ClerkPurchase(PurchaseBase):
     activateMode = 'storePurchase'
@@ -63,6 +67,8 @@ class ClerkPurchase(PurchaseBase):
 
     def enterPurchase(self):
         PurchaseBase.enterPurchase(self)
+        self.fitToScreen()
+        self.accept('aspectRatioChanged', self.fitToScreen)
         frame = self.toon.inventory.storePurchaseFrame
         self.backToPlayground.reparentTo(frame)
         self.pointDisplay.reparentTo(frame)
@@ -70,7 +76,27 @@ class ClerkPurchase(PurchaseBase):
         self.presets = GagPresetControls(frame, self.toon, self.requestRestock, self.backToPlayground['image'])
         self.timer.countdown(self.remain, self.__timerExpired)
 
+    def fitToScreen(self):
+        # The shop interface (jar, presets, totals, clock) spans about +-1.75 screen units.
+        # Squarer screens (tablets) shrink it so it fits; wide screens (phones) zoom the main panel up a little,
+        # keeping its top edge under the sign so the sign and clock are not covered or cut off.
+        inv = self.toon.inventory
+        aspect = base.getAspectRatio()
+        fit = aspect / SHOP_HALF_WIDTH if aspect > 0 else 1.0
+        if fit < 1.0:
+            self.frame.setScale(fit)
+            inv.setScale(fit)
+            return
+        zoom = min(fit, SHOP_MAX_ZOOM)
+        self.frame.setScale(1)
+        inv.setScale(zoom)
+        inv.setPos(INVENTORY_POS[0] * zoom, 0, INVENTORY_POS[2] * zoom + SHOP_PANEL_TOP * (1 - zoom))
+
     def exitPurchase(self):
+        self.ignore('aspectRatioChanged')
+        self.frame.setScale(1)
+        self.toon.inventory.setScale(1)
+        self.toon.inventory.setPos(*INVENTORY_POS)
         self.presets.destroy()
         self.presets = None
         self.timer.stop()
