@@ -46,7 +46,7 @@ name in SCHEDULE. Holidays with a server side (Trick-or-Treat, caroling, firewor
     }
     # holidays that change the economy, or were one-off promotions, are off unless gameconfig.json asks for them ("auto" or "on")
     DEFAULT_OFF = (
-        'jellybean_days', 'polar_place', 'resistance_event', 'fish_bingo',
+        'jellybean_days', 'polar_place', 'resistance_event',
         'trolley_weekend', 'roaming_trialer_weekend', 'more_xp',
         'victory_party', 'crashed_leaderboard', 'election_promotion', 'silly_test',
     )

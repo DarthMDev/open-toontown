@@ -3,6 +3,7 @@ from direct.directnotify import DirectNotifyGlobal
 from direct.distributed.DistributedObjectAI import DistributedObjectAI
 from toontown.fishing import FishGlobals
 from toontown.fishing.FishBase import FishBase
+from toontown.toonbase import ToontownGlobals
 
 class DistributedFishingSpotAI(DistributedObjectAI):
     notify = DirectNotifyGlobal.directNotify.newCategory('DistributedFishingSpotAI')
@@ -93,6 +94,26 @@ class DistributedFishingSpotAI(DistributedObjectAI):
         self.casting = True
         self.d_setMovie(FishGlobals.CastMovie, power=power, h=heading)
 
+    def _isFishBingoActive(self):
+        holidayMgr = getattr(self.air, 'holidayManager', None)
+        currentHolidays = getattr(holidayMgr, 'currentHolidays', None)
+        if isinstance(currentHolidays, (dict, set, list, tuple)):
+            if (ToontownGlobals.FISH_BINGO_NIGHT in currentHolidays
+                    or ToontownGlobals.SILLY_SATURDAY_BINGO in currentHolidays):
+                return True
+        schedule = getattr(self.air, 'fishBingoSchedule', None)
+        if schedule is not None:
+            if getattr(schedule, 'holidayOn', False) is True or getattr(schedule, 'active', False) is True:
+                return True
+        if getattr(self.pond, 'bingoMgr', None) is not None:
+            return True
+        return False
+
+    def _getRareDropBoost(self):
+        if self._isFishBingoActive():
+            return FishGlobals.FISH_BINGO_RARE_DROP_MULTIPLIER
+        return 1.0
+
     def handleHit(self):
         if not self.casting:
             return
@@ -112,7 +133,9 @@ class DistributedFishingSpotAI(DistributedObjectAI):
                 item = FishGlobals.ProbabilityDict[cutoff]
                 break
         if item == FishGlobals.FishItem:
-            ok, genus, species, weight = FishGlobals.getRandomFishVitals(self.pond.getArea(), rod)
+            ok, genus, species, weight = FishGlobals.getRandomFishVitals(
+                self.pond.getArea(), rod, rareBoost=self._getRareDropBoost()
+            )
             if not ok:
                 item = FishGlobals.BootItem
             else:
