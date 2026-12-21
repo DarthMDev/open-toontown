@@ -32,7 +32,9 @@ Rod2JellybeanDict = {0: 10,
 HealAmount = 1
 JellybeanFishingHolidayScoreMultiplier = 2
 MAX_RARITY = 10
-GlobalRarityDialBase = 4.3
+GlobalRarityDialBase = 2.6
+RARE_RARITY_THRESHOLD = 6
+FISH_BINGO_RARE_DROP_MULTIPLIER = 2.0
 FishingAngleMax = 50.0
 OVERALL_VALUE_SCALE = 15
 RARITY_VALUE_SCALE = 0.2
@@ -50,11 +52,11 @@ RodPriceDict = {0: 0,
  2: 800,
  3: 1200,
  4: 2000}
-RodRarityFactor = {0: 1.0 / (GlobalRarityDialBase * 1),
- 1: 1.0 / (GlobalRarityDialBase * 0.975),
- 2: 1.0 / (GlobalRarityDialBase * 0.95),
- 3: 1.0 / (GlobalRarityDialBase * 0.9),
- 4: 1.0 / (GlobalRarityDialBase * 0.85)}
+RodRarityFactor = {0: 1.0 / (GlobalRarityDialBase * 1.0),
+ 1: 1.0 / (GlobalRarityDialBase * 0.94),
+ 2: 1.0 / (GlobalRarityDialBase * 0.88),
+ 3: 1.0 / (GlobalRarityDialBase * 0.82),
+ 4: 1.0 / (GlobalRarityDialBase * 0.75)}
 MaxRodId = 4
 FishAudioFileDict = {-1: ('Clownfish.ogg',
       1,
@@ -634,13 +636,42 @@ def getRodWeightRange(rodIndex):
     return (rodProps[ROD_WEIGHT_MIN_INDEX], rodProps[ROD_WEIGHT_MAX_INDEX])
 
 
-def __rollRarityDice(rodId, rNumGen):
+def getRarityProbabilities(rodId, rareBoost = 1.0):
+    invExp = 1.0 / RodRarityFactor[rodId]
+    probs = {}
+    for rarity in range(1, MAX_RARITY + 1):
+        upper = pow((MAX_RARITY + 1 - rarity) / float(MAX_RARITY), invExp)
+        lower = pow((MAX_RARITY - rarity) / float(MAX_RARITY), invExp)
+        probs[rarity] = upper - lower
+    if rareBoost > 1.0:
+        baseRare = sum(probs[r] for r in range(RARE_RARITY_THRESHOLD, MAX_RARITY + 1))
+        baseCommon = 1.0 - baseRare
+        boostedRare = min(1.0, baseRare * rareBoost)
+        rareScale = boostedRare / baseRare if baseRare > 0 else 1.0
+        commonScale = (1.0 - boostedRare) / baseCommon if baseCommon > 0 else 0.0
+        for r in range(1, MAX_RARITY + 1):
+            if r >= RARE_RARITY_THRESHOLD:
+                probs[r] *= rareScale
+            else:
+                probs[r] *= commonScale
+    return probs
+
+
+def __rollRarityDice(rodId, rNumGen = None, rareBoost = 1.0):
     if rNumGen is None:
         diceRoll = random.random()
     else:
         diceRoll = rNumGen.random()
+    if rareBoost > 1.0:
+        probs = getRarityProbabilities(rodId, rareBoost)
+        cumulative = 0.0
+        for rarity in range(1, MAX_RARITY + 1):
+            cumulative += probs[rarity]
+            if diceRoll < cumulative:
+                return rarity
+        return MAX_RARITY
     exp = RodRarityFactor[rodId]
-    rarity = int(ceil(10 * (1 - pow(diceRoll, exp))))
+    rarity = int(ceil(MAX_RARITY * (1 - pow(diceRoll, exp))))
     if rarity <= 0:
         rarity = 1
     return rarity
@@ -666,11 +697,16 @@ def getRandomWeight(genus, species, rodIndex = None, rNumGen = None):
     return int(round(randWeight * 16))
 
 
-def getRandomFishVitals(zoneId, rodId, rNumGen = None):
-    rarity = __rollRarityDice(rodId, rNumGen)
+def getRandomFishVitals(zoneId, rodId, rNumGen = None, rareBoost = 1.0):
+    rarity = __rollRarityDice(rodId, rNumGen, rareBoost=rareBoost)
     rodDict = __pondInfoDict.get(zoneId)
-    rarityDict = rodDict.get(rodId)
+    rarityDict = rodDict.get(rodId) if rodDict else None
+    if not rarityDict:
+        return (0, 0, 0, 0)
     fishList = rarityDict.get(rarity)
+    while not fishList and rarity > 1:
+        rarity -= 1
+        fishList = rarityDict.get(rarity)
     if fishList:
         if rNumGen is None:
             genus, species = random.choice(fishList)
@@ -765,7 +801,7 @@ def getTotalNumFish():
     return __totalNumFish
 
 
-def testRarity(rodId = 0, numIter = 100000):
+def testRarity(rodId = 0, numIter = 100000, rareBoost = 1.0):
     d = {1: 0,
      2: 0,
      3: 0,
@@ -777,7 +813,7 @@ def testRarity(rodId = 0, numIter = 100000):
      9: 0,
      10: 0}
     for i in range(numIter):
-        v = __rollRarityDice(rodId)
+        v = __rollRarityDice(rodId, rareBoost=rareBoost)
         d[v] += 1
 
     for rarity, count in list(d.items()):

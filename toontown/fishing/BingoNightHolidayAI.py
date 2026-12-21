@@ -3,9 +3,9 @@ from toontown.ai import HolidayBaseAI
 
 
 class BingoNightHolidayAI(HolidayBaseAI.HolidayBaseAI):
-    """Bingo Night as a holiday (Wednesdays in the original game): while it is on, every pond plays fish bingo. The game itself is
-    FishBingoScheduleAI and DistributedPondBingoManagerAI; this only switches it on and off. Off unless gameconfig.json has
-    "fish_bingo": "auto" (Wednesdays) or "on"."""
+    """Bingo Night as a holiday (Wednesdays in the original game): while it is on, every pond plays fish bingo and Rare+ fish drop rates
+    are doubled. The game itself is FishBingoScheduleAI and DistributedPondBingoManagerAI; this only switches it on and off. Runs automatically
+    on Wednesdays, and can be overridden in gameconfig.json with "fish_bingo": "on" or "off"."""
     notify = DirectNotifyGlobal.directNotify.newCategory('BingoNightHolidayAI')
 
     def start(self):
