@@ -8286,7 +8286,7 @@ StartingBlock_TrackClosed = 'Sorry, this track is closed for remodeling.'
 StartingBlock_EnterPractice = 'Would you like to enter a practice race?'
 StartingBlock_EnterNonPractice = 'Would you like to enter a %s race for %s tickets?'
 StartingBlock_EnterShowPad = 'Would you like to park your car here?'
-StartingBlock_KickSoloRacer = 'Toon Battle and Grand Prix races require two or more racers.'
+StartingBlock_KickSoloRacer = 'Grand Prix races require two or more racers.'
 StartingBlock_Loading = 'Going to the Race!'
 LeaderBoard_Time = 'Time'
 LeaderBoard_Name = 'Racer Name'
@@ -8919,7 +8919,7 @@ HoleInOneShots = 'Hole In One Shots'
 EagleOrBetterShots = 'Eagle Or Better Shots'
 BirdieOrBetterShots = 'Birdie Or Better Shots'
 ParOrBetterShots = 'Par Or Better Shots'
-MultiPlayerCoursesCompleted = 'Multiplayer Courses Completed'
+MultiPlayerCoursesCompleted = 'Courses Completed'
 TwoPlayerWins = 'Two Player Wins'
 ThreePlayerWins = 'Three Player Wins'
 FourPlayerWins = 'Four Player Wins'
@@ -8954,9 +8954,6 @@ GolfTrophyDescriptions = [str(GolfGlobals.TrophyRequirements[GolfGlobals.Courses
  str(GolfGlobals.TrophyRequirements[GolfGlobals.ParOrBetterShots][0]) + ' ' + ParOrBetterShots,
  str(GolfGlobals.TrophyRequirements[GolfGlobals.ParOrBetterShots][1]) + ' ' + ParOrBetterShots,
  str(GolfGlobals.TrophyRequirements[GolfGlobals.ParOrBetterShots][2]) + ' ' + ParOrBetterShots,
- str(GolfGlobals.TrophyRequirements[GolfGlobals.MultiPlayerCoursesCompleted][0]) + ' ' + MultiPlayerCoursesCompleted,
- str(GolfGlobals.TrophyRequirements[GolfGlobals.MultiPlayerCoursesCompleted][1]) + ' ' + MultiPlayerCoursesCompleted,
- str(GolfGlobals.TrophyRequirements[GolfGlobals.MultiPlayerCoursesCompleted][2]) + ' ' + MultiPlayerCoursesCompleted,
  str(GolfGlobals.TrophyRequirements[GolfGlobals.CourseZeroWins][0]) + ' ' + CourseZeroWins,
  str(GolfGlobals.TrophyRequirements[GolfGlobals.CourseZeroWins][1]) + ' ' + CourseZeroWins,
  str(GolfGlobals.TrophyRequirements[GolfGlobals.CourseZeroWins][2]) + ' ' + CourseZeroWins,

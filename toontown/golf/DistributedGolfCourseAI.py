@@ -726,17 +726,15 @@ class DistributedGolfCourseAI(DistributedObjectAI.DistributedObjectAI, FSM):
             totalScore = self.getTotalScore(avId)
             if totalScore < coursePar:
                 self.incrementEndingHistory(avId, GolfGlobals.CoursesUnderPar)
-            if len(stillPlaying) > 1:
-                self.incrementEndingHistory(avId, GolfGlobals.MultiPlayerCoursesCompleted)
-                if self.rankingsById[avId] == 1:
-                    if self.courseId == 0:
-                        self.incrementEndingHistory(avId, GolfGlobals.CourseZeroWins)
-                    elif self.courseId == 1:
-                        self.incrementEndingHistory(avId, GolfGlobals.CourseOneWins)
-                    elif self.courseId == 2:
-                        self.incrementEndingHistory(avId, GolfGlobals.CourseTwoWins)
-                    else:
-                        self.notify.warning('unhandled case, self.courseId=%s' % self.courseId)
+            if self.rankingsById[avId] == 1:
+                if self.courseId == 0:
+                    self.incrementEndingHistory(avId, GolfGlobals.CourseZeroWins)
+                elif self.courseId == 1:
+                    self.incrementEndingHistory(avId, GolfGlobals.CourseOneWins)
+                elif self.courseId == 2:
+                    self.incrementEndingHistory(avId, GolfGlobals.CourseTwoWins)
+                else:
+                    self.notify.warning('unhandled case, self.courseId=%s' % self.courseId)
             if totalScore < self.endingCourseBest[avId][self.courseId] or self.endingCourseBest[avId][self.courseId] == 0:
                 self.endingCourseBest[avId][self.courseId] = totalScore
 
