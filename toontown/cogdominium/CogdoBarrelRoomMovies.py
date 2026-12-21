@@ -22,6 +22,7 @@ class CogdoBarrelRoomIntro(CogdoGameMovie):
         self.bg = None
         self.chatBubble = None
         self.clipPlane = None
+        self.suit = None
 
     def displayLine(self, text):
         self.notify.debug('displayLine')
@@ -44,6 +45,7 @@ class CogdoBarrelRoomIntro(CogdoGameMovie):
         suit.setScale(1, 1, 2)
         suit.setPos(0, 0, -4.4)
         suit.reparentTo(self.toonHead)
+        self.suit = suit
         suit.loop('neutral')
         for part in suit.getHeadParts():
             part.hide()
@@ -130,13 +132,21 @@ class CogdoBarrelRoomIntro(CogdoGameMovie):
         if self.chatBubble:
             self.chatBubble.removeNode()
             self.chatBubble = None
+        if self.suit:
+            self.suit.delete()
+            self.suit = None
         if self.toonHead:
+            self.toonHead.clearClipPlane()
+            self.toonHead.clearScissor()
+            if self.clipPlane:
+                self.clipPlane.removeNode()
             self.toonHead.stopBlink()
             self.toonHead.stop()
-            self.toonHead.removeNode()
             self.toonHead.delete()
             self.toonHead = None
         self.clipPlane = None
         self._toonDialogueSfx = None
+        if hasattr(self, 'toonDNA'):
+            del self.toonDNA
         if hasattr(self, '_dialogueLabel'):
             CogdoGameMovie.unload(self)

@@ -66,14 +66,18 @@ class CogdoGameAudioManager:
         return
 
     def playMusic(self, name, loop = True, swap = False):
+        music = self._music[name]
+        if self.currentMusic == music and music.status() == AudioSound.PLAYING:
+            music.setLoop(bool(loop))
+            return
         time = 0.0
         if self.currentMusic is not None:
             if swap:
                 time = self.currentMusic.getTime()
             self.stopMusic()
-        self.currentMusic = self._music[name]
+        self.currentMusic = music
         self.currentMusic.setTime(time)
-        self.currentMusic.setLoop(loop)
+        self.currentMusic.setLoop(bool(loop))
         self.currentMusic.play()
         return
 
