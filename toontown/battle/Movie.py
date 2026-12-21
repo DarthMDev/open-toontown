@@ -267,6 +267,12 @@ class Movie(DirectObject.DirectObject):
         self.track.finish()
         return None
 
+    def __rewardMovieDone(self, callback):
+        # resetReward() finishes the reward track, which would call this while the battle is
+        # leaving its reward state (the callback then asks the FSM for Resume and asserts).
+        if not self.rewardHasBeenReset:
+            callback()
+
     def playReward(self, ts, name, callback, noSkip = False):
         self.rewardHasBeenReset = 0
         ptrack = Sequence()
@@ -278,7 +284,7 @@ class Movie(DirectObject.DirectObject):
             skipper.setIvals((ptrack, camtrack), ptrack.getDuration())
             ptrack.append(victory)
             camtrack.append(camVictory)
-        ptrack.append(Func(callback))
+        ptrack.append(Func(self.__rewardMovieDone, callback))
         self._deleteTrack()
         self.track = Sequence(ptrack, name='movie-reward-track-%d' % self.battle.doId)
         if self.battle.localToonActive():
