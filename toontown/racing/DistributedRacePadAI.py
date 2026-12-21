@@ -93,13 +93,26 @@ class DistributedRacePadAI(DistributedKartPadAI, FSM):
         taskMgr.remove(self.uniqueName('enterRaceTask'))
 
     def changeTrack(self, task=None):
-        trackInfo = RaceGlobals.getNextRaceInfo(self.trackInfo[0], self.genre, self.index)
-        trackId, raceType = trackInfo[0], trackInfo[1]
-        if raceType == RaceGlobals.ToonBattle and bboard.get(CircuitRaceHolidayMgr.PostName):
-            raceType = RaceGlobals.Circuit
+        nextTrackId, baseRaceType, laps = RaceGlobals.getNextRaceInfo(self.trackInfo[0], self.genre, self.index)
+        trackId = nextTrackId
+        raceType = baseRaceType
+        if baseRaceType == RaceGlobals.ToonBattle and bboard.get(CircuitRaceHolidayMgr.PostName):
+            curTrackId, curRaceType = self.trackInfo
+            genre = RaceGlobals.getGenreFromString(self.genre)
+            cPadId = RaceGlobals.getCanonicalPadId(self.index)
+            trackList = RaceGlobals.getTrackListByType(genre, RaceGlobals.RacePadId2RaceInfo[cPadId][0])
+            if curRaceType == RaceGlobals.ToonBattle and curTrackId in trackList:
+                trackId = curTrackId
+                raceType = RaceGlobals.Circuit
+            elif curRaceType == RaceGlobals.Circuit:
+                trackId = nextTrackId
+                raceType = RaceGlobals.ToonBattle
+            else:
+                trackId = nextTrackId
+                raceType = RaceGlobals.Circuit
 
         self.b_setTrackInfo([trackId, raceType])
-        self.laps = trackInfo[2]
+        self.laps = laps
         if task is not None:
             return task.again
 
@@ -110,7 +123,11 @@ class DistributedRacePadAI(DistributedKartPadAI, FSM):
                     self.request('WaitBoarding')
                 return
 
-        if self.trackInfo[1] in (RaceGlobals.ToonBattle, RaceGlobals.Circuit) and len(self.avIds) < 2:
+        if not self.avIds:
+            self.request('WaitEmpty')
+            return
+
+        if self.trackInfo[1] == RaceGlobals.Circuit and len(self.avIds) < 2:
             for startingBlock in self.startingBlocks:
                 if startingBlock.avId != 0:
                     startingBlock.normalExit()
