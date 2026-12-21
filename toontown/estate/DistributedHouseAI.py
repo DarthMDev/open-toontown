@@ -427,6 +427,8 @@ class DistributedHouseAI(DistributedObjectAI.DistributedObjectAI):
     def b_setName(self, name):
         self.setName(name)
         self.d_setName(name)
+        if self.interiorManager is not None:
+            self.interiorManager.sendUpdate('setOwnerName', [name])
 
     def setName(self, name):
         self.name = name
@@ -711,21 +713,27 @@ class DistributedHouseAI(DistributedObjectAI.DistributedObjectAI):
             return
 
         owner = self.air.doId2do.get(self.ownerId)
+        if owner and self.name != owner.getName():
+            self.b_setName(owner.getName())
         if owner and hasattr(owner, "onOrder"):
             # The avatar is in the live database.
             self.__checkMailbox(owner.onOrder, owner.mailboxContents, 1, owner.awardMailboxContents, getattr(owner, 'numMailItems', 0), owner.getNumInvitesToShowInMailbox())
         else:
-            # Query the Astron DB for the offline owner's mailbox fields.
+            # Refresh the offline owner's name as well as their mailbox fields.
             self.air.dbInterface.queryObject(
                 self.air.dbId, self.ownerId, self.__gotOwnerAv,
                 dclass=self.air.dclassesByName['DistributedToonAI'],
-                fieldNames=('setDeliverySchedule', 'setMailboxContents', 'setMaxHp', 'setAwardMailboxContents'))
+                fieldNames=('setName', 'setDeliverySchedule', 'setMailboxContents', 'setMaxHp', 'setAwardMailboxContents'))
 
     def __gotOwnerAv(self, dclass, fields):
         if fields is None:
             self.notify.warning("Avatar %s for house %s does not exist!" % (self.ownerId, self.doId))
             self.d_setHouseReady()
             return
+
+        name = fields.get('setName', (self.name,))[0]
+        if self.name != name:
+            self.b_setName(name)
 
         onOrder = None
         mailboxContents = None
