@@ -37,10 +37,15 @@ jobs:
         with:
           python-version: '3.11'
 
+      - name: Install Panda3D system libraries
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libsquish0 libode8 libegl1 libfreetype6 libharfbuzz0b libpng16-16 libjpeg-turbo8 libgl1 libopenal1 libx11-6
+
       - name: Install runtime dependencies and direct overlay
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --pre --extra-index-url https://archive.panda3d.org/simple/ "panda3d>=1.11.0.dev0"
+          bash native/install-panda3d.sh linux64
           python -m pip install -r native/requirements-build.txt
           SITE_DIR=$(python -c "import site; print(site.getsitepackages()[0])")
           cp -r docker/overlay/direct/* "$SITE_DIR/direct/"
@@ -98,7 +103,7 @@ jobs:
         if: matrix.plat == 'linux64'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb patchelf ccache libgl1 libopenal1 libx11-6 libxrandr2 libxcursor1
+          sudo apt-get install -y -qq xvfb patchelf ccache libgl1 libopenal1 libx11-6 libxrandr2 libxcursor1 libsquish0 libode8 libegl1 libfreetype6 libharfbuzz0b libpng16-16 libjpeg-turbo8
 
       - name: Install macOS build helpers
         if: matrix.plat == 'macos-arm64'
@@ -108,7 +113,7 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          python -m pip install --pre --extra-index-url https://archive.panda3d.org/simple/ "panda3d>=1.11.0.dev0"
+          bash native/install-panda3d.sh "${{ matrix.plat }}"
           python -m pip install -r native/requirements-build.txt
           SITE_DIR=$(python -c "import site; print(site.getsitepackages()[0])")
           cp -r docker/overlay/direct/* "$SITE_DIR/direct/"

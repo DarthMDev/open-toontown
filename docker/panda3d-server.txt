@@ -1,0 +1,5 @@
+# The server's Panda3D, installed by docker/Dockerfile with --require-hashes.
+# This is a copy of the package the live server runs (repacked as a wheel), hosted on our own release instead of archive.panda3d.org:
+# https://github.com/lPuffyy/panda3d-darth/releases/tag/server-wheel-v1
+panda3d @ https://github.com/lPuffyy/panda3d-darth/releases/download/server-wheel-v1/panda3d-1.11.0.dev4085%2Bshaderpipeline.388-cp39-cp39-manylinux2014_x86_64.whl \
+    --hash=sha256:2bb770a7d2f9b98e199be9e3abb6859769deeff55953348872f9d60a1fad4e5a
