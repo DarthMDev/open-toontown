@@ -220,8 +220,8 @@ class PlayGame(StateData.StateData):
         shardId = doneStatus['shardId']
         if shardId != None:
             self.doneStatus = doneStatus
-            messenger.send(self.doneEvent)
             base.transitions.fadeOut(0)
+            messenger.send(self.doneEvent)
             return
         if doneStatus['where'] == 'party':
             self.getPartyZoneAndGoToParty(doneStatus['avId'], doneStatus['zoneId'])

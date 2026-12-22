@@ -417,7 +417,7 @@ class QuietZoneState(StateData.StateData):
         self.notify.debug('enterWaitForLocalAvatarOnShard()')
         if not self.Disable:
             base.cr.handlerArgs = self._requestStatus
-            self._onShardEvent = localAvatar.getArrivedOnDistrictEvent()
+            self._onShardEvent = localAvatar.getArrivedOnDistrictEvent(localAvatar.defaultShard)
             self.notify.info('waiting for the local toon on the district: already there = %s' % bool(localAvatar.isGeneratedOnDistrict(localAvatar.defaultShard)))
             self.waitForDatabase('WaitForLocalAvatarOnShard')
             if localAvatar.isGeneratedOnDistrict(localAvatar.defaultShard):

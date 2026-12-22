@@ -4,6 +4,7 @@ import time
 import random
 import gc
 import os
+import traceback
 from panda3d.core import *
 from direct.gui.DirectGui import *
 from otp.distributed.OtpDoGlobals import *
@@ -1479,6 +1480,8 @@ class OTPClientRepository(ClientRepositoryBase):
         self.cleanGameExit = False
         if not __astron__:
             self.handler = self.handleWaitOnEnterResponses
+        else:
+            self.handler = None
         self.handlerArgs = {'hoodId': hoodId,
          'zoneId': zoneId,
          'avId': avId}
@@ -2088,6 +2091,12 @@ class OTPClientRepository(ClientRepositoryBase):
                 else:
                     currentGameStateName = 'None'
 
+    def resetInterestStateForConnectionLoss(self):
+        ClientRepositoryBase.resetInterestStateForConnectionLoss(self)
+        self.__pendingGenerates.clear()
+        self.__pendingMessages.clear()
+        self.__doId2pendingInterest.clear()
+
     def gotInterestDoneMessage(self, di):
         if self.deferredGenerates:
             dg = Datagram(di.getDatagram())
@@ -2109,7 +2118,10 @@ class OTPClientRepository(ClientRepositoryBase):
                 handle = di2.getUint16()
 
                 # Finally, play back the generates:
-                self.__playBackGenerates(handle)
+                try:
+                    self.__playBackGenerates(handle)
+                except Exception:
+                    self.notify.warning('__playBackGenerates failed for handle %s:\n%s' % (handle, traceback.format_exc()))
 
             self.handleInterestDoneMessage(di)
 
@@ -2382,26 +2394,29 @@ class OTPClientRepository(ClientRepositoryBase):
                 di.skipBytes(16)
 
                 # Generate the object:
-                self.__generateObject(doId, parentId, zoneId, classId, di, other)
-
-                # Delete this object's doId from
-                # __doId2pendingInterest if it exists:
-                if doId in self.__doId2pendingInterest:
-                    del self.__doId2pendingInterest[doId]
+                try:
+                    self.__generateObject(doId, parentId, zoneId, classId, di, other)
+                except Exception:
+                    self.notify.warning('Failed to play back generate for doId=%s classId=%s:\n%s' % (doId, classId, traceback.format_exc()))
+                finally:
+                    # Delete this object's doId from
+                    # __doId2pendingInterest if it exists:
+                    self.__doId2pendingInterest.pop(doId, None)
 
             # Now that we have generated the object, if there
             # are any messages to play back, do so now:
             self.__playBackMessages(handle)
 
         def __playBackMessages(self, handle):
-            if handle not in self.__pendingMessages:
+            messages = self.__pendingMessages.pop(handle, None)
+            if not messages:
                 # Nothing to play back!
                 return
 
             # We will now play back any pending messages.
             # First, loop through all the Datagram instances
-            # in __pendingMessages:
-            for dg in self.__pendingMessages[handle]:
+            # in messages:
+            for dg in messages:
                 # Set up a DatagramIterator using Datagram dg:
                 di = DatagramIterator(dg)
 
@@ -2410,13 +2425,13 @@ class OTPClientRepository(ClientRepositoryBase):
 
                 # If self.handler is set, use that. Otherwise,
                 # use self.handleMessageType:
-                if self.handler:
-                    self.handler(msgType, di)
-                else:
-                    self.handleMessageType(msgType, di)
-
-            # We can now remove the handle from __pendingMessages:
-            del self.__pendingMessages[handle]
+                try:
+                    if self.handler:
+                        self.handler(msgType, di)
+                    else:
+                        self.handleMessageType(msgType, di)
+                except Exception:
+                    self.notify.warning('Failed to play back message for handle %s:\n%s' % (handle, traceback.format_exc()))
 
         def __recordObjectMessage(self, msgType, di):
             if msgType not in (CLIENT_OBJECT_SET_FIELD, CLIENT_OBJECT_LEAVING, CLIENT_OBJECT_LOCATION):
