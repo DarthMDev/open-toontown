@@ -490,6 +490,11 @@ def device_requests():
     return _device.requests() if _device is not None else '[]'
 
 
+def news_json(data_dir):
+    from website_news import load
+    return json.dumps(load(data_dir))
+
+
 _loading_saved = {}
 
 
@@ -680,6 +685,13 @@ def step():
             if _step_err[0] < 5:
                 _step_err[0] += 1
                 print("STEP ERROR:", traceback.format_exc(), flush=True)
+
+
+def send_login_log(server, path):
+    if not server or not os.path.isfile(path):
+        return "No game log is available yet."
+    send_crash_report(server, path, "MANUAL ")
+    return "Log queued for sending."
 
 
 def send_crash_report(server, path, tag=""):

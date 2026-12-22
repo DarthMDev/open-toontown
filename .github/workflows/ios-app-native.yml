@@ -68,12 +68,6 @@ jobs:
         run: |
           tar -xzf ios/build/native-ios-engine.tar.gz -C ios/build
           python ios/panda_ios/fetch_sources.py ios/build --only python-ios
-      - name: Checkout supplied launcher artwork and install movie
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.LAUNCHER_ASSETS_REPOSITORY || format('{0}/toontown-launcher-resources', github.repository_owner) }}
-          token: ${{ secrets.LAUNCHER_ASSETS_TOKEN }}
-          path: _launcher_resources
       - name: Gather shared native modules
         run: python ios/panda_ios/sync_tta.py .
       - name: Assemble and validate unsigned native IPA
@@ -81,7 +75,6 @@ jobs:
           APP_RESOURCE_SERVER: ${{ inputs.resource_server }}
           APP_VERSION: ${{ inputs.version }}
           APP_BUILD: ${{ github.run_number }}
-          LAUNCHER_RESOURCES_DIR: ${{ github.workspace }}/_launcher_resources
         run: |
           PYXC="$GITHUB_WORKSPACE/ios/build/pysup/Python.xcframework/ios-arm64"
           bash ios/panda_ios/assemble_app.sh "$GITHUB_WORKSPACE" "$PYXC" "$PYXC/include/python3.10"

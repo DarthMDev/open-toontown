@@ -2,6 +2,7 @@
 /panda_ios/tta_native/
 /panda_ios/vendor/
 /panda_ios/ui_bundled/launcher/
+/panda_ios/ui_bundled/website/
 __pycache__/
 !panda_ios/icon_source.jpg
 !panda_ios/ui_bundled/background.jpg

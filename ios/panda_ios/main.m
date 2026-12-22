@@ -562,6 +562,7 @@ static int TTAFitGameViews(UIWindowScene *scene, UIWindow *skipA, UIWindow *skip
 @property (strong, nonatomic) PadButton *actionButton;
 @property (strong, nonatomic) PadButton *sprintButton;
 @property (strong, nonatomic) PadButton *tasksButton;
+@property (strong, nonatomic) UIButton *movieSound;
 @property (strong, nonatomic) AVQueuePlayer *installPlayer;
 @property (strong, nonatomic) AVPlayerLooper *installLooper;
 @property (strong, nonatomic) AVPlayerLayer *installLayer;
@@ -831,11 +832,13 @@ static NSString *ServerId(NSString *res, NSString *game) {
     self.installLooper = nil;
     self.installPlayer = nil;
     self.installLayer = nil;
+    [self.movieSound removeFromSuperview];
+    self.movieSound = nil;
 }
 
 - (void)startInstallMovie {
     [self stopInstallMovie];
-    NSString *path = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"ui_bundled/launcher/video/installer_movie.mp4"];
+    NSString *path = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"ui_bundled/website/tta-install-movie.mp4"];
     if (![[NSFileManager defaultManager] fileExistsAtPath:path]) return;
     AVPlayerItem *item = [AVPlayerItem playerItemWithURL:[NSURL fileURLWithPath:path]];
     self.installPlayer = [AVQueuePlayer queuePlayerWithItems:@[]];
@@ -847,52 +850,166 @@ static NSString *ServerId(NSString *res, NSString *game) {
     self.installLayer.backgroundColor = [UIColor blackColor].CGColor;
     [self.window.rootViewController.view.layer insertSublayer:self.installLayer below:self.bar.layer];
     self.logoView.hidden = YES;
+    [self.spinner stopAnimating];
+    for (UIView *view in self.fallbackViews) view.hidden = YES;
+    CGRect b = self.window.rootViewController.view.bounds;
+    UIEdgeInsets safe = self.window.safeAreaInsets;
+    CGFloat sc = MIN(b.size.width, b.size.height) >= 700 ? 1.45 : 1;
+    CGFloat vh = MIN(b.size.width / 750, b.size.height / 422) * 422;
+    CGFloat y = MIN((b.size.height-vh)/2 + vh*.88, b.size.height-MAX(safe.bottom,6)-8-64*sc);
+    self.bar.transform = CGAffineTransformIdentity;
+    self.bar.frame = CGRectMake(b.size.width*.2, y, b.size.width*.6, 4);
+    self.bar.transform = CGAffineTransformMakeScale(1, 3*sc);
+    self.bar.progressTintColor = [UIColor colorWithRed:.18 green:.48 blue:.93 alpha:1];
+    self.bar.trackTintColor = [UIColor colorWithWhite:.8 alpha:.95];
+    self.statusLabel.frame = CGRectMake(0,y+20*sc,b.size.width,24*sc);
+    self.statusLabel.font = [UIFont systemFontOfSize:15*sc weight:UIFontWeightSemibold];
+    self.detailLabel.frame = CGRectMake(0,y+46*sc,b.size.width,18*sc);
+    self.detailLabel.font = [UIFont systemFontOfSize:11*sc];
+    self.movieSound = [self pillButton:@"Sound: off" frame:CGRectMake(b.size.width-MAX(safe.right,8)-110,MAX(safe.top,6)+8,100,30) fill:[UIColor colorWithWhite:0 alpha:.55] text:[UIColor whiteColor] size:13];
+    [self.movieSound addTarget:self action:@selector(toggleMovieSound) forControlEvents:UIControlEventTouchUpInside];
+    [self.window.rootViewController.view addSubview:self.movieSound];
     [self.installPlayer play];
 }
 
-- (void)styleLauncherLogin:(UIButton *)forgot server:(UIButton *)server settings:(UIButton *)settings discord:(UIButton *)discord reddit:(UIButton *)reddit credit:(UILabel *)credit {
-    NSString *path = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"ui_bundled/launcher/images/750x500_bg.png"];
-    UIImage *image = [UIImage imageWithContentsOfFile:path];
-    if (!image) return;
-    CGRect safe = UIEdgeInsetsInsetRect(self.loginView.bounds, self.window.safeAreaInsets);
-    CGFloat scale = MIN(safe.size.width / 750.0, safe.size.height / 500.0);
-    UIView *canvas = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 750, 500)];
-    canvas.transform = CGAffineTransformMakeScale(scale, scale);
-    canvas.center = CGPointMake(CGRectGetMidX(safe), CGRectGetMidY(safe));
-    [self.loginView addSubview:canvas];
-    UIImageView *background = [[UIImageView alloc] initWithImage:image];
-    background.frame = canvas.bounds;
-    [canvas addSubview:background];
-    UIView *brand = [[UIView alloc] initWithFrame:CGRectMake(396, 0, 354, 130)];
-    brand.backgroundColor = [UIColor colorWithRed:0.11 green:0.33 blue:0.72 alpha:1];
-    brand.layer.cornerRadius = 20;
-    [canvas addSubview:brand];
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(10, 12, 334, 108)];
-    title.text = @"TOONTOWN:\nANYWHERE";
-    title.numberOfLines = 2;
-    title.textAlignment = NSTextAlignmentCenter;
-    title.font = ToonFont(42);
-    title.textColor = [UIColor whiteColor];
-    [brand addSubview:title];
-    NSArray *views = @[self.userField, self.passField, self.playButton, forgot, self.loginError, server, settings, discord, reddit, credit];
-    for (UIView *view in views) [canvas addSubview:view];
-    self.userField.frame = CGRectMake(414, 150, 304, 48);
-    self.passField.frame = CGRectMake(414, 208, 304, 48);
-    self.userField.placeholder = @"Username";
-    self.playButton.frame = CGRectMake(414, 276, 304, 50);
-    forgot.frame = CGRectMake(414, 337, 148, 38);
-    UIButton *create = [self pillButton:@"Create account" frame:CGRectMake(574, 337, 144, 38) fill:[UIColor colorWithWhite:1 alpha:0.9] text:[UIColor colorWithRed:0.1 green:0.2 blue:0.5 alpha:1] size:14];
-    [create addTarget:self action:@selector(createAccount) forControlEvents:UIControlEventTouchUpInside];
-    [canvas addSubview:create];
-    self.loginError.frame = CGRectMake(38, 100, 312, 150);
-    self.loginError.numberOfLines = 5;
-    self.loginError.font = ToonFont(23);
-    server.frame = CGRectMake(42, 270, 142, 40);
-    settings.frame = CGRectMake(194, 270, 142, 40);
-    discord.frame = CGRectMake(42, 328, 142, 40);
-    reddit.frame = CGRectMake(194, 328, 142, 40);
-    credit.frame = CGRectMake(20, 460, 710, 24);
-    self.logoView.hidden = YES;
+- (void)toggleMovieSound {
+    self.installPlayer.muted = !self.installPlayer.muted;
+    self.installPlayer.volume = .7;
+    [self.movieSound setTitle:self.installPlayer.muted ? @"Sound: off" : @"Sound: on" forState:UIControlStateNormal];
+}
+
+// Use the website's responsive columns, assets and spacing in native UIKit.
+- (void)styleWebsiteLogin:(UIButton *)forgot server:(UIButton *)server settings:(UIButton *)settings discord:(UIButton *)discord reddit:(UIButton *)reddit credit:(UILabel *)credit {
+    NSString *assets = [[[NSBundle mainBundle] resourcePath] stringByAppendingPathComponent:@"ui_bundled/website"];
+    CGRect bounds = self.loginView.bounds;
+    CGFloat W = bounds.size.width, H = bounds.size.height;
+    UIEdgeInsets safe = self.window.safeAreaInsets;
+    CGFloat sc = MIN(W,H) >= 700 ? 1.45 : 1;
+    BOOL wide = W >= 700 && W >= H*1.25;
+    CGFloat nl=14+safe.left, nr=nl+(W-nl-14-safe.right)*.46;
+    CGFloat cl=wide?nr+14:12, cr=W-14-safe.right, cw=cr-cl, cx=wide?(cl+cr)/2:W/2;
+    CGFloat bar0=(H<460?32:46)*sc, barH=bar0+safe.bottom, legalTop=H-barH-25*sc-4;
+    CGFloat y0=MAX(MAX(safe.top,6)+8,MIN(H*.47,legalTop-4-208*sc));
+    CGFloat pw=wide?cw:MIN(W-24,700*sc);
+    UIColor *blue=[UIColor colorWithRed:.07 green:.23 blue:.53 alpha:1];
+    UIImageView *bg=[[UIImageView alloc] initWithImage:[UIImage imageWithContentsOfFile:[assets stringByAppendingPathComponent:@"tta-login-bg.jpg"]]];
+    bg.frame=bounds; bg.contentMode=UIViewContentModeScaleAspectFill; bg.clipsToBounds=YES;
+    [self.loginView insertSubview:bg atIndex:0];
+    UIView *form=[[UIView alloc] initWithFrame:bounds]; form.tag=7001;
+    [self.loginView addSubview:form];
+    form.layer.anchorPoint=CGPointZero; form.layer.position=CGPointZero;
+    UIView *panel=[[UIView alloc] initWithFrame:CGRectMake(cx-pw/2,y0-18*sc,pw,224*sc)];
+    panel.backgroundColor=[UIColor colorWithWhite:1 alpha:.62]; panel.layer.cornerRadius=14*sc;
+    panel.layer.borderWidth=2*sc; panel.layer.borderColor=[UIColor colorWithWhite:1 alpha:.78].CGColor;
+    panel.layer.shadowColor=blue.CGColor; panel.layer.shadowOpacity=.22; panel.layer.shadowRadius=8;
+    [form addSubview:panel];
+    CGFloat fw=MIN(wide?cw*.7:W*.5,380*sc), lw=118*sc;
+    BOOL labels=pw-40*sc>=lw+10*sc+260*sc;
+    if(labels) fw=MIN(fw,pw-40*sc-lw-10*sc);
+    CGFloat gl=cx-(labels?lw+10*sc+fw:fw)/2, fx=labels?gl+lw+10*sc:gl;
+    NSArray *fields=@[self.userField,self.passField];
+    for(NSUInteger i=0;i<fields.count;i++) {
+        UITextField *f=fields[i]; f.frame=CGRectMake(fx,y0+i*52*sc,fw,44*sc);
+        if(labels) f.placeholder=@"";
+        f.font=[UIFont systemFontOfSize:16.5*sc]; f.textAlignment=NSTextAlignmentLeft;
+        f.layer.cornerRadius=3*sc; f.layer.borderWidth=1; f.backgroundColor=[UIColor colorWithWhite:1 alpha:.96];
+        UIView *pad=[[UIView alloc] initWithFrame:CGRectMake(0,0,7*sc,1)]; f.leftView=pad; f.leftViewMode=UITextFieldViewModeAlways;
+        [form addSubview:f];
+        if(labels) {
+            UILabel *label=[[UILabel alloc] initWithFrame:CGRectMake(gl,y0+i*52*sc,lw,44*sc)];
+            label.text=i?@"Password:":@"Toon name:"; label.textAlignment=NSTextAlignmentRight;
+            label.font=[UIFont boldSystemFontOfSize:17.25*sc]; [form addSubview:label];
+        }
+    }
+    CGFloat bh=52*sc,bw=bh*85/36;
+    self.playButton.frame=CGRectMake(cx-bw/2,y0+106*sc,bw,bh);
+    self.playButton.backgroundColor=UIColor.clearColor; self.playButton.layer.borderWidth=0; self.playButton.layer.cornerRadius=0;
+    [self.playButton setTitle:nil forState:UIControlStateNormal];
+    NSArray *names=@[@"tta-play-U.png",@"tta-play-D.png",@"tta-play-g.png"];
+    UIControlState states[]={UIControlStateNormal,UIControlStateHighlighted,UIControlStateDisabled};
+    for(NSUInteger i=0;i<names.count;i++) [self.playButton setBackgroundImage:[UIImage imageWithContentsOfFile:[assets stringByAppendingPathComponent:names[i]]] forState:states[i]];
+    [form addSubview:self.playButton];
+    CGFloat forgotX=cx+bw/2+6*sc;
+    forgot.frame=CGRectMake(forgotX,y0+106*sc,MAX(70*sc,cx+pw/2-10*sc-forgotX),bh);
+    forgot.titleLabel.font=[UIFont systemFontOfSize:13.65*sc];
+    [forgot setAttributedTitle:[[NSAttributedString alloc] initWithString:@"Forgot password?" attributes:@{NSForegroundColorAttributeName:[UIColor colorWithRed:.1 green:.08 blue:1 alpha:1],NSUnderlineStyleAttributeName:@1}] forState:UIControlStateNormal];
+    [form addSubview:forgot];
+    UILabel *hint=[[UILabel alloc] initWithFrame:CGRectMake(cx-pw/2+12*sc,y0+160*sc,pw-24*sc,24*sc)];
+    hint.text=@"New here? Pick a name and password and tap PLAY!"; hint.textAlignment=NSTextAlignmentCenter;
+    hint.font=[UIFont systemFontOfSize:14.3*sc weight:UIFontWeightSemibold]; hint.textColor=blue; hint.adjustsFontSizeToFitWidth=YES;
+    [form addSubview:hint];
+    self.loginError.frame=CGRectMake(cx-pw/2+12*sc,y0+184*sc,pw-24*sc,24*sc);
+    self.loginError.font=hint.font; self.loginError.adjustsFontSizeToFitWidth=YES;
+    if(![self keychainToken].length) self.loginError.text=@"";
+    [form addSubview:self.loginError];
+    CGFloat titleTop=MAX(MAX(safe.top,6)+8,H*.04)+12*sc;
+    CGFloat font=MIN(56*sc,MAX(0,(y0-18*sc-18*sc-titleTop)/1.2))*.88;
+    CGFloat badgeW=MIN(pw-12*sc,440*sc), titleH=font*1.2;
+    UIView *badge=[[UIView alloc] initWithFrame:CGRectMake(cx-badgeW/2,MAX(MAX(safe.top,4),MIN(H*.16-14*sc,y0-18*sc-5-titleH-28*sc)),badgeW,titleH+28*sc)];
+    badge.tag=7002; badge.layer.cornerRadius=22*sc; badge.clipsToBounds=YES;
+    CAGradientLayer *grad=[CAGradientLayer layer]; grad.frame=badge.bounds;
+    grad.colors=@[(id)[UIColor colorWithRed:.2 green:.51 blue:.91 alpha:1].CGColor,(id)[UIColor colorWithRed:.11 green:.33 blue:.74 alpha:1].CGColor];
+    [badge.layer addSublayer:grad]; badge.layer.borderWidth=2*sc; badge.layer.borderColor=[UIColor colorWithWhite:1 alpha:.6].CGColor;
+    UILabel *title=[[UILabel alloc] initWithFrame:CGRectInset(badge.bounds,12*sc,8*sc)];
+    title.attributedText=Outlined(@"Toontown: Anywhere",ToonFont(font),[UIColor colorWithRed:1 green:.88 blue:.18 alpha:1],blue,3);
+    title.textAlignment=NSTextAlignmentCenter; title.adjustsFontSizeToFitWidth=YES; title.minimumScaleFactor=.4;
+    [badge addSubview:title]; [self.loginView addSubview:badge];
+    server.hidden=YES; credit.hidden=YES;
+    UIView *footer=[[UIView alloc] initWithFrame:CGRectMake(0,H-barH,W,barH)]; footer.tag=7002;
+    CAGradientLayer *fg=[CAGradientLayer layer]; fg.frame=footer.bounds;
+    fg.colors=@[(id)[UIColor colorWithRed:.61 green:.76 blue:.97 alpha:1].CGColor,(id)[UIColor colorWithRed:.25 green:.48 blue:.88 alpha:1].CGColor];
+    [footer.layer addSublayer:fg]; [self.loginView addSubview:footer];
+    UIButton *facebook=[UIButton buttonWithType:UIButtonTypeCustom]; facebook.tag=2;
+    [facebook addTarget:self action:@selector(openCommunityLink:) forControlEvents:UIControlEventTouchUpInside];
+    UIButton *report=[UIButton buttonWithType:UIButtonTypeCustom];
+    [report addTarget:self action:@selector(sendLoginLog) forControlEvents:UIControlEventTouchUpInside];
+    NSArray *buttons=@[facebook,discord,reddit,report,settings], *titles=@[@"Facebook",@"Discord",@"Reddit",@"Send log",@"Settings"];
+    CGFloat gap=10*sc, btnW=MIN(170*sc,(W-2*(14+MAX(safe.left,safe.right))-4*gap)/5), btnH=bar0-12*sc;
+    CGFloat rowX=(W-5*btnW-4*gap)/2;
+    for(NSUInteger i=0;i<buttons.count;i++) {
+        UIButton *btn=buttons[i]; btn.frame=CGRectMake(rowX+i*(btnW+gap),6*sc,btnW,btnH);
+        [btn setImage:nil forState:UIControlStateNormal]; btn.imageEdgeInsets=UIEdgeInsetsZero; btn.titleEdgeInsets=UIEdgeInsetsZero;
+        [btn setTitle:titles[i] forState:UIControlStateNormal]; [btn setTitleColor:[UIColor colorWithRed:.12 green:.47 blue:.99 alpha:1] forState:UIControlStateNormal];
+        btn.titleLabel.font=[UIFont boldSystemFontOfSize:14.3*sc]; btn.titleLabel.adjustsFontSizeToFitWidth=YES;
+        btn.backgroundColor=[UIColor colorWithRed:1 green:.9 blue:.24 alpha:1]; btn.layer.cornerRadius=btnH/2;
+        btn.layer.borderWidth=3*sc; btn.layer.borderColor=[UIColor colorWithRed:1 green:.85 blue:0 alpha:1].CGColor;
+        [footer addSubview:btn];
+    }
+    UITextView *legal=[[UITextView alloc] initWithFrame:CGRectMake(0,legalTop,W,25*sc)]; legal.tag=7002;
+    legal.backgroundColor=UIColor.clearColor; legal.editable=NO; legal.scrollEnabled=NO; legal.textContainerInset=UIEdgeInsetsZero;
+    NSMutableAttributedString *legalText=[[NSMutableAttributedString alloc] initWithString:@"Built on Open Toontown\nBased on Toontown Infinite — https://github.com/TT-Infinite-Archive/source" attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:10*sc weight:UIFontWeightSemibold],NSForegroundColorAttributeName:blue}];
+    [legalText addAttribute:NSLinkAttributeName value:@"https://github.com/open-toontown/open-toontown" range:[legalText.string rangeOfString:@"Open Toontown"]];
+    [legalText addAttribute:NSLinkAttributeName value:@"https://github.com/TT-Infinite-Archive/source" range:[legalText.string rangeOfString:@"https://github.com/TT-Infinite-Archive/source"]];
+    NSMutableParagraphStyle *center=[NSMutableParagraphStyle new]; center.alignment=NSTextAlignmentCenter;
+    [legalText addAttribute:NSParagraphStyleAttributeName value:center range:NSMakeRange(0,legalText.length)];
+    legal.attributedText=legalText; [self.loginView addSubview:legal];
+    if(wide && legalTop-MAX(safe.top,6)>120*sc) {
+        UILabel *heading=[[UILabel alloc] initWithFrame:CGRectMake(nl+14*sc,MAX(safe.top,6)+4,nr-nl,40*sc)]; heading.tag=7002;
+        heading.attributedText=Outlined(@"Game News",ToonFont(30*sc),[UIColor colorWithRed:1 green:.88 blue:.18 alpha:1],blue,3);
+        [self.loginView addSubview:heading];
+        UITextView *news=[[UITextView alloc] initWithFrame:CGRectMake(nl,CGRectGetMaxY(heading.frame),nr-nl,legalTop-6-CGRectGetMaxY(heading.frame))]; news.tag=7002;
+        news.editable=NO; news.backgroundColor=[UIColor colorWithWhite:1 alpha:.93]; news.layer.cornerRadius=18*sc;
+        news.textContainerInset=UIEdgeInsetsMake(14*sc,16*sc,14*sc,16*sc); news.text=@"Loading Game News…";
+        [self.loginView addSubview:news];
+        NSString *dataPath=[self dataPath];
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY,0), ^{
+            NSString *json=pyCallString("news_json",@[dataPath]);
+            NSArray *items=json?[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil]:nil;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                NSMutableAttributedString *text=[NSMutableAttributedString new];
+                for(NSDictionary *item in items) {
+                    NSString *date=[NSString stringWithFormat:@"%@%@%@\n",item[@"date"]?:@"",[item[@"by"] length]?@" · ":@"",item[@"by"]?:@""];
+                    [text appendAttributedString:[[NSAttributedString alloc] initWithString:date attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:11*sc],NSForegroundColorAttributeName:blue}]];
+                    NSMutableAttributedString *title=[[NSMutableAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@\n",item[@"title"]?:@""] attributes:@{NSFontAttributeName:[UIFont boldSystemFontOfSize:16*sc],NSForegroundColorAttributeName:blue}];
+                    if([item[@"url"] hasPrefix:@"https://github.com/"]) [title addAttribute:NSLinkAttributeName value:item[@"url"] range:NSMakeRange(0,title.length)];
+                    [text appendAttributedString:title];
+                    [text appendAttributedString:[[NSAttributedString alloc] initWithString:[NSString stringWithFormat:@"%@\n\n",item[@"body"]?:@""] attributes:@{NSFontAttributeName:[UIFont systemFontOfSize:13*sc],NSForegroundColorAttributeName:blue}]];
+                }
+                news.attributedText=text; if(!text.length) news.text=@"Game news will appear when you're online.";
+            });
+        });
+    }
+    self.logoView.hidden=YES;
 }
 
 - (void)showLogin {
@@ -974,7 +1091,7 @@ static NSString *ServerId(NSString *res, NSString *game) {
         tap.cancelsTouchesInView = NO;
         [tf addGestureRecognizer:tap];
     }
-    [self styleLauncherLogin:forgot server:chg settings:setBtn discord:dis reddit:red credit:credit];
+    [self styleWebsiteLogin:forgot server:chg settings:setBtn discord:dis reddit:red credit:credit];
     // its own window (like the game controls): touches reach it reliably
     self.loginWindow = NewWindow([UIWindow class], SceneBounds());
     self.loginWindow.windowLevel = UIWindowLevelAlert;
@@ -1016,7 +1133,14 @@ static NSString *ServerId(NSString *res, NSString *game) {
 - (void)keyboardChange:(NSNotification *)n {
     BOOL show = [n.name isEqualToString:UIKeyboardWillShowNotification];
     [UIView animateWithDuration:0.25 animations:^{
-        self.loginView.transform = show ? CGAffineTransformMakeTranslation(0, -(self.userField.frame.origin.y - 12)) : CGAffineTransformIdentity;
+        UIView *form=[self.loginView viewWithTag:7001];
+        CGRect kb=[self.loginView convertRect:[n.userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue] fromView:nil];
+        CGFloat top=MAX(self.window.safeAreaInsets.top,6)+8;
+        CGFloat sc=MIN(self.loginView.bounds.size.width,self.loginView.bounds.size.height)>=700?1.45:1;
+        CGFloat scale=MIN(1,MAX(.45,(CGRectGetMinY(kb)-top-8)/(208*sc)));
+        CGFloat cx=CGRectGetMidX(self.userField.frame);
+        form.transform=show?CGAffineTransformMake(scale,0,0,scale,cx*(1-scale),top-self.userField.frame.origin.y*scale):CGAffineTransformIdentity;
+        for(UIView *view in self.loginView.subviews) if(view.tag==7002) view.hidden=show;
         self.logoView.alpha = show ? 0.0 : 1.0;
     }];
 }
@@ -1294,7 +1418,7 @@ static NSString *HexOf(NSString *s) {
 }
 
 - (void)openCommunityLink:(UIButton *)b {
-    NSURL *u = [NSURL URLWithString:(b.tag == 0 ? kDiscordURL : kRedditURL)];
+    NSURL *u = [NSURL URLWithString:(b.tag == 0 ? kDiscordURL : b.tag == 1 ? kRedditURL : @"https://www.facebook.com/share/g/1MBDDxGoxi/?mibextid=wwXIfr")];
     if (u) [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
 }
 
@@ -1739,6 +1863,11 @@ static NSString *SettingValue(NSString *rid) {
     self.settingsWindow = nil;
 }
 
+- (void)changeLoginServer {
+    [self closeSettings];
+    [self changeServer];
+}
+
 - (void)openSettings {
     if (self.settingsWindow) return;
     NSString *dp = [self dataPath];
@@ -1894,6 +2023,11 @@ static NSString *SettingValue(NSString *rid) {
         e.textColor = ink;
         [sv addSubview:e];
         y += 44 * sc;
+    }
+    if(self.loginWindow && !self.loginWindow.hidden) {
+        UIButton *server=[self pillButton:@"Change server" frame:CGRectMake(pad,y,cw-2*pad,36*sc) fill:[UIColor colorWithRed:.92 green:.95 blue:1 alpha:1] text:ink size:16*sc];
+        [server addTarget:self action:@selector(changeLoginServer) forControlEvents:UIControlEventTouchUpInside];
+        [sv addSubview:server]; y+=44*sc;
     }
     sv.contentSize = CGSizeMake(cw, y + 8 * sc);
     self.settingsWindow = w;
@@ -2227,6 +2361,14 @@ static NSString *SettingValue(NSString *rid) {
     freopen(logPath.UTF8String, "a", stderr);
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
+}
+
+- (void)sendLoginLog {
+    NSString *path=[[self docsPath] stringByAppendingPathComponent:@"tta_log.txt"];
+    NSString *message=pyCallString("send_login_log",@[self.serverRes?:@"",path])?:@"The log could not be queued.";
+    UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"Send log" message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self.loginWindow.rootViewController presentViewController:alert animated:YES completion:nil];
 }
 
 - (void)toggleLog {

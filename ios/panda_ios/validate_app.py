@@ -16,10 +16,20 @@ def validate(app):
                 "Frameworks/libpandagles.dylib", "Frameworks/libp3openal_audio.dylib",
                 "Frameworks/ext__ssl.dylib", "Frameworks/ext__socket.dylib",
                 "app/direct/distributed/AstronClientRepository.py", "app/tta_native/auth.py",
-                "app/tta_native/settings-spec.json", "python/lib/python3.10/encodings/__init__.py")
+                "app/tta_native/settings-spec.json", "app/website_news.py",
+                "ui_bundled/website/tta-login-bg.jpg", "ui_bundled/website/tta-install-movie.mp4",
+                "ui_bundled/website/tta-play-U.png", "ui_bundled/website/news.json", "python/lib/python3.10/encodings/__init__.py")
     for name in required:
         if not (app / name).is_file() or not (app / name).stat().st_size:
             raise RuntimeError("Required app file missing: " + name)
+    from stage_website_assets import ASSETS
+    import hashlib
+    for name, expected in ASSETS.items():
+        actual = hashlib.sha256((app / "ui_bundled/website" / name).read_bytes()).hexdigest()
+        if actual != expected:
+            raise RuntimeError("Incorrect website asset bundled: " + name)
+    if (app / "ui_bundled/launcher").exists():
+        raise RuntimeError("Obsolete launcher assets must not be bundled")
     binaries = [app / "TTAnywhere", app / "Frameworks/Python.framework/Python"]
     binaries.extend((app / "Frameworks").glob("*.dylib"))
     for binary in binaries:
