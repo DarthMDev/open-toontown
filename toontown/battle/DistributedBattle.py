@@ -213,6 +213,8 @@ class DistributedBattle(DistributedBattleBase.DistributedBattleBase):
 
     def enterResume(self, ts = 0):
         self.notify.debug('enterResume()')
+        self._battleFinished = True
+        self.disableCollision()
         if self.hasLocalToon():
             self.removeLocalToon()
         if self.interactiveProp:
@@ -223,7 +225,10 @@ class DistributedBattle(DistributedBattleBase.DistributedBattleBase):
 
     def enterNoLocalToon(self):
         self.notify.debug('enterNoLocalToon()')
-        self.enableCollision()
+        if self._canEnableCollision():
+            self.enableCollision()
+        else:
+            self.disableCollision()
 
     def exitNoLocalToon(self):
         self.disableCollision()

@@ -877,15 +877,15 @@ class DistributedBattleBaseAI(DistributedObjectAI.DistributedObjectAI, BattleBas
                 self.__handleSuddenExit(toonId, 0)
 
     def signupToon(self, toonId, x, y, z):
-        if self.toons.count(toonId):
-            return
-        if self.toonCanJoin():
-            if self.addToon(toonId):
-                self.__joinToon(toonId, Point3(x, y, z))
-                self.d_setMembers()
-        else:
+        if not self.toonCanJoin():
             self.notify.warning('toonRequestJoin() - not joinable')
             self.d_denyLocalToonJoin(toonId)
+            return
+        if self.toons.count(toonId):
+            return
+        if self.addToon(toonId):
+            self.__joinToon(toonId, Point3(x, y, z))
+            self.d_setMembers()
 
     def d_denyLocalToonJoin(self, toonId):
         self.notify.debug('network: denyLocalToonJoin(%d)' % toonId)

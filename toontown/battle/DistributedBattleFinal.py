@@ -61,7 +61,7 @@ class DistributedBattleFinal(DistributedBattleBase.DistributedBattleBase):
         self.bossCogRequest = None
         self.bossCog = bossCogList[0]
         currStateName = self.localToonFsm.getCurrentState().getName()
-        if currStateName == 'NoLocalToon' and self.bossCog.hasLocalToon():
+        if currStateName == 'NoLocalToon' and self.bossCog.hasLocalToon() and self._canEnableCollision():
             self.enableCollision()
         return
 
@@ -162,6 +162,8 @@ class DistributedBattleFinal(DistributedBattleBase.DistributedBattleBase):
         return None
 
     def enterResume(self, ts = 0):
+        self._battleFinished = True
+        self.disableCollision()
         if self.hasLocalToon():
             self.removeLocalToon()
         self.fsm.requestFinalState()
@@ -182,7 +184,7 @@ class DistributedBattleFinal(DistributedBattleBase.DistributedBattleBase):
 
     def enterNoLocalToon(self):
         self.notify.debug('enterNoLocalToon()')
-        if self.bossCog != None and self.bossCog.hasLocalToon():
+        if self.bossCog != None and self.bossCog.hasLocalToon() and self._canEnableCollision():
             self.enableCollision()
         else:
             self.disableCollision()
