@@ -27,7 +27,7 @@ def auth(text):
             save(db); return None,u
         # (the name exists: a new player picking a taken name gets here too, so say both)
         if not hmac.compare_digest(u["hash"],pbk(pw,u["salt"])): return "That name is taken, or the password is wrong. New here? Try another name.",None
-        if u.get("banned"): return "This account has been banned.",None
+        if u.get("banned"): return ban_notice(u["banned"]),None
         return None,u
 def throttled(keys):
     now=time.time()
@@ -169,6 +169,33 @@ PLAY_DAYS=30
 def play_token(name,u):
     msg="%s|%d|%d"%(name,int(time.time())+PLAY_DAYS*86400,int(u.get("tokver",0)))
     return msg+"|"+hmac.new(mod_secret(),("play|"+msg).encode(),hashlib.sha256).hexdigest()
+def ban_span(seconds):
+    """a length of time in words, to the minute, naming its two largest parts"""
+    minutes=max(1,int(round(seconds/60)))
+    parts=[(minutes//1440,"day"),(minutes%1440//60,"hour"),(minutes%60,"minute")]
+    return " and ".join("%d %s%s"%(n,unit,"" if n==1 else "s") for n,unit in [p for p in parts if p[0]][:2])
+def ban_notice(ban,what="This account"):
+    """what a banned player is told: how long the ban is, how much of it is left, and what it was for"""
+    if not isinstance(ban,dict): return what+" is banned."
+    until=ban.get("until"); now=time.time()
+    if until:
+        length=until-ban.get("time",now); left=until-now
+        msg="%s is banned for %s"%(what,ban_span(length))
+        if length-left>=60: msg+=" (%s left)"%ban_span(left)
+    else: msg=what+" is permanently banned"
+    reason=str(ban.get("reason") or "").strip()
+    return msg+"."+(" Reason: "+reason if reason else "")
+def ip_ban_notice(ip):
+    return ban_notice(ipbans().get(ip_key(ip)),"This connection")
+def token_ban(token):
+    """the ban notice for a genuine, unexpired token of an account that is now banned, else None"""
+    try:
+        name,exp,ver,sig=str(token).strip().split("|")
+        if not hmac.compare_digest(sig,hmac.new(mod_secret(),("play|%s|%s|%s"%(name,exp,ver)).encode(),hashlib.sha256).hexdigest()): return None
+        if int(exp)<time.time(): return None
+        banned=(load()["users"].get(name) or {}).get("banned")
+        return ban_notice(banned) if banned else None
+    except Exception: return None
 def play_user(token):
     """the account name for a valid, unexpired token whose account still exists, isn't banned and hasn't changed its password since, else None"""
     try:
@@ -419,13 +446,14 @@ def mod_action(req,by):
                 until=ban_until(req)
                 if until: u["banned"]["until"]=until
             else: u.pop("banned",None)
+            banned=u.get("banned")
             save(db)
         mod_audit(by,"%s account %s %s"%(action,name,text))
         ids=[]
         if action=="ban":                                # log out every toon of that account that is playing now
             for d in mod_state()["districts"]:
                 for t in d.get("toons",[]):
-                    if t.get("account")==name: ids.append(mod_command("ban",t["avId"],"This account has been banned."+(" Reason: "+text if text else ""),by))
+                    if t.get("account")==name: ids.append(mod_command("ban",t["avId"],ban_notice(banned),by))
         return None,{"ids":ids}
     if action=="ipban":
         name=str(req.get("account","")).strip().lower(); now=int(time.time())
@@ -459,7 +487,7 @@ def mod_action(req,by):
         if name:                                         # log out every toon of that account that is playing now
             for d in mod_state()["districts"]:
                 for t in d.get("toons",[]):
-                    if t.get("account")==name: ids.append(mod_command("ban",t["avId"],"This account has been banned."+(" Reason: "+text if text else ""),by))
+                    if t.get("account")==name: ids.append(mod_command("ban",t["avId"],ban_notice(bans[keys[0]]),by))
         return None,{"ips":keys,"ids":ids}
     if action=="ipunban":
         k=ip_key(req.get("ip"))
@@ -773,16 +801,16 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.reply_json(400 if err else 200,{"error":err} if err else res)
         if self.path=="/auth":
             who=body.split(":",1)[0].strip().lower()
-            if ip_banned(ip) and not (load()["users"].get(who) or {}).get("admin"): return self.reply(403,"This connection has been banned.")
+            if ip_banned(ip) and not (load()["users"].get(who) or {}).get("admin"): return self.reply(403,ip_ban_notice(ip))
             err,u=auth(body)
             if err: return self.reply(403,err)
             note_ip(who,ip)
             return self.reply(200,"ok" if u.get("rec") else "setup",play_token(who,u))
         if self.path=="/auth/token":          # sign in again with the saved token instead of the password; hands back a fresh one
             who=play_user(body)
-            if not who: return self.reply(403,"Please sign in again.")
+            if not who: return self.reply(403,token_ban(body) or "Please sign in again.")
             u=load()["users"].get(who) or {}
-            if ip_banned(ip) and not u.get("admin"): return self.reply(403,"This connection has been banned.")
+            if ip_banned(ip) and not u.get("admin"): return self.reply(403,ip_ban_notice(ip))
             note_ip(who,ip)
             return self.reply(200,"ok" if u.get("rec") else "setup",play_token(who,u))
         if self.path=="/setrecovery":
