@@ -124,18 +124,22 @@ def share_log_allowed(ip):
         if len(SHARE_SENT)>=30 or sum(1 for t,i in SHARE_SENT if i==ip and now-t<600)>=3: return False
         SHARE_SENT.append((now,ip))
     return True
-def share_log(ip,raw):
+def share_label(text,n): return " ".join(urllib.parse.unquote(text or "").split())[:n]
+def share_slug(text,n): return re.sub(r"[^A-Za-z0-9]+","-",text).strip("-")[:n]
+def share_log(ip,raw,name="",note=""):
     try: url=open(SHARE_HOOK_FILE).read().strip()
     except OSError: url=""
     if not url: return 503,"Sending logs is not set up on this server."
     if not raw or len(raw)>SHARE_MAX: return 413,"That log is too big to send."
     if not share_log_allowed(ip): return 429,"Too many logs sent. Try again later."
     text=raw.decode("utf-8","replace")
-    who=re.findall(r"session user: ([A-Za-z0-9 _.'-]{1,32}?) route ",text)
-    msg="Device log shared from the web app"+(" by **%s**"%who[-1] if who else "")
+    who=share_label(name,40); note=share_label(note,200)
+    if not who: who=(re.findall(r"session user: ([A-Za-z0-9 _.'-]{1,32}?) route ",text) or ["unknown"])[-1]
+    msg="Device log from **%s**"%re.sub(r"[*`_~|<>\\]","",who)+(": "+note if note else "")
+    fname="_".join(x for x in ("tta-log",share_slug(who,32),share_slug(note,40),time.strftime("%Y%m%d-%H%M%S")) if x)+".txt"
     b="----tta"+os.urandom(12).hex()
     data=("--%s\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n%s\r\n"%(b,json.dumps({"content":msg,"allowed_mentions":{"parse":[]}}))+
-          "--%s\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"%s\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"%(b,time.strftime("tta-log-%Y%m%d-%H%M%S.txt"))).encode()+text.encode()+("\r\n--%s--\r\n"%b).encode()
+          "--%s\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"%s\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"%(b,fname)).encode()+text.encode()+("\r\n--%s--\r\n"%b).encode()
     try: urllib.request.urlopen(urllib.request.Request(url,data,{"Content-Type":"multipart/form-data; boundary="+b,"User-Agent":"TTA-log-share"}),timeout=20).close()
     except Exception as e:
         print("share log: post failed:",type(e).__name__,getattr(e,"code",""),flush=True); return 502,"The log could not be sent."
@@ -786,7 +790,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if self.path=="/recover":
             err=recover(body,ip); return self.reply(403 if err else 200,err or "ok")
         if self.path=="/__sharelog":
-            code,text=share_log(ip,raw); return self.reply(code,text)
+            code,text=share_log(ip,raw,self.headers.get("X-Log-Name"),self.headers.get("X-Log-Note")); return self.reply(code,text)
         if self.path=="/__log":
             # a test session (page opened with ?log=1): keep what the game prints, with the time and the device's address
             return self.reply(204 if client_log(ip,body) else 429,"")
