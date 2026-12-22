@@ -421,7 +421,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def checkAccessorySanity(self, accessoryType, idx, textureIdx, colorIdx):
         if idx == 0 and textureIdx == 0 and colorIdx == 0:
             return 1
-        if ToonDNA.isUnofferedHolidayAccessory(accessoryType, idx):
+        if ToonDNA.isUnofferedHolidayAccessory(accessoryType, idx, textureIdx):
             return ToonDNA.isValidAccessory(idx, textureIdx, colorIdx, accessoryType)
         if accessoryType == ToonDNA.HAT:
             stylesDict = ToonDNA.HatStyles
@@ -1714,7 +1714,28 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
     def promote(self, dept):
         if self.cogLevels[dept] < ToontownGlobals.MaxCogSuitLevel:
             self.cogMerits[dept] = 0
+        wasMaxed = self.cogLevels[dept] >= ToontownGlobals.MaxCogSuitLevel
         self.incCogLevel(dept)
+        if (not wasMaxed and dept == SuitDNA.suitDepts.index('s')
+                and self.cogLevels[dept] >= ToontownGlobals.MaxCogSuitLevel):
+            self.grantSellbotVPSet()
+
+    def grantSellbotVPSet(self):
+        """Put the Senior VP hat, backpack and boots in the toon's trunk. Pieces already owned are skipped;
+        pieces that don't fit (no trunk, or trunk full) are logged so they can be given later."""
+        lists = {ToonDNA.HAT: (self.getHatList, self.b_setHatList),
+                 ToonDNA.BACKPACK: (self.getBackpackList, self.b_setBackpackList),
+                 ToonDNA.SHOES: (self.getShoesList, self.b_setShoesList)}
+        for slot, model, texture, color in ToonDNA.SELLBOT_VP_REWARDS:
+            if self.hasAccessory(slot, model, texture, color):
+                continue
+            if not self.getMaxAccessories() or self.isTrunkFull():
+                self.air.writeServerEvent('sellbotVPReward', self.doId, 'no trunk space for %d %d %d %d'
+                                          % (slot, model, texture, color))
+                continue
+            get, save = lists[slot]
+            if self.addToAccessoriesList(slot, model, texture, color):
+                save(get())
 
     def d_promote(self, dept):
         merits = self.getCogMerits()

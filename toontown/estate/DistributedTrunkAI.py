@@ -177,7 +177,7 @@ class DistributedTrunkAI(DistributedClosetAI.DistributedClosetAI):
                 if not av.checkAccessorySanity(kind, *accessory):
                     return
                 # [CUSTOM - anywhere]: validate unoffered holiday accessory ownership
-                if which & kind and ToonDNA.isUnofferedHolidayAccessory(kind, accessory[0]):
+                if which & kind and ToonDNA.isUnofferedHolidayAccessory(kind, accessory[0], accessory[1]):
                     if not (ToonDNA.isValidAccessory(*accessory, kind) and av.isValidAccessorySetting(kind, *accessory)):
                         return
 

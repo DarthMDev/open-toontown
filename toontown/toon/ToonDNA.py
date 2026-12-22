@@ -338,6 +338,14 @@ SNOWMAN_SHIRT = len(Shirts)
 Shirts.append(SNOWMAN_MAPS + 'shirt-torso.png')
 SNOWFLAKE_SHIRT = len(Shirts)
 Shirts.append(SNOWFLAKE_MAPS + 'shirt-torso-soft.png')
+# Cog suit outfits: shirt and shorts, no skirt. Textures are full colour; wear them with
+# COG_SUIT_TINT (white) so the game does not recolour them.
+COG_SUIT_MAPS = 'phase_4/maps/cosmetics/cog-suit-'
+COG_SUITS = ('bossbot-waiter', 'sellbot', 'cashbot')
+COG_SUIT_SHIRTS = {}
+for _suit in COG_SUITS:
+    COG_SUIT_SHIRTS[_suit] = len(Shirts)
+    Shirts.append(COG_SUIT_MAPS + _suit + '-shirt-torso.png')
 BoyShirts = [(0, 0),
  (1, 1),
  (2, 2),
@@ -531,6 +539,10 @@ SNOWMAN_SLEEVES = len(Sleeves)
 Sleeves.append(SNOWMAN_MAPS + 'shirt-sleeves.png')
 SNOWFLAKE_SLEEVES = len(Sleeves)
 Sleeves.append(SNOWFLAKE_MAPS + 'shirt-sleeves-soft.png')
+COG_SUIT_SLEEVES = {}
+for _suit in COG_SUITS:
+    COG_SUIT_SLEEVES[_suit] = len(Sleeves)
+    Sleeves.append(COG_SUIT_MAPS + _suit + '-shirt-sleeves.png')
 BoyShorts = ['phase_3/maps/desat_shorts_1.jpg',
  'phase_3/maps/desat_shorts_2.jpg',
  'phase_3/maps/desat_shorts_4.jpg',
@@ -597,6 +609,10 @@ SNOWMAN_BOY_SHORTS = len(BoyShorts)
 BoyShorts.append(SNOWMAN_MAPS + 'shorts.png')
 SNOWFLAKE_BOY_SHORTS = len(BoyShorts)
 BoyShorts.append(SNOWFLAKE_MAPS + 'shorts-soft.png')
+COG_SUIT_BOY_SHORTS = {}
+for _suit in COG_SUITS:
+    COG_SUIT_BOY_SHORTS[_suit] = len(BoyShorts)
+    BoyShorts.append(COG_SUIT_MAPS + _suit + '-shorts.png')
 SHORTS = 0
 SKIRT = 1
 GirlBottoms = [('phase_3/maps/desat_skirt_1.jpg', SKIRT),
@@ -678,6 +694,11 @@ SNOWFLAKE_GIRL_SHORTS = len(GirlBottoms)
 SNOWFLAKE_SKIRT = SNOWFLAKE_GIRL_SHORTS + 1
 GirlBottoms.extend(((SNOWFLAKE_MAPS + 'shorts-soft.png', SHORTS),
                     (SNOWFLAKE_MAPS + 'skirt-soft.png', SKIRT)))
+COG_SUIT_GIRL_SHORTS = {}
+for _suit in COG_SUITS:
+    COG_SUIT_GIRL_SHORTS[_suit] = len(GirlBottoms)
+    GirlBottoms.append((COG_SUIT_MAPS + _suit + '-shorts.png', SHORTS))
+COG_SUIT_TINT = 27  # White, as MERRY_BRIGHT_TINT.
 ClothesColors = [VBase4(0.933594, 0.265625, 0.28125, 1.0),
  VBase4(0.863281, 0.40625, 0.417969, 1.0),
  VBase4(0.710938, 0.234375, 0.4375, 1.0),
@@ -1753,6 +1774,12 @@ HAT_EARS_HIDE = 2
 EAR_HIDING_HAT = 54
 
 
+# Cog suit outfits, sold in the catalog
+for _suit in COG_SUITS:
+    ShirtStyles['cog-' + _suit] = [COG_SUIT_SHIRTS[_suit], COG_SUIT_SLEEVES[_suit], [(COG_SUIT_TINT, COG_SUIT_TINT)]]
+    BottomStyles['cog-%s-boy' % _suit] = [COG_SUIT_BOY_SHORTS[_suit], [COG_SUIT_TINT]]
+    BottomStyles['cog-%s-girl' % _suit] = [COG_SUIT_GIRL_SHORTS[_suit], [COG_SUIT_TINT]]
+
 def hatHidesEars(hat, mode):
     return bool(hat[0] and (mode == HAT_EARS_HIDE
                            or (mode == HAT_EARS_DEFAULT and hat[0] == EAR_HIDING_HAT)))
@@ -2140,6 +2167,9 @@ REINDEER_ANTLERS = len(HatModels)
 HatModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-antlers.bam')
 SANTA_CAP = len(HatModels)
 HatModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-santa.bam')
+# Senior VP set: reward for maxing the Sellbot suit. Not sold in the catalog.
+SELLBOT_VP_HAT = len(HatModels)
+HatModels.append('phase_4/models/props/cosmetics/sellbot-vp-foreman-hat.bam')
 HatTextures = [None,
  'phase_4/maps/tt_t_chr_avt_acc_hat_ribbonRed.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_hat_ribbonPurple.jpg',
@@ -2218,6 +2248,8 @@ CHRISTMAS_SURPRISE = len(BackpackModels)
 BackpackModels.append('phase_4/models/props/cosmetics/holiday-collection2-surprise.bam')
 BAG_OF_GIFTS = len(BackpackModels)
 BackpackModels.append('phase_4/models/props/cosmetics/holiday-toon-accessory-sack.bam')
+SELLBOT_VP_PACK = len(BackpackModels)
+BackpackModels.append('phase_4/models/props/cosmetics/sellbot-vp-chest-door-pack.bam')
 BackpackTextures = [None,
  'phase_4/maps/tt_t_chr_avt_acc_pac_backpackOrange.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_pac_backpackPurple.jpg',
@@ -2278,6 +2310,10 @@ ShoesTextures = ['phase_3/maps/tt_t_chr_avt_acc_sho_athleticGreen.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_sho_athleticBlack.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_sho_pirate.jpg',
  'phase_4/maps/tt_t_chr_avt_acc_sho_dinosaur.jpg']
+# Senior VP tread boots: a texture for the short boots (ShoesModels[2]).
+SELLBOT_VP_BOOTS_MODEL = 2
+SELLBOT_VP_BOOTS_TEX = len(ShoesTextures)
+ShoesTextures.append('phase_4/maps/cosmetics/sellbot-vp-tread-boots.png')
 HatStyles = {'none': [0, 0, 0],
  'hbb1': [1, 0, 0],
  'hsf1': [2, 0, 0],
@@ -2355,7 +2391,8 @@ HatStyles = {'none': [0, 0, 0],
  'hrb9': [3, 18, 0],
  'hhw1': [53, 0, 0],
  'holiday-antlers': [REINDEER_ANTLERS, 0, 0],
- 'holiday-santa-cap': [SANTA_CAP, 0, 0]}
+ 'holiday-santa-cap': [SANTA_CAP, 0, 0],
+ 'sellbot-vp-hat': [SELLBOT_VP_HAT, 0, 0]}
 GlassesStyles = {'none': [0, 0, 0],
  'grd1': [1, 0, 0],
  'gmb1': [2, 0, 0],
@@ -2415,12 +2452,27 @@ BackpackStyles = {'none': [0, 0, 0],
  'bfl1': [24, 0, 0],
  'holiday-globe': [WINTER_GLOBE, 0, 0],
  'holiday-surprise': [CHRISTMAS_SURPRISE, 0, 0],
- 'holiday-gift-sack': [BAG_OF_GIFTS, 0, 0]}
+ 'holiday-gift-sack': [BAG_OF_GIFTS, 0, 0],
+ 'sellbot-vp-pack': [SELLBOT_VP_PACK, 0, 0]}
 
 
-def isUnofferedHolidayAccessory(which, model):
+def isUnofferedHolidayAccessory(which, model, texture=None):
     return ((which == HAT and model in (REINDEER_ANTLERS, SANTA_CAP))
-            or (which == BACKPACK and model in (WINTER_GLOBE, CHRISTMAS_SURPRISE, BAG_OF_GIFTS)))
+            or (which == BACKPACK and model in (WINTER_GLOBE, CHRISTMAS_SURPRISE, BAG_OF_GIFTS))
+            or isSellbotVPReward(which, model, texture))
+
+
+# (slot, model, texture, colour) of each piece, for DistributedToonAI.grantSellbotVPSet
+SELLBOT_VP_REWARDS = ((HAT, SELLBOT_VP_HAT, 0, 0),
+                      (BACKPACK, SELLBOT_VP_PACK, 0, 0),
+                      (SHOES, SELLBOT_VP_BOOTS_MODEL, SELLBOT_VP_BOOTS_TEX, 0))
+
+
+def isSellbotVPReward(which, model, texture=None):
+    """The Senior VP set, given for maxing the Sellbot suit and never sold in the catalog."""
+    return ((which == HAT and model == SELLBOT_VP_HAT)
+            or (which == BACKPACK and model == SELLBOT_VP_PACK)
+            or (which == SHOES and model == SELLBOT_VP_BOOTS_MODEL and texture == SELLBOT_VP_BOOTS_TEX))
 
 
 ShoesStyles = {'none': [0, 0, 0],
@@ -2472,7 +2524,8 @@ ShoesStyles = {'none': [0, 0, 0],
  'sfb4': [3, 25, 0],
  'sfb5': [3, 26, 0],
  'sfb6': [3, 27, 0],
- 'smj4': [2, 29, 0]}
+ 'smj4': [2, 29, 0],
+ 'sellbot-vp-boots': [SELLBOT_VP_BOOTS_MODEL, SELLBOT_VP_BOOTS_TEX, 0]}
 
 def isValidHat(itemIdx, textureIdx, colorIdx):
     for style in list(HatStyles.values()):

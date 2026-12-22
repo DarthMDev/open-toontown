@@ -3,6 +3,7 @@ from .CatalogAccessoryItemGlobals import *
 from toontown.toonbase import ToontownGlobals
 from toontown.toonbase import TTLocalizer
 from toontown.toon import ToonDNA
+from toontown.suit import SuitDNA
 import random
 from direct.showbase import PythonUtil
 from direct.gui.DirectGui import *
@@ -19,6 +20,9 @@ class CatalogAccessoryItem(CatalogItem.CatalogItem):
         return 1
 
     def notOfferedTo(self, avatar):
+        if (self.accessoryType in SellbotVPAccessoryItems
+                and avatar.cogLevels[SuitDNA.suitDepts.index('s')] < ToontownGlobals.MaxCogSuitLevel):
+            return 1
         article = AccessoryTypes[self.accessoryType][ATArticle]
         if article in [AHat,
          AGlasses,
@@ -386,7 +390,7 @@ class CatalogAccessoryItem(CatalogItem.CatalogItem):
             return 0
         if self.loyaltyRequirement() > 0:
             return 0
-        elif self.accessoryType in LoyaltyAccessoryItems:
+        elif self.accessoryType in LoyaltyAccessoryItems or self.accessoryType in SellbotVPAccessoryItems:
             return 0
         else:
             return 1
