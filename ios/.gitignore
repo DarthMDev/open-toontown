@@ -1,0 +1,10 @@
+/build/
+/panda_ios/tta_native/
+/panda_ios/vendor/
+/panda_ios/ui_bundled/launcher/
+__pycache__/
+!panda_ios/icon_source.jpg
+!panda_ios/ui_bundled/background.jpg
+
+/panda_ios/m2_test.py
+/panda_ios/m3_test.py

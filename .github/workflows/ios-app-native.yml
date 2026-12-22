@@ -1,0 +1,104 @@
+name: Optional native iOS client
+# Browser/PWA remains the preferred distribution. This builds a separate IPA.
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'native/tta_native/**'
+      - '.github/workflows/ios-*.yml'
+  workflow_dispatch:
+    inputs:
+      stage_run_id:
+        description: 'Successful Native iOS engine stage run ID from this repository'
+        type: string
+        required: true
+      resource_server:
+        description: 'Server for sign-in and game downloads'
+        type: string
+        default: 'https://toontown.puffsco.com'
+      version:
+        description: 'Native app version'
+        type: string
+        default: '0.1.0'
+      release_tag:
+        description: 'Optional existing release to attach the native IPA and separate source to'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install panda3d==1.10.16
+      - name: Verify native login, session refresh, and real physics
+        run: |
+          python -m compileall -q ios/panda_ios native/tta_native
+          PYTHONPATH=ios/panda_ios python -c "from ios_bootstrap import check_physics; print(check_physics())"
+          bash -n ios/panda_ios/build_ios.sh ios/panda_ios/assemble_app.sh
+
+  app:
+    if: github.event_name == 'workflow_dispatch'
+    needs: checks
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - run: python -m pip install pillow
+      - name: Download successful native engine stage
+        uses: actions/download-artifact@v4
+        with:
+          name: native-ios-engine
+          path: ios/build
+          run-id: ${{ inputs.stage_run_id }}
+          github-token: ${{ github.token }}
+      - name: Unpack engine and fetch verified Python runtime
+        run: |
+          tar -xzf ios/build/native-ios-engine.tar.gz -C ios/build
+          python ios/panda_ios/fetch_sources.py ios/build --only python-ios
+      - name: Checkout supplied launcher artwork and install movie
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.LAUNCHER_ASSETS_REPOSITORY || format('{0}/toontown-launcher-resources', github.repository_owner) }}
+          token: ${{ secrets.LAUNCHER_ASSETS_TOKEN }}
+          path: _launcher_resources
+      - name: Gather shared native modules
+        run: python ios/panda_ios/sync_tta.py .
+      - name: Assemble and validate unsigned native IPA
+        env:
+          APP_RESOURCE_SERVER: ${{ inputs.resource_server }}
+          APP_VERSION: ${{ inputs.version }}
+          APP_BUILD: ${{ github.run_number }}
+          LAUNCHER_RESOURCES_DIR: ${{ github.workspace }}/_launcher_resources
+        run: |
+          PYXC="$GITHUB_WORKSPACE/ios/build/pysup/Python.xcframework/ios-arm64"
+          bash ios/panda_ios/assemble_app.sh "$GITHUB_WORKSPACE" "$PYXC" "$PYXC/include/python3.10"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TTAnywhereNative-ipa
+          path: ios/build/out/TTAnywhereNative.ipa
+          if-no-files-found: error
+      - name: Attach optional native assets to the selected release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          cp ios/build/out/TTAnywhereNative.ipa "TTAnywhereNative-$VERSION.ipa"
+          cp ios/build/out/TTAnywhereNative.app/AppIcon-1024.png icon-native.png
+          python ios/panda_ios/make_source.py "$GITHUB_REPOSITORY" "$TAG" "$VERSION" \
+            "TTAnywhereNative-$VERSION.ipa" icon-native.png altstore-native.json
+          gh release upload "$TAG" "TTAnywhereNative-$VERSION.ipa" icon-native.png altstore-native.json
