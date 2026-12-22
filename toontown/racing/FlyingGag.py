@@ -1,6 +1,6 @@
 from panda3d.core import *
 from direct.gui.DirectGui import *
-from panda3d.core import *
+from panda3d.physics import ActorNode
 from direct.interval.IntervalGlobal import *
 from otp.avatar.ShadowCaster import ShadowCaster
 
@@ -27,7 +27,8 @@ class FlyingGag(NodePath, ShadowCaster):
 
     def delete(self):
         ShadowCaster.delete(self)
-        NodePath.remove(self)
+        if not self.isEmpty():
+            NodePath.removeNode(self)
         self.gag = None
         return
 

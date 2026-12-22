@@ -12,7 +12,7 @@ class PiejectileManager(DirectObject):
         self.piejectileList = []
 
     def delete(self):
-        for piejectile in self.piejectileList:
+        for piejectile in list(self.piejectileList):
             self.__removePiejectile(piejectile)
 
     def addPiejectile(self, sourceId, targetId = 0, type = 0):
@@ -22,7 +22,8 @@ class PiejectileManager(DirectObject):
         PiejectileManager.pieCounter += 1
 
     def __removePiejectile(self, piejectile):
-        self.piejectileList.remove(piejectile)
+        if piejectile in self.piejectileList:
+            self.piejectileList.remove(piejectile)
         piejectile.delete()
         piejectile = None
         return

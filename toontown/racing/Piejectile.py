@@ -16,7 +16,7 @@ class Piejectile(DirectObject, FlyingGag):
     physicsCalculationsPerSecond = 60
     maxPhysicsDt = 1.0
     physicsDt = 1.0 / float(physicsCalculationsPerSecond)
-    maxPhysicsFrames = maxPhysicsDt * physicsCalculationsPerSecond
+    maxPhysicsFrames = int(maxPhysicsDt * physicsCalculationsPerSecond)
 
     def __init__(self, sourceId, targetId, type, name):
         FlyingGag.__init__(self, 'flyingGag', base.race.pie)
@@ -68,12 +68,17 @@ class Piejectile(DirectObject, FlyingGag):
         return
 
     def delete(self):
+        if self.deleting:
+            return
+        self.deleting = 1
         print('removing piejectile')
         taskMgr.remove(self.taskName)
+        taskMgr.remove(self.splatTaskName)
         self.__undoCollisions()
         self.physicsMgr.clearLinearForces()
+        if not self.isEmpty():
+            self.physicsMgr.removePhysicalNode(self.node())
         FlyingGag.delete(self)
-        self.deleting = 1
         self.ignoreAll()
 
     def remove(self):
@@ -186,7 +191,7 @@ class Piejectile(DirectObject, FlyingGag):
                 self.engine.setVector(Vec3(0, 10 + 10 * self.timeRatio + targetSpeed * (0.5 + 0.5 * self.timeRatio) + self.d2t * (0.5 + 0.5 * self.timeRatio), 12))
         else:
             self.engine.setVector(Vec3(0, 100, 3))
-        for i in range(numFrames):
+        for i in range(max(0, int(numFrames))):
             pitch = self.gagNode.getP()
             self.gagNode.setP(pitch + self.rotH * self.physicsDt)
             roll = self.gagNode.getR()
@@ -207,10 +212,10 @@ class Piejectile(DirectObject, FlyingGag):
         self.collisionNode.setIntoCollideMask(BitMask32.allOff())
         cs = CollisionSphere(0, 0, 0, 7)
         self.collisionNode.addSolid(cs)
-        sC = self.attachNewNode(self.collisionNode)
+        self.sC = self.attachNewNode(self.collisionNode)
         self.collisionNodePath = NodePath(self.collisionNode)
         self.wallHandler = CollisionHandlerPusher()
-        base.cTrav.addCollider(sC, self.wallHandler)
+        base.cTrav.addCollider(self.sC, self.wallHandler)
         self.wallHandler.addCollider(self.collisionNodePath, self)
         cRay = CollisionRay(0.0, 0.0, 40000.0, 0.0, 0.0, -1.0)
         pieFloorRayName = 'pieFloorRay%s' % self.name
@@ -227,7 +232,10 @@ class Piejectile(DirectObject, FlyingGag):
         base.cTrav.addCollider(self.cRayNodePath, self.lifter)
 
     def __undoCollisions(self):
-        base.cTrav.removeCollider(self.cRayNodePath)
+        if getattr(self, 'cRayNodePath', None) is not None:
+            base.cTrav.removeCollider(self.cRayNodePath)
+        if getattr(self, 'sC', None) is not None:
+            base.cTrav.removeCollider(self.sC)
 
     def __enableCollisions(self):
         self.cQueue = []
