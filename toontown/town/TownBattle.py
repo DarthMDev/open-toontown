@@ -21,6 +21,7 @@ from toontown.pets import PetConstants
 from direct.gui.DirectGui import DGG
 from toontown.battle import FireCogPanel
 import platform
+import traceback
 
 
 def _isMobileClient():
@@ -183,10 +184,12 @@ class TownBattle(StateData.StateData):
     def __layoutCogPanels(self, window=None):
         panels = [panel for panel in self.cogPanels if panel.cog is not None]
         scale, spacing, height = 0.8, 0.4, 0.84
-        if self.mobileCogPanels:
+        if self.mobileCogPanels and panels:
             aspect = base.getAspectRatio()
-            # Leave room for the timer even on narrower phone viewports.
-            scale = max(0.8, min(1.5, (aspect - 0.6) / 0.91))
+            # Keep all panels in one top row sized to clear the timer and edges.
+            avail = 2 * max(0.4, aspect - 0.50)
+            panelSpan = (len(panels) - 1) * 0.46 + 0.445
+            scale = max(0.45, min(1.5, avail / panelSpan))
             spacing = scale * 0.46
             height = 0.97 - scale * 0.1761
             self.timer.setX(aspect - 0.28)
@@ -500,11 +503,18 @@ class TownBattle(StateData.StateData):
         currStateName = self.fsm.getCurrentState().getName()
         for i, cogPanel in enumerate(self.cogPanels):
             if i < numCogs:
-                cogPanel.setCog(cogs[i])
-                if currStateName != 'Off':
-                    cogPanel.show()
+                try:
+                    cogPanel.setCog(cogs[i])
+                    if currStateName != 'Off':
+                        cogPanel.show()
+                except Exception:
+                    self.notify.warning('Failed to update cog panel %s for cog %s\n%s' % (
+                        i, cogs[i], traceback.format_exc()))
             else:
                 cogPanel.setCog(None)
+        shownCount = len([p for p in self.cogPanels if p.cog is not None])
+        if numCogs != shownCount:
+            self.notify.warning('Cog panel count mismatch: numCogs=%s shown=%s' % (numCogs, shownCount))
         self.__layoutCogPanels()
         if resetActivateMode:
             self.__enterPanels(self.numToons, self.localNum)
