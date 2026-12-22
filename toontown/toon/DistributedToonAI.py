@@ -4593,7 +4593,7 @@ class DistributedToonAI(DistributedPlayerAI.DistributedPlayerAI, DistributedSmoo
                 pos = self.getPos()
                 hpr = self.getHpr()
                 self.savedPosHpr = [pos.getX(), pos.getY(), pos.getZ(), hpr.getX(), hpr.getY(), hpr.getZ()]
-            self.b_setAnimState('Sleep', 1)
+                self.b_setAnimState('Sleep', 1)
             self.updateResumeContext()
             messenger.send('avatarDisconnected-%d' % self.doId, [self.doId])
             fallbackDelay = simbase.config.GetFloat('disconnect-grace-period', 900.0) + 120.0

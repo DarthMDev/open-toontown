@@ -1752,12 +1752,14 @@ class DistributedBattleBaseAI(DistributedObjectAI.DistributedObjectAI, BattleBas
                  toon.maxHp,
                  hp[0],
                  hp[1]))
-                toon.hpOwnedByBattle = 0
                 hpDelta = hp[0] - hp[1]
                 if hpDelta >= 0:
                     toon.toonUp(hpDelta, quietly=1)
                 else:
                     toon.takeDamage(-hpDelta, quietly=1)
+                toon.hpOwnedByBattle = 0
+                toon.hp = min(toon.hp, toon.maxHp)
+                toon.d_setHp(toon.hp)
                 if toon.hp <= 0:
                     self.notify.debug('movieDone() - toon: %d was killed' % activeToon)
                     toon.inventory.zeroInv(1)
