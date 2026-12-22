@@ -7,9 +7,7 @@ import sys
 from panda3d.core import (
     Filename,
     VirtualFileMountSystem,
-    VirtualFileMountZip,
     VirtualFileSystem,
-    ZipArchive,
     loadPrcFileData,
 )
 
@@ -281,6 +279,7 @@ def apply_hd_textures(
                 return plan
             _ACTIVE_MOUNTS.append((None, mount))
         else:
+            from panda3d.core import VirtualFileMountZip, ZipArchive
             za = ZipArchive()
             if not za.openRead(Filename.fromOsSpecific(plan.pack_path)):
                 plan.enabled = False

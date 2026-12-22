@@ -155,6 +155,43 @@ def start_download(docs, server):
     return "ok"
 
 
+_texture_state = dict(fraction=0, text='', finished=False, error='')
+
+
+def set_memory(physical, available):
+    import ios_hd
+    ios_hd.set_memory(physical, available)
+    return 'ok'
+
+
+def start_texture_download(docs):
+    import ios_hd
+    mode = _opts.get('texture_quality', 'auto')
+    _texture_state.update(fraction=0, text='Preparing textures…', finished=False, error='')
+
+    def work():
+        try:
+            def progress(fraction, text):
+                _texture_state.update(fraction=fraction, text=text)
+            error = ios_hd.prepare(docs, mode, progress)
+            _texture_state.update(error=error, text=ios_hd.status(), fraction=1)
+        except Exception as exc:
+            _texture_state.update(error=str(exc), text='Continuing with Standard textures.')
+        finally:
+            _texture_state['finished'] = True
+    threading.Thread(target=work, daemon=True).start()
+    return 'ok'
+
+
+def texture_download_status():
+    return json.dumps(_texture_state)
+
+
+def texture_status_text():
+    import ios_hd
+    return ios_hd.status()
+
+
 def ui_status():
     u = _updater[0]
     if u is None:
@@ -402,6 +439,9 @@ def launch(docs, frameworks, game_server, token, app_dir):
                  "connect-method native", "notify-level warning", "dna-path resources", "default-model-extension .bam", "interpolate-frames 1",
                  "aspect-ratio 0", "sync-video 1", "garbage-collect-states-rate 0.05", "dna-ram-cache-hood-models #f"):    # (no model cache: memory is what iOS kills for)
         loadPrcFileData("", line)
+    import ios_hd
+    hd_plan = ios_hd.mount(docs, os.path.join(game_dir, 'resources'), _device.get('texture_quality'))
+    _device.texture_status = hd_plan.reason
     smooth = _opts.get("smooth_edges", "1") != "0"                         # the cog's "Smooth edges"
     loadPrcFileData("", "framebuffer-multisample %d" % (1 if smooth else 0))
     loadPrcFileData("", "multisamples %d" % (4 if smooth else 0))
@@ -625,12 +665,14 @@ def _fix_two_channel_textures():
         comps = t.get_num_components()
         if comps in (1, 2) and t.uses_mipmaps():
             t.set_minfilter(SamplerState.FT_linear)
-        if comps == 2 and t.get_format() == Texture.F_luminance_alpha and t.has_ram_image():
+        if comps == 2 and t.get_format() == Texture.F_luminance_alpha:
             key = (t.get_name(), t.get_x_size(), t.get_y_size())
             if key in _converted_tex:
                 continue
             _converted_tex.add(key)
             try:
+                if not t.has_ram_image():
+                    t.reload()
                 img = PNMImage()
                 if t.store(img):
                     rgba = PNMImage(img.get_x_size(), img.get_y_size(), 4)

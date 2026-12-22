@@ -31,7 +31,7 @@ for f in "$W"/panda3d/built-ios/panda3d/*.so; do
   cp "$f" "$APP/Frameworks/pymod_${b%%.*}.dylib"
 done
 cp "$REPO/ios/panda_ios/ios_bootstrap.py" "$REPO/ios/panda_ios/ios_game.py" "$REPO/ios/panda_ios/runtime_check.py" "$APP/app/"
-cp "$REPO/ios/panda_ios/device.py" "$APP/app/device.py"
+cp "$REPO/ios/panda_ios/device.py" "$REPO/ios/panda_ios/ios_hd.py" "$REPO/native/hd_textures.py" "$APP/app/"
 cp "$REPO/ios/panda_ios/website_news.py" "$APP/app/website_news.py"
 cp "$W/panda3d/built-host/panda3d/__init__.py" "$APP/app/panda3d/"
 cp -R "$W/panda3d/built-host/direct" "$APP/app/direct"

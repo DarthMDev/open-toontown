@@ -16,7 +16,7 @@ def validate(app):
                 "Frameworks/libpandagles.dylib", "Frameworks/libp3openal_audio.dylib",
                 "Frameworks/ext__ssl.dylib", "Frameworks/ext__socket.dylib",
                 "app/direct/distributed/AstronClientRepository.py", "app/tta_native/auth.py",
-                "app/tta_native/settings-spec.json", "app/website_news.py",
+                "app/tta_native/settings-spec.json", "app/website_news.py", "app/ios_hd.py", "app/hd_textures.py",
                 "ui_bundled/website/tta-login-bg.jpg", "ui_bundled/website/tta-install-movie.mp4",
                 "ui_bundled/website/tta-play-U.png", "ui_bundled/website/news.json", "python/lib/python3.10/encodings/__init__.py")
     for name in required:

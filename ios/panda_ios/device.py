@@ -4,12 +4,13 @@ from pathlib import Path
 
 CHOICES = {
     'picture_quality': ('2', '1.5', '1', '0.75'),
+    'texture_quality': ('auto', 'hd', 'standard'),
     'smooth_edges': ('1', '0'), 'fps': ('1', '0'),
     'mix_others': ('0', '1'), 'touch_ui': ('auto', 'show', 'hide'),
     'toon_talk_text_size': ('75', '100', '125', '150', '175', '200'),
     'cog_level_font_size': ('100', '125', '150', '175', '200'),
 }
-DEFAULTS = dict(picture_quality='2', smooth_edges='1', fps='1', mix_others='0',
+DEFAULTS = dict(texture_quality='auto', picture_quality='2', smooth_edges='1', fps='1', mix_others='0',
                 touch_ui='auto', stick_sensitivity='100', volume='100',
                 toon_talk_text_size='100', cog_level_font_size='100')
 
@@ -20,6 +21,7 @@ class IOSDeviceSettings:
         self.values = dict(DEFAULTS)
         self.pending = []
         self.base = None
+        self.texture_status = "Applied at the next game start."
         try:
             saved = json.loads(self.path.read_text())
             if isinstance(saved, dict):
@@ -38,6 +40,8 @@ class IOSDeviceSettings:
                     continue
                 item = dict(row, section=section['title'], type=row.get('type', 'choice'),
                             restart=row.get('restart_note', ''))
+                if row["id"] == "texture_quality":
+                    item["hint"] = self.texture_status
                 rows.append(item)
         return rows
 

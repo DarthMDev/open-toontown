@@ -83,6 +83,30 @@
           "default": "2"
         },
         {
+          "id": "texture_quality",
+          "label": "Textures",
+          "hint": "Optional HD pack (~169 MB download). Auto uses the available memory budget.",
+          "platforms": [
+            "ios"
+          ],
+          "choices": [
+            [
+              "auto",
+              "Auto"
+            ],
+            [
+              "hd",
+              "HD"
+            ],
+            [
+              "standard",
+              "Standard"
+            ]
+          ],
+          "default": "auto",
+          "restart_note": "Texture quality changes when the app restarts."
+        },
+        {
           "id": "smooth_edges",
           "label": "Smooth edges",
           "hint": "Softens jagged lines; off is faster",

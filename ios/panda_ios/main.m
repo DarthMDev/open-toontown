@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/utsname.h>
+#include <os/proc.h>
 #include <objc/runtime.h>
 #include <string.h>
 #import <Security/Security.h>
@@ -1774,14 +1775,14 @@ static NSDictionary *ReadSettingsSpec(NSString *dataPath) {
 
 // row id -> {saved under, default}; the same saved names the web app uses (tta_*)
 static NSDictionary<NSString *, NSArray<NSString *> *> *SettingKeys(void) {
-    return @{@"picture_quality": @[@"tta_res", @"2"], @"smooth_edges": @[@"tta_aa", @"1"], @"fps": @[@"tta_fps", @"1"],
+    return @{@"texture_quality": @[@"tta_textures", @"auto"], @"picture_quality": @[@"tta_res", @"2"], @"smooth_edges": @[@"tta_aa", @"1"], @"fps": @[@"tta_fps", @"1"],
              @"mix_others": @[@"tta_mix", @"0"], @"touch_ui": @[@"tta_touch", @"auto"], @"stick_sensitivity": @[@"tta_stick", @"100"],
              @"volume": @[@"tta_volume", @"100"], @"toon_talk_text_size": @[@"tta_talk_size", @"100"],
              @"cog_level_font_size": @[@"tta_cog_size", @"100"]};
 }
 
-static NSArray<NSString *> *ImplementedSettings(void) {       // what this app does with each row (picture_quality has no iOS behaviour yet, so it is left out)
-    return @[@"picture_quality", @"smooth_edges", @"fps", @"mix_others", @"touch_ui", @"stick_sensitivity", @"volume", @"toon_talk_text_size", @"cog_level_font_size"];
+static NSArray<NSString *> *ImplementedSettings(void) {
+    return @[@"texture_quality", @"picture_quality", @"smooth_edges", @"fps", @"mix_others", @"touch_ui", @"stick_sensitivity", @"volume", @"toon_talk_text_size", @"cog_level_font_size"];
 }
 
 static NSString *SettingValue(NSString *rid) {
@@ -1839,9 +1840,8 @@ static NSString *SettingValue(NSString *rid) {
         sib.backgroundColor = on ? [UIColor colorWithRed:0.38 green:0.58 blue:0.95 alpha:1] : [UIColor colorWithRed:0.92 green:0.95 blue:1 alpha:1];
         [(UIButton *)sib setTitleColor:(on ? [UIColor whiteColor] : [UIColor colorWithRed:0.1 green:0.2 blue:0.45 alpha:1]) forState:UIControlStateNormal];
     }
-    if ([rid isEqualToString:@"smooth_edges"]) {
-        UILabel *note = (UILabel *)[self.settingsWindow.rootViewController.view viewWithTag:7771];
-        note.hidden = NO;
+    for(UIView *view in b.superview.superview.subviews) {
+        if([view.accessibilityIdentifier isEqualToString:[rid stringByAppendingString:@"-restart"]]) view.hidden=NO;
     }
 }
 
@@ -2008,7 +2008,7 @@ static NSString *SettingValue(NSString *rid) {
                 n.textColor = [UIColor colorWithRed:0.7 green:0.35 blue:0.05 alpha:1];
                 n.textAlignment = NSTextAlignmentRight;
                 n.hidden = YES;
-                n.tag = 7771;
+                n.accessibilityIdentifier = [rid stringByAppendingString:@"-restart"];
                 [sv addSubview:n];
                 y += 22 * sc;
             }
@@ -2024,6 +2024,12 @@ static NSString *SettingValue(NSString *rid) {
         [sv addSubview:e];
         y += 44 * sc;
     }
+    NSString *textureStatus=pyCallString("texture_status_text",@[]);
+    if(textureStatus.length) {
+        UILabel *status=[[UILabel alloc] initWithFrame:CGRectMake(pad,y,cw-2*pad,44*sc)];
+        status.text=textureStatus; status.numberOfLines=2; status.font=[UIFont systemFontOfSize:12*sc]; status.textColor=soft;
+        [sv addSubview:status]; y+=52*sc;
+    }
     if(self.loginWindow && !self.loginWindow.hidden) {
         UIButton *server=[self pillButton:@"Change server" frame:CGRectMake(pad,y,cw-2*pad,36*sc) fill:[UIColor colorWithRed:.92 green:.95 blue:1 alpha:1] text:ink size:16*sc];
         [server addTarget:self action:@selector(changeLoginServer) forControlEvents:UIControlEventTouchUpInside];
@@ -2034,10 +2040,43 @@ static NSString *SettingValue(NSString *rid) {
     [w makeKeyAndVisible];
 }
 
+// Texture acquisition runs before engine startup so downloads never block UIKit.
 - (void)launchGameWithToken:(NSString *)token {
+    [self applyAllSettings];
+    pyCallString("set_memory",@[[NSString stringWithFormat:@"%llu",[NSProcessInfo processInfo].physicalMemory/1048576],
+                               [NSString stringWithFormat:@"%llu",(unsigned long long)os_proc_available_memory()/1048576]]);
+    [self.window makeKeyAndVisible];
+    [self startInstallMovie];
+    self.bar.hidden=NO; self.statusLabel.hidden=NO; self.detailLabel.hidden=NO;
+    [self setStatus:@"Preparing textures…" detail:@"" progress:0];
+    if(![pyCallString("start_texture_download",@[[self dataPath]]) isEqualToString:@"ok"]) {
+        [self showError:@"Could not prepare textures. Close and reopen the app."];
+        return;
+    }
+    [self.poll invalidate];
+    __weak AppDelegate *weakSelf=self;
+    self.poll=[NSTimer scheduledTimerWithTimeInterval:.15 repeats:YES block:^(NSTimer *timer) {
+        AppDelegate *me=weakSelf;
+        if(!me) { [timer invalidate]; return; }
+        NSString *json=pyCallString("texture_download_status",@[]);
+        NSDictionary *state=json?[NSJSONSerialization JSONObjectWithData:[json dataUsingEncoding:NSUTF8StringEncoding] options:0 error:nil]:nil;
+        if(![state isKindOfClass:NSDictionary.class]) return;
+        [me setStatus:state[@"text"]?:@"Preparing textures…" detail:@"" progress:[state[@"fraction"] floatValue]];
+        if(![state[@"finished"] boolValue]) return;
+        [timer invalidate]; me.poll=nil; [me stopInstallMovie]; me.bar.hidden=YES;
+        NSString *error=state[@"error"];
+        if(error.length) {
+            UIAlertController *alert=[UIAlertController alertControllerWithTitle:@"HD textures unavailable" message:[error stringByAppendingString:@"\nYou can continue with Standard textures and try HD again after restarting."] preferredStyle:UIAlertControllerStyleAlert];
+            [alert addAction:[UIAlertAction actionWithTitle:@"Continue with Standard" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) { [me launchPreparedGameWithToken:token]; }]];
+            [me.window.rootViewController presentViewController:alert animated:YES completion:nil];
+        } else [me launchPreparedGameWithToken:token];
+    }];
+}
+
+- (void)launchPreparedGameWithToken:(NSString *)token {
     if (gScene.activationState != UISceneActivationStateForegroundActive) {
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [self launchGameWithToken:token];
+            [self launchPreparedGameWithToken:token];
         });
         return;
     }

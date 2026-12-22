@@ -5,6 +5,7 @@ on:
     paths:
       - 'ios/**'
       - 'native/tta_native/**'
+      - 'native/hd_textures.py'
       - '.github/workflows/ios-*.yml'
   workflow_dispatch:
     inputs:
