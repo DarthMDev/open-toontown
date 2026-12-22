@@ -1166,7 +1166,8 @@ class DistributedBattleBaseAI(DistributedObjectAI.DistributedObjectAI, BattleBas
             self.toonAttacks[toonId] = getToonAttack(toonId, track=PETSOS, level=level, target=av)
         elif track == UN_ATTACK:
             self.notify.debug('toon: %d changed its mind' % toonId)
-            self.toonAttacks[toonId] = getToonAttack(toonId, track=UN_ATTACK)
+            # not UN_ATTACK: that sends a waiting toon back to the gag menu, and this toon may already have chosen again
+            self.toonAttacks[toonId] = getToonAttack(toonId)
             if toonId in self.responses:
                 self.responses[toonId] = 0
             validResponse = 0
