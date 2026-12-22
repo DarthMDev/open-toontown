@@ -224,7 +224,9 @@ class PetAvatarPanel(AvatarPanel.AvatarPanel):
         base.panel.disableInteractionButtons()
         if self.avatar.trickIval is not None and self.avatar.trickIval.isPlaying():
             self.avatar.trickIval.finish()
-        base.cr.playGame.getPlace().setState('pet')
+        place = base.cr.playGame.getPlace()
+        if place and getattr(place, 'fsm', None) and place.fsm.getStateNamed('pet') is not None:
+            place.setState('pet')
         base.localAvatar.lock()
         return
 
@@ -236,7 +238,9 @@ class PetAvatarPanel(AvatarPanel.AvatarPanel):
         base.panel.disableInteractionButtons()
         if self.avatar.trickIval is not None and self.avatar.trickIval.isPlaying():
             self.avatar.trickIval.finish()
-        base.cr.playGame.getPlace().setState('pet')
+        place = base.cr.playGame.getPlace()
+        if place and getattr(place, 'fsm', None) and place.fsm.getStateNamed('pet') is not None:
+            place.setState('pet')
         base.localAvatar.lock()
         return
 
@@ -248,7 +252,9 @@ class PetAvatarPanel(AvatarPanel.AvatarPanel):
         base.panel.disableInteractionButtons()
         if self.avatar.trickIval is not None and self.avatar.trickIval.isPlaying():
             self.avatar.trickIval.finish()
-        base.cr.playGame.getPlace().setState('pet')
+        place = base.cr.playGame.getPlace()
+        if place and getattr(place, 'fsm', None) and place.fsm.getStateNamed('pet') is not None:
+            place.setState('pet')
         base.localAvatar.lock()
         return
 

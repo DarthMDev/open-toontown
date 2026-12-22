@@ -93,6 +93,6 @@ class SfxPlayer:
                 finalVolume = 1
             if volume is not None:
                 finalVolume *= volume
-            if node is not None:
+            if node is not None and not node.isEmpty():
                 finalVolume *= node.getNetAudioVolume()
             sfx.setVolume(finalVolume)

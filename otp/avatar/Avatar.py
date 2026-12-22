@@ -366,7 +366,8 @@ class Avatar(Actor, ShadowCaster):
                 self.nametag.setChat(chatString, CFSpeech | CFTimeout)
 
     def clearChat(self):
-        self.nametag.clearChat()
+        if getattr(self, 'nametag', None) is not None:
+            self.nametag.clearChat()
 
     def isInView(self):
         pos = self.getPos(camera)

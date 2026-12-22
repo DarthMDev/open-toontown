@@ -723,12 +723,18 @@ def push_auto_loop():
         except Exception: pass
 class H(http.server.BaseHTTPRequestHandler):
     def reply(self,code,msg,token=None):
-        self.send_response(code)
-        if token: self.send_header("X-TTA-Token",token); self.send_header("Cache-Control","no-store")
-        self.end_headers(); self.wfile.write(msg.encode())
+        try:
+            self.send_response(code)
+            if token: self.send_header("X-TTA-Token",token); self.send_header("Cache-Control","no-store")
+            self.end_headers(); self.wfile.write(msg.encode())
+        except (BrokenPipeError, ConnectionResetError):
+            pass
     def reply_json(self,code,obj):
-        b=json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type","application/json")
-        self.send_header("Cache-Control","no-store"); self.end_headers(); self.wfile.write(b)
+        try:
+            b=json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type","application/json")
+            self.send_header("Cache-Control","no-store"); self.end_headers(); self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
     def mod_session(self):
         a=self.headers.get("Authorization","")
         return mod_user(a[7:]) if a.startswith("Bearer ") else None

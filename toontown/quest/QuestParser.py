@@ -735,12 +735,12 @@ class NPCMoviePlayer(DirectObject.DirectObject):
     def parseDepthTestOn(self, line):
         token, nodeName, depthTest = line
         node = self.getVar(nodeName)
-        return Sequence(Func(node.setDepthTest, depthTest))
+        return Sequence(Func(lambda n=node, d=depthTest: n.setDepthTest(d) if not n.isEmpty() else None))
 
     def parseDepthTestOff(self, line):
         token, nodeName = line
         node = self.getVar(nodeName)
-        return Sequence(Func(node.clearDepthTest))
+        return Sequence(Func(lambda n=node: n.clearDepthTest() if not n.isEmpty() else None))
 
     def parseSetBin(self, line):
         if len(line) == 3:
@@ -749,12 +749,12 @@ class NPCMoviePlayer(DirectObject.DirectObject):
         else:
             token, nodeName, binName, sortOrder = line
         node = self.getVar(nodeName)
-        return Sequence(Func(node.setBin, binName, sortOrder))
+        return Sequence(Func(lambda n=node, b=binName, s=sortOrder: n.setBin(b, s) if not n.isEmpty() else None))
 
     def parseClearBin(self, line):
         token, nodeName = line
         node = self.getVar(nodeName)
-        return Sequence(Func(node.clearBin))
+        return Sequence(Func(lambda n=node: n.clearBin() if not n.isEmpty() else None))
 
     def parseWaitEvent(self, line):
         token, eventName = line

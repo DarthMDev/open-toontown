@@ -91,7 +91,8 @@ class DistributedMintRoom(DistributedLevel.DistributedLevel, MintRoomBase.MintRo
         self.mint = mint
 
     def setBossConfronted(self, avId):
-        self.mint.setBossConfronted(avId)
+        if self.mint is not None:
+            self.mint.setBossConfronted(avId)
 
     def setDefeated(self):
         self.notify.info('setDefeated')

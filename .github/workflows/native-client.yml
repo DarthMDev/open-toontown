@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   unit-checks:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -47,8 +47,8 @@ jobs:
           python -m pip install --upgrade pip
           bash native/install-panda3d.sh linux64
           python -m pip install -r native/requirements-build.txt
-          SITE_DIR=$(python -c "import site; print(site.getsitepackages()[0])")
-          cp -r docker/overlay/direct/* "$SITE_DIR/direct/"
+          DIRECT_DIR=$(python -c "import direct, os; print(os.path.dirname(direct.__file__))")
+          cp -r docker/overlay/direct/* "$DIRECT_DIR/"
 
       - name: Compile check and tests
         run: |
@@ -84,7 +84,7 @@ jobs:
           - os: windows-latest
             plat: win64
             ext: zip
-          - os: ubuntu-22.04
+          - os: ubuntu-latest
             plat: linux64
             ext: tar.gz
           - os: macos-latest
@@ -115,8 +115,8 @@ jobs:
           python -m pip install --upgrade pip
           bash native/install-panda3d.sh "${{ matrix.plat }}"
           python -m pip install -r native/requirements-build.txt
-          SITE_DIR=$(python -c "import site; print(site.getsitepackages()[0])")
-          cp -r docker/overlay/direct/* "$SITE_DIR/direct/"
+          DIRECT_DIR=$(python -c "import direct, os; print(os.path.dirname(direct.__file__))")
+          cp -r docker/overlay/direct/* "$DIRECT_DIR/"
 
       - name: Cache Nuitka C build
         uses: actions/cache@v4

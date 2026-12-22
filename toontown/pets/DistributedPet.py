@@ -402,7 +402,8 @@ class DistributedPet(DistributedSmoothNode.DistributedSmoothNode, Pet.Pet, PetBa
 
     def avatarInteract(self, avId):
         place = base.cr.playGame.getPlace()
-        place.setState('pet')
+        if place and getattr(place, 'fsm', None) and place.fsm.getStateNamed('pet') is not None:
+            place.setState('pet')
         base.localAvatar.disableSmartCameraViews()
 
     def freeAvatar(self):
