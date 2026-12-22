@@ -892,16 +892,20 @@ class OTPClientRepository(ClientRepositoryBase):
         self.stopHeartbeat()
         self.stopReaderPollTask()
         gameUsername = launcher.getValue('GAME_USERNAME', base.cr.userName)
-        if self.bootedIndex != None and self.bootedIndex in OTPLocalizer.CRBootedReasons:
+        # a ban is sent as an ordinary moderator kick (151) whose text says how long it is and why
+        banned = self.bootedIndex == 151 and (self.bootedText or '').startswith(('This account is ', 'This connection is '))
+        if banned:
+            message = self.bootedText
+        elif self.bootedIndex != None and self.bootedIndex in OTPLocalizer.CRBootedReasons:
             message = OTPLocalizer.CRBootedReasons[self.bootedIndex] % {'name': gameUsername}
         elif self.bootedText != None:
             message = OTPLocalizer.CRBootedReasonUnknownCode % self.bootedIndex
         else:
             message = OTPLocalizer.CRLostConnection
         reconnect = 1
-        if self.bootedIndex in (152, 127):
+        if banned or self.bootedIndex in (152, 127):
             reconnect = 0
-        self.__blockWebAutoReconnect(self.bootedIndex == 100)
+        self.__blockWebAutoReconnect(banned or self.bootedIndex == 100)
         self.launcher.setDisconnectDetails(self.bootedIndex, message)
         style = OTPDialog.Acknowledge
         if reconnect and self.loginInterface.supportsRelogin():
