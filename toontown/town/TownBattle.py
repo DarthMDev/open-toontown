@@ -85,8 +85,7 @@ class TownBattle(StateData.StateData):
             State.State('AttackWait',
                 self.enterAttackWait,
                 self.exitAttackWait,
-                ['ChooseCog',
-                 'ChooseToon',
+                ['ChooseToon',
                  'Attack']),
             State.State('ChooseToon',
                 self.enterChooseToon,
@@ -368,6 +367,9 @@ class TownBattle(StateData.StateData):
             self.__enterPanels(self.numToons, self.localNum)
             for cogPanel in self.cogPanels:
                 cogPanel.show()
+        # clear the previous round's choices
+        for toonPanel in self.toonPanels:
+            toonPanel.setValues(0, BattleBase.NO_ATTACK)
         self.timer.show()
         self.track = -1
         self.level = -1
@@ -377,9 +379,8 @@ class TownBattle(StateData.StateData):
     def enterAttack(self):
         self.attackPanel.enter()
         self.accept(self.attackPanelDoneEvent, self.__handleAttackPanelDone)
-        for toonPanel in self.toonPanels:
-            toonPanel.setValues(0, BattleBase.NO_ATTACK)
-
+        # the gag menu also opens on Back, so the other toons' panels keep their choices
+        self.toonPanels[self.localNum].setValues(self.localNum, BattleBase.NO_ATTACK)
         return None
 
     def exitAttack(self):
@@ -544,6 +545,8 @@ class TownBattle(StateData.StateData):
         mode = doneStatus['mode']
         if mode == 'Back':
             self.fsm.request('Attack')
+            # the gag was already sent to the other toons when it was picked
+            self.__withdrawChoice()
         elif mode == 'Avatar':
             self.cog = doneStatus['avatar']
             self.target = self.cog
@@ -568,19 +571,15 @@ class TownBattle(StateData.StateData):
     def __handleAttackWaitBack(self, doneStatus):
         mode = doneStatus['mode']
         if mode == 'Back':
-            if self.track == HEAL_TRACK:
-                self.fsm.request('Attack')
-            elif self.track == BattleBase.NO_ATTACK:
-                self.fsm.request('Attack')
-            elif self.__isCogChoiceNecessary():
-                self.fsm.request('ChooseCog')
-            else:
-                self.fsm.request('Attack')
-            response = {}
-            response['mode'] = 'UnAttack'
-            messenger.send(self.battleEvent, [response])
+            self.fsm.request('Attack')
+            self.__withdrawChoice()
         else:
             self.notify.error('unknown mode: %s' % mode)
+
+    def __withdrawChoice(self):
+        response = {}
+        response['mode'] = 'UnAttack'
+        messenger.send(self.battleEvent, [response])
 
     def enterChooseToon(self):
         self.toon = 0

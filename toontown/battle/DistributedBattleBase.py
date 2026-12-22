@@ -668,7 +668,8 @@ class DistributedBattleBase(DistributedNode, BattleBase):
          targetIndices)
         if self.localToonActive() and localToonInList == 1 and self._townBattleEntered():
             if unAttack == 1 and self.fsm.getCurrentState().getName() == 'WaitForInput':
-                if self.townBattle.fsm.getCurrentState().getName() != 'Attack':
+                # every choice resends all toons' attacks, so UN_ATTACK also arrives while this toon is in a submenu
+                if self.townBattle.fsm.getCurrentState().getName() == 'AttackWait':
                     self.townBattle.setState('Attack')
 
             self.townBattle.updateChosenAttacks(self.townBattleAttacks[0], self.townBattleAttacks[1], self.townBattleAttacks[2], self.townBattleAttacks[3])
