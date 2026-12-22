@@ -735,5 +735,20 @@ AccessoryTypes = {101: (AHat,
  449: (AShoes,
        'shw2',
        APriceCool,
-       7)}
+       7),
+ 176: (AHat,
+       'sellbot-vp-hat',
+       2500,
+       0),
+ 331: (ABackpack,
+       'sellbot-vp-pack',
+       3500,
+       0),
+ 450: (AShoes,
+       'sellbot-vp-boots',
+       1500,
+       0)}
+
+# the Senior VP set: only for toons with a maxed Sellbot suit, who also get it free on maxing
+SellbotVPAccessoryItems = (176, 331, 450)
 LoyaltyAccessoryItems = []

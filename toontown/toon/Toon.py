@@ -23,6 +23,7 @@ from toontown.effects import DustCloud
 from toontown.distributed import DelayDelete
 from . import AccessoryGlobals
 from . import HolidayCosmetics
+from . import SellbotVPCosmetics
 import importlib
 import functools
 
@@ -1128,6 +1129,8 @@ class Toon(Avatar.Avatar, ToonHead):
                     hatGeom.instanceTo(hatNode)
                 if self.hatNodes and hat[0] == ToonDNA.REINDEER_ANTLERS:
                     self.setHolidayAnimation('hat', HolidayCosmetics.antlerAnimation(hatGeom))
+                elif self.hatNodes and hat[0] == ToonDNA.SELLBOT_VP_HAT:
+                    self.setHolidayAnimation('hat', SellbotVPCosmetics.foremanHatAnimation(hatGeom))
 
         return
 
@@ -1225,6 +1228,8 @@ class Toon(Avatar.Avatar, ToonHead):
                         self.setHolidayAnimation('backpack', HolidayCosmetics.globeAnimation(geom))
                     elif backpack[0] == ToonDNA.CHRISTMAS_SURPRISE:
                         self.setHolidayAnimation('backpack', HolidayCosmetics.surpriseAnimation(geom))
+                    elif backpack[0] == ToonDNA.SELLBOT_VP_PACK:
+                        self.setHolidayAnimation('backpack', SellbotVPCosmetics.vpPackAnimation(geom))
 
         return
 

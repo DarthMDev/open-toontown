@@ -81,7 +81,24 @@ class Sale:
         self.args = args
 
 
-MonthlySchedule = ((7,
+MonthlySchedule = ((1,
+  1,
+  12,
+  31,
+  # player-made cosmetics by DaddyDino, sold all year
+  (CatalogClothingItem(1901, 0),
+   CatalogClothingItem(1902, 0),
+   CatalogClothingItem(1903, 0),
+   CatalogClothingItem(1904, 0),
+   CatalogClothingItem(1905, 0),
+   CatalogClothingItem(1906, 0),
+   CatalogClothingItem(1907, 0),
+   CatalogClothingItem(1908, 0),
+   CatalogClothingItem(1909, 0),
+   CatalogAccessoryItem(176),
+   CatalogAccessoryItem(331),
+   CatalogAccessoryItem(450))),
+ (7,
   1,
   8,
   31,
