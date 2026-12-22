@@ -36,6 +36,7 @@ class DistributedPlayer(DistributedAvatar.DistributedAvatar, PlayerBase.PlayerBa
             self.ignoreList = []
             self.lastFailedTeleportMessage = {}
             self._districtWeAreGeneratedOn = None
+            self._expectingOldDistrictExit = False
             self.DISLname = ''
             self.DISLid = 0
             self.accessLevel = 0
@@ -110,6 +111,11 @@ class DistributedPlayer(DistributedAvatar.DistributedAvatar, PlayerBase.PlayerBa
             if districtId == 0 and self._districtWeAreGeneratedOn:
                 self.notify.warning('ignoring arrivedOnDistrict 0, since arrivedOnDistrict %d occured on the same frame' % self._districtWeAreGeneratedOn)
                 return
+        if districtId == 0 and getattr(self, '_expectingOldDistrictExit', False):
+            self._expectingOldDistrictExit = False
+            if self._districtWeAreGeneratedOn:
+                self.notify.warning('ignoring stale arrivedOnDistrict 0 after arriving on district %s' % self._districtWeAreGeneratedOn)
+                return
         self._districtWeAreGeneratedOn = districtId
         self.frameTimeWeArrivedOnDistrict = globalClock.getFrameTime()
         messenger.send(self.getArrivedOnDistrictEvent(districtId))
@@ -117,6 +123,7 @@ class DistributedPlayer(DistributedAvatar.DistributedAvatar, PlayerBase.PlayerBa
 
     def setLeftDistrict(self):
         self._districtWeAreGeneratedOn = None
+        self._expectingOldDistrictExit = True
         return
 
     def hasParentingRules(self):
