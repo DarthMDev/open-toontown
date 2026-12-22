@@ -1,4 +1,4 @@
-import http.server, os, re, json, hashlib, hmac, threading, time, ipaddress, gzip, shutil, collections, urllib.parse
+import http.server, os, re, json, hashlib, hmac, threading, time, ipaddress, gzip, shutil, collections, urllib.parse, urllib.request
 D="/ot/data/phone_logs"; U="/ot/data/users.json"
 LOCK=threading.Lock()
 FAILS={}   # key -> [timestamps] of failed recovery attempts
@@ -114,6 +114,32 @@ def client_log(ip,text):
 # ---- the moderator panel (/mod/): for accounts marked "admin" in users.json. The districts write who is playing to
 # MOD/online-<district>.json and carry out the commands left in MOD/cmd/ (toontown/ai/ModToolsAI.py).
 MOD="/ot/data/mod"; MOD_PAGE="/ot/mod.html"; MOD_LOG=os.path.join(MOD,"audit.log"); SESSION_HOURS=24*30
+# "Share device log" in the web app: the player's log goes to a Discord channel as a text file. The webhook address is a
+# secret kept on the server (one line in this file), so the page never sees it. No file, no sending.
+SHARE_HOOK_FILE="/ot/data/log_share_webhook"; SHARE_MAX=1024*1024; SHARE_SENT=collections.deque(); SHARE_LOCK=threading.Lock()
+def share_log_allowed(ip):
+    now=time.time()
+    with SHARE_LOCK:
+        while SHARE_SENT and now-SHARE_SENT[0][0]>3600: SHARE_SENT.popleft()
+        if len(SHARE_SENT)>=30 or sum(1 for t,i in SHARE_SENT if i==ip and now-t<600)>=3: return False
+        SHARE_SENT.append((now,ip))
+    return True
+def share_log(ip,raw):
+    try: url=open(SHARE_HOOK_FILE).read().strip()
+    except OSError: url=""
+    if not url: return 503,"Sending logs is not set up on this server."
+    if not raw or len(raw)>SHARE_MAX: return 413,"That log is too big to send."
+    if not share_log_allowed(ip): return 429,"Too many logs sent. Try again later."
+    text=raw.decode("utf-8","replace")
+    who=re.findall(r"session user: ([A-Za-z0-9 _.'-]{1,32}?) route ",text)
+    msg="Device log shared from the web app"+(" by **%s**"%who[-1] if who else "")
+    b="----tta"+os.urandom(12).hex()
+    data=("--%s\r\nContent-Disposition: form-data; name=\"payload_json\"\r\nContent-Type: application/json\r\n\r\n%s\r\n"%(b,json.dumps({"content":msg,"allowed_mentions":{"parse":[]}}))+
+          "--%s\r\nContent-Disposition: form-data; name=\"files[0]\"; filename=\"%s\"\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n"%(b,time.strftime("tta-log-%Y%m%d-%H%M%S.txt"))).encode()+text.encode()+("\r\n--%s--\r\n"%b).encode()
+    try: urllib.request.urlopen(urllib.request.Request(url,data,{"Content-Type":"multipart/form-data; boundary="+b,"User-Agent":"TTA-log-share"}),timeout=20).close()
+    except Exception as e:
+        print("share log: post failed:",type(e).__name__,getattr(e,"code",""),flush=True); return 502,"The log could not be sent."
+    return 200,"ok"
 def mod_secret():
     p=os.path.join(MOD,"secret")
     try: return bytes.fromhex(open(p).read().strip())
@@ -759,6 +785,8 @@ class H(http.server.BaseHTTPRequestHandler):
             err=set_recovery(body); return self.reply(403 if err else 200,err or "ok")
         if self.path=="/recover":
             err=recover(body,ip); return self.reply(403 if err else 200,err or "ok")
+        if self.path=="/__sharelog":
+            code,text=share_log(ip,raw); return self.reply(code,text)
         if self.path=="/__log":
             # a test session (page opened with ?log=1): keep what the game prints, with the time and the device's address
             return self.reply(204 if client_log(ip,body) else 429,"")
