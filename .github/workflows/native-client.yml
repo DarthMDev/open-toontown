@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   unit-checks:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
@@ -84,7 +84,7 @@ jobs:
           - os: windows-latest
             plat: win64
             ext: zip
-          - os: ubuntu-22.04
+          - os: ubuntu-latest
             plat: linux64
             ext: tar.gz
           - os: macos-latest
