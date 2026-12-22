@@ -294,7 +294,7 @@ class CogdoFlyingPlayer(FSM):
 
     def unload(self):
         self.ignoreAll()
-        if self.toon:
+        if self.toon and not self.toon.isEmpty():
             self.toon.showName()
             self.toon.setForceJumpIdle(False)
             self.toon.setScale(1.0)
@@ -372,7 +372,7 @@ class CogdoFlyingPlayer(FSM):
             self.spawnInterval.clearToInitial()
         self.propellerSmoke.reparentTo(hidden)
         self.propellerSmoke.stop()
-        if self.toon:
+        if self.toon and not self.toon.isEmpty():
             self.toon.setForceJumpIdle(False)
             CogdoFlyingPlayer.resetToon(self)
             self.toon.setActiveShadow(0)

@@ -226,7 +226,7 @@ class DistributedSuitInterior(DistributedObject.DistributedObject):
         if self.cr.playGame.getPlace():
             self.cr.playGame.getPlace().currentFloor = self.currentFloor
             self.cr.playGame.getPlace().numFloors = self.numFloors
-        mult = ToontownBattleGlobals.getInteriorCreditMultiplier(self.numFloors)
+        mult = ToontownBattleGlobals.getCreditMultiplier(self.currentFloor)
         base.localAvatar.inventory.setBattleCreditMultiplier(mult)
 
     def setToons(self, toonIds, hack):

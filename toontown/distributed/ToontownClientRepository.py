@@ -584,7 +584,7 @@ class ToontownClientRepository(OTPClientRepository.OTPClientRepository):
             if base.localAvatar.getDoId() in self.doId2do:
                 del self.doId2do[base.localAvatar.getDoId()]
             if base.localAvatar.getDelayDeleteCount() != 0:
-                self.notify.error('could not delete localAvatar, delayDeletes=%s' % (base.localAvatar.getDelayDeleteNames(),))
+                self.notify.warning('could not delete localAvatar, delayDeletes=%s' % (base.localAvatar.getDelayDeleteNames(),))
             base.localAvatar.deleteOrDelay()
             base.localAvatar.detectLeaks()
             NametagGlobals.setToon(base.cam)

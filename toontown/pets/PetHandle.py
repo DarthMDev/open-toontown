@@ -96,6 +96,9 @@ class PetDetailsHandle:
     def getFont(self):
         return ToontownGlobals.getToonFont()
 
+    def updateOfflineMood(self):
+        pass
+
     def getDominantMood(self):
         return PetMood.PetMood.Neutral
 
