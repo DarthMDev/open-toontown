@@ -1,3 +1,6 @@
+import traceback
+
+from direct.directnotify import DirectNotifyGlobal
 from direct.gui.DirectGui import DirectFrame, DirectLabel
 from panda3d.core import CharacterJointEffect, TextNode
 
@@ -6,6 +9,7 @@ from toontown.toonbase import TTLocalizer, ToontownGlobals
 
 class TownBattleCogPanel(DirectFrame):
     """A battle status panel with the same health light as the Cog's suit."""
+    notify = DirectNotifyGlobal.directNotify.newCategory('TownBattleCogPanel')
 
     def __init__(self):
         gui = loader.loadModel('phase_3.5/models/gui/battle_gui')
@@ -45,7 +49,12 @@ class TownBattleCogPanel(DirectFrame):
         if cog is None:
             self.hide()
         else:
-            self.__makeHead()
+            try:
+                self.__makeHead()
+            except Exception:
+                self.head.getChildren().detach()
+                self.notify.warning('Failed to build head for cog %s\n%s' % (
+                    cog, traceback.format_exc()))
             self.refresh()
 
     def __makeHead(self):
